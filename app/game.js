@@ -210,6 +210,7 @@ function _sendOfficeConfig(ctx) {
                     _officeAckSeq = ctx.seq;
                     _officeRev = data.rev || rev || _officeRev;
                     _officeBase = JSON.parse(body);
+                    if(editMode && body!==_lastSavedOfficeJson)window.VOSound?.cue('switch',null,'editor');
                     _lastSavedOfficeJson = body;
                 }
                 _officeConflicts = 0;
@@ -2488,6 +2489,7 @@ function startObjectServiceIfReady(agent) {
     // First in line and arrived, but the use spot itself is taken up in this layout: no service from a distance.
     if (d.off > OBJECT_QUEUE_REACH) { _dropObjectServiceTrip(agent, 'unreachable'); return false; }
     entry.started = true;
+    window.VOOfficeFoley?.begin(agent, entry);
     agent.idleAction = entry.action;
     agent.idleReturnTimer = entry.serviceTicks || (600 + Math.floor(Math.random() * 800));
     agent.interactTimer = 0;
@@ -2547,6 +2549,7 @@ function releaseObjectServiceQueueForAgent(agent, reason) {
     if (!agent || !agent.objectQueueKey) return;
     var key = agent.objectQueueKey;
     var queue = OBJECT_SERVICE_QUEUES[key];
+    window.VOOfficeFoley?.end(agent, queue, reason);
     agent.objectQueueKey = null;
     agent.objectQueueAction = null;
     agent.objectQueueTarget = null;
@@ -7350,6 +7353,7 @@ class Agent {
             // Start consuming carried item at desk
             if (this.carryItem) {
                 this.carryItemTimer = 1200 + Math.floor(Math.random() * 1200); // 20-40s
+                window.VOOfficeFoley?.cue(['water','coffee'].includes(this.carryItem)?'cup':'wrapper', this);
                 this.addLog('Enjoying ' + this.carryItem + ' at desk');
             }
         } else {
@@ -10322,6 +10326,43 @@ function _tagPillBitmap(agent, fp, maxDev, thinking) {
     }
     return { bmp: _chipBitmap(spec), w: wDev, h: hDev, cacheKey: _chipCacheKey(spec), dots: dots };
 }
+// Live speech is independent of provider activity and of the user's microphone.
+// Keep it out of the tag bitmap cache: only playing voices have level readers.
+var _tagVoices = new Map();
+window.voTrackOfficeSpeech = function(id, level) {
+    var a = _findOfficeAgent(id);
+    if (!a) return;
+    var key = a.statusKey, voices = _tagVoices.get(key);
+    if (!voices) _tagVoices.set(key, voices = new Set());
+    voices.add(level);
+    _markSceneDirty();
+    return function() {
+        voices.delete(level);
+        if (!voices.size && _tagVoices.get(key) === voices) _tagVoices.delete(key);
+        _markSceneDirty();
+    };
+};
+function _drawSpeakingEdge(tag, voices) {
+    var peak = -1;
+    voices.forEach(function(read) {
+        var rms = read(); // null: the audio context is suspended, not playing
+        if (rms != null) peak = Math.max(peak, Math.min(1, rms * 6));
+    });
+    if (peak < 0) return;
+    // Same envelope as the chat read-aloud glow; a steady edge in Calm/reduced motion.
+    var lv = _rxStill() ? 0.55 : (voices.level || 0) + (peak - (voices.level || 0)) * 0.35;
+    voices.level = lv;
+    ctx.save();
+    ctx.strokeStyle = '#38bdf8'; // same blue as the voice button
+    ctx.shadowColor = '#38bdf8';
+    ctx.shadowBlur = (5 + 12 * lv) * DPR;
+    ctx.globalAlpha *= 0.78 + 0.22 * lv;
+    ctx.lineWidth = 1.5 + 1.5 * lv;
+    ctx.lineJoin = 'round';
+    ctx.strokeRect(tag.x - 1, tag.y - 1, tag.w + 2, tag.h + 2);
+    ctx.restore();
+}
+
 // v0.13: the thinking dots after the name on tag `t` (canvas CSS px): one dot
 // lifted at a time (a slow ripple), still under reduced motion or Calm.
 function _drawTagThinkingDots(t) {
@@ -10696,6 +10737,8 @@ function drawAgentActivityChips() {
         agent._activity = act;
         ctx.save();
         if (agent.state === 'offline') ctx.globalAlpha = 0.7;
+        var speakers = _tagVoices.get(key);
+        if (speakers) _drawSpeakingEdge(ctl.tag, speakers);
         _blitChip(ctl.tag.bmp, ctl.tag.x, ctl.tag.y);
         // v0.13: no ••• above the tag; a thinking agent's tag ripples its dots.
         if (ctl.thinking) _drawTagThinkingDots(ctl.tag);
@@ -13972,6 +14015,7 @@ function _reactFurniture(item) {
     e.moving = e.ms > 0;
     e.held = (spec.hold || 0) > 0;
     e.holdUntil = e.held ? now + e.ms + spec.hold : 0;
+    window.VOOfficeFoley?.reaction(item, e);
     _rxChanged(e.moving && !e.live, e.live);
     return true;
 }
@@ -15066,6 +15110,7 @@ function _simulationStep() {
     updateGatherings();
     updateDartGames();
     updatePongGames();
+    window.VOOfficeFoley?.step();
 }
 function _runSimulation(now) {
     if (!_simLastAt) _simLastAt = now - SIM_STEP_MS;
@@ -15117,7 +15162,7 @@ function _sceneIsBusy() {
         if (x && (x.busy || (x.targetX !== undefined && (Math.abs(x.targetX - x.x) > 0.5 || Math.abs(x.targetY - x.y) > 0.5)))) return true;
     }
     for (var q = 0; q < _probePeople.length; q++) if (_probePeople[q].x !== _probePeople[q].targetX || _probePeople[q].y !== _probePeople[q].targetY) return true;
-    if (_lifeBusyUntil > performance.now() || _rxMovingCount) return true;
+    if ((_tagVoices.size && !_rxStill()) || _lifeBusyUntil > performance.now() || _rxMovingCount) return true;
     if (window.VOLife && typeof window.VOLife.isBusy === 'function' && window.VOLife.isBusy()) return true;
     for (var key in chatTypewriterState) {
         if (chatTypewriterState[key] && !chatTypewriterState[key].done) return true;
@@ -16149,6 +16194,7 @@ function updatePongGames() {
             g.ballX += g.ballVX;
             g.ballY += g.ballVY;
             // Bounce off top/bottom
+            if ((g.ballY > 18 && g.ballVY>0) || (g.ballY < -18 && g.ballVY<0)) window.VOOfficeFoley?.cue('bounce', PONG_TABLE,'play');
             if (g.ballY > 18 || g.ballY < -18) g.ballVY *= -1;
             // Paddle AI — with reaction delay and imperfection
             if (!g.p1Offset) g.p1Offset = 0;
@@ -16204,11 +16250,13 @@ function updatePongGames() {
             var _p2Hit = g.forced ? !(_sc === 'p1' && _missOk) : Math.abs(g.ballY - g.p2Y) < 8;
             if (g.ballX < -30 && g.ballVX < 0 && _p1Hit) {
                 g.ballVX = Math.abs(g.ballVX) * (1.02 + Math.random() * 0.1);
+                window.VOOfficeFoley?.cue('paddle', p1,'play');
                 g.ballVY = (g.ballY - g.p1Y) * 0.4 + (Math.random() - 0.5) * 1.5;
                 if (g.forced) g.rally++;
             }
             if (g.ballX > 30 && g.ballVX > 0 && _p2Hit) {
                 g.ballVX = -Math.abs(g.ballVX) * (1.02 + Math.random() * 0.1);
+                window.VOOfficeFoley?.cue('paddle', p2,'play');
                 g.ballVY = (g.ballY - g.p2Y) * 0.4 + (Math.random() - 0.5) * 1.5;
                 if (g.forced) g.rally++;
             }
@@ -16219,6 +16267,7 @@ function updatePongGames() {
             // End after maxRounds total points
             if (g.p1Score + g.p2Score >= g.maxRounds) {
                 g.phase = 'result'; g.timer = 0;
+                if(!g.forced && g.p1Score!==g.p2Score)playOfficeCheer(g.p1Score>g.p2Score?p1:p2);
             }
         }
 
@@ -20050,6 +20099,7 @@ const AIRPLANE_SPEED = 2.5;
 // opts (Office life): {sprite: 'plane' | 'folder', life: true, onCatch()}.
 function launchAirplane(fromAgent, toAgent, opts) {
     opts = opts || {};
+    window.VOOfficeFoley?.cue(opts.sprite === 'folder' ? 'envelope' : 'paper-glide', fromAgent);
     paperAirplanes.push({
         sprite: opts.sprite || 'plane',
         life: !!opts.life,
@@ -20082,6 +20132,7 @@ function updateAirplanes() {
             p.wobble += 0.08;
 
             if (t >= 1) {
+                window.VOOfficeFoley?.cue(p.sprite === 'folder' ? 'envelope' : 'paper-catch', {x:p.endX,y:p.endY+30});
                 p.caught = true;
                 p.catchTimer = 90; // frames to show catch reaction
                 // Target reacts
@@ -20245,6 +20296,7 @@ function updateRPS() {
             if (g.timer >= 90) {
                 g.phase = 'react'; g.timer = 0;
                 const p1 = agentMap[g.p1], p2 = agentMap[g.p2];
+                playOfficeCheer(g.winner===1?p1:g.winner===2?p2:null);
                 if (g.winner === 1 && p1) p1.addIntent('Won rock-paper-scissors! 🎉');
                 if (g.winner === 2 && p2) p2.addIntent('Won rock-paper-scissors! 🎉');
                 if (g.winner === 0) { if (p1) p1.addIntent("Draw! 🤝"); }
@@ -20374,10 +20426,22 @@ function startSocialInteraction(agent1, agent2) {
     agent2.faceDir = agent1.x > agent2.x ? 1 : -1;
 }
 
+// Laugh and celebration recordings are selected separately.
+function playSocialLaugh(a) {
+    if (a && a.state !== 'offline') window.VOOfficeFoley?.cue(a.gender==='F'?'laugh-f-approved':'laugh-m-approved',a,'play');
+}
+function playOfficeCheer(a) {
+    if(a && a.state!=='offline') window.VOOfficeFoley?.cue(a.gender==='F'?'woohoo-f':'woohoo-m',a,'play');
+}
 function updateSocialInteractions() {
     for (let i = socialInteractions.length - 1; i >= 0; i--) {
         const s = socialInteractions[i];
         s.timer++;
+        if (s.type === 'joke' && s.timer === 100) playSocialLaugh(agentMap[s.p2]);
+        if (s.type === 'laugh') {
+            if (s.timer === 1) playSocialLaugh(agentMap[s.p1]);
+            if (s.timer === 13) playSocialLaugh(agentMap[s.p2]);
+        }
         if (s.timer >= s.duration) {
             socialInteractions.splice(i, 1);
         }
@@ -20892,6 +20956,7 @@ function updateDartGames() {
         } else if (g.phase === 'p_throw') {
             // Dart flying animation — 20 frames
             if (g.timer >= 20) {
+                window.VOOfficeFoley?.cue('dart', inter.dartBoard,'play');
                 g.phase = 'p_land';
                 g.timer = 0;
                 var score = _dartScore(g.dartTarget.ox, g.dartTarget.oy);
@@ -20918,6 +20983,7 @@ function updateDartGames() {
                     g.currentThrower = 1;
                     if (g.throwNum >= g.maxThrows * 2) {
                         g.phase = 'result';
+                        if(!g.forced && g.p1Score!==g.p2Score)playOfficeCheer(g.p1Score>g.p2Score?p1:p2);
                         g.timer = 0;
                     } else {
                         g.phase = 'p_aim';
@@ -30357,6 +30423,7 @@ function _lifeFoodStep(a) {
         if (!a.isSitting && (f.nearAt = f.nearAt || now) && now - f.nearAt < 2000) return;
         if (!a.isSitting || !f.item || !f.eatMs) { _lifeFoodEnd(a, true, 'done'); return; }
         f.phase = 'eat'; f.at = now;
+        window.VOOfficeFoley?.cue(f.item === 'cakeSlice' ? 'cup' : 'wrapper',a);
         _lifeFoodPose(a, f, 'eat');
         _markSceneDirty();
     } else if (f.phase === 'eat' && now - f.at >= f.eatMs) {
@@ -30671,3 +30738,16 @@ window.resetCamera = resetCamera;
 window.fitView = fitView;
 
 loop();
+
+// Spatial speech follows the office camera, not the selected chat or the desk.
+// Use the same projection as the rendered body, including the rotated diorama.
+window.voVoicePosition = function (id) {
+    var a = _findOfficeAgent(id);
+    if (!a || !canvas.isConnected || !displayW || !displayH) return null;
+    var p = _entityCanvasAt(a, 0), scale = getBaseScale() * camera.zoom;
+    if (!p || !(scale > 0)) return null;
+    var dx = (p.x - displayW / 2) / scale, dy = (p.y - displayH / 2) / scale;
+    var radius = 14 * TILE, distance = Math.hypot(dx, dy);
+    if (!(distance < radius)) return null;
+    return { gain: 1 - distance / radius, pan: Math.max(-1, Math.min(1, dx / radius)) };
+};

@@ -14,6 +14,15 @@ third-party components below, each under its own licence. The licence text of ea
 
 The fonts are WOFF2 web subsets: latin and latin-ext in `app/fonts`, latin only in `website/fonts`.
 
+## Office sound and music
+
+- **Sound effects** (`app/office-sounds/`): generated for My Virtual Office with the ElevenLabs sound-effects model
+  (`eleven_text_to_sound_v2`) and mastered for the office. Sound effects created with ElevenLabs. Every file's prompt,
+  origin and SHA-256 is listed in [docs/office-foley-provenance.json](docs/office-foley-provenance.json). Nothing is
+  generated while the office runs.
+- **Background music** (`app/office-score/`): original compositions written and synthesized for My Virtual Office by
+  `tools/office-score/compose.py` (no samples or third-party melodies), distributed with the rest of the project.
+
 ## Installed when the image is built
 
 | Component | Version | Licence | Where in the image | Licence text |

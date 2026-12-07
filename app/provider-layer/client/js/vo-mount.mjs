@@ -17,6 +17,7 @@ import { S, bus, setAgents } from './core/state.js';
 import { auth } from './core/auth.js';
 import { Net, getJSON } from './core/net.js';
 import { watchIcons } from './core/icons.js';
+import { initAmbient } from './ui/office-ambient.js';
 import * as chat from './ui/chat.js';
 import * as providers from './ui/agent-providers.js';
 import { mountProviderScreen } from './ui/provider-screen.js';
@@ -422,6 +423,7 @@ export async function mount({ page = 'office' } = {}) {
     providers.init(app);
     bus.on('msg:chat', m => toolPreview(app, m));
     const net = new Net('/api/pl/ws');
+    if (page === 'office') initAmbient(app,officeIdFor,net);
     net.connect();
     let again = null;
     const reload = () => { clearTimeout(again); again = setTimeout(() => loadOffice().then(loadAgents), 400); };
@@ -437,6 +439,7 @@ export async function mount({ page = 'office' } = {}) {
       /** Layer agent `layerId` (a number from agents()) in the copied window, desk or not (Hermes profiles, tests). */
       openLayer: (layerId, opts = {}) => app.chat.open(Number(layerId), { session: opts.session ?? null, newWindow: !!opts.newWindow }),
       officeIdFor,
+      trackSpeech: (id, level) => window.voTrackOfficeSpeech?.(officeIdFor(id), level),
       agents: () => (S.agentList || []).slice(),
       windows: () => app.chat?.windows?.() || 0,
       /** (v0.12, the office's Chat button when every agent it lists is one of the layer's) the copied windows back, or

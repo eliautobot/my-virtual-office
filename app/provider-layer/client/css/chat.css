@@ -308,6 +308,8 @@
 .cw-pi-l em { font-style: normal; font-size: 11px; color: var(--dim); margin-left: 4px; }
 .cw-pi-s { grid-column: 1; font-size: 11.5px; color: var(--dim); margin-top: 1px; }
 .cw-pi-ok { grid-column: 2; grid-row: 1 / span 2; align-self: center; color: var(--cw-acc); }
+.cw-pi.off .cw-pi-l { color: var(--dim); }
+.cw-pi-warn { color: var(--warn, #d9a441); }
 /* the agent picker: a row per agent, its ⧉ beside it — in a window of its own */
 .cw-pi-row { display: flex; align-items: stretch; gap: 2px; }
 .cw-pi-row .cw-pi { flex: 1; min-width: 0; }
@@ -429,6 +431,7 @@
 .cw-mic.muted { background: var(--bad-soft); color: var(--bad); border-color: var(--bad-line); }
 .cw-vm-state { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; min-width: 0; color: rgb(var(--vm-blue)); border-color: rgba(var(--vm-blue), .35);
   background: rgba(var(--vm-blue), .08); overflow: hidden; }
+.chat-layer .cw-vm-state.waiting { background-image: linear-gradient(90deg, rgba(var(--vm-blue), .22) calc(var(--wait, 0) * 100%), transparent 0); }
 .cw-vm-state.hidden { display: none; }
 .cw-vm-state b { font-weight: 650; white-space: nowrap; }
 .cw-vm-state small { color: var(--dim); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

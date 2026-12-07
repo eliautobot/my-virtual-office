@@ -25,6 +25,7 @@ import { stateOf, isExt, manages } from '../core/agent-view.js';
 import { render } from './chat-md.js';
 import { Rail } from './chat-rail.js';
 import { icon } from '../core/icons.js';
+import { turnSpeech } from './voice-core.js';
 import { attach as attachVoice } from './office-voice.js';
 import { attach as attachDock } from './chat-dock.js';
 import * as hermesView from './providers/hermes-chat.js';
@@ -1237,8 +1238,13 @@ export function create(a, mgr, o = {}) {
     if (W && !W.messages.length) paintThread();
   }
   async function setPref(k, v) {
-    if (W.session) { try { await prefs(W.session, { [k]: v }); } catch (e) { return app.toast?.(e.message, 'bad'); } }
-    else W.pending[k] = v;
+    if (W.session) {
+      const target = W.session.id;
+      try { await prefs(W.session, { [k]: v }); } catch (e) { return app.toast?.(e.message, 'bad'); }
+      // (the provider's session took it at once: what it was read to have is that now — null, the default again)
+      if (W?.session?.id !== target) return;
+      if (W.prov && (k === 'model' || k === 'effort')) W.prov = { ...W.prov, [k]: v || null };
+    } else W.pending[k] = v;
     paintComposer();
   }
   /** The / menu: while the message is a slash command being typed, the agent's commands that start so (a provider's —
@@ -1299,25 +1305,29 @@ export function create(a, mgr, o = {}) {
     for (let k = W.messages.length - 1; k >= 0; k--) if (W.messages[k]?.meta?.model) return String(W.messages[k].meta.model);
     return '';
   }
+  /** Why the provider cannot run a model now, in a few words (the agent's default stays in the list, said so). */
+  function notNow(u) { return /auth/.test(String(u)) ? 'Not signed in at the provider' : 'Not available at the provider right now'; }
   function modelMenu(anchor) {
     if (fixedModel()) return;
     const m = W.models;
-    if (!m || !m.models?.length) return popup(anchor, [{ label: m ? 'No other models here' : 'Loading the models…', disabled: true }]);
-    const cur = curModel() || m.default, price = x => (x.priceIn !== undefined ? `$${x.priceIn} / $${x.priceOut} per M tokens` : '');
-    const row = x => `<button type="button" class="cw-pi${x.id === cur ? ' on' : ''}" data-model="${esc(x.id)}" role="option">
+    if (!m || (!m.models?.length && W.can?.kind !== 'openclaw')) return popup(anchor, [{ label: m ? 'No other models here' : 'Loading the models…', disabled: true }]);
+    const cur = curModel() || W.prov?.model || m.default, price = x => (x.priceIn !== undefined ? `$${x.priceIn} / $${x.priceOut} per M tokens` : '');
+    const row = x => `<button type="button" class="cw-pi${x.id === cur ? ' on' : ''}${x.unavailable ? ' off' : ''}" data-model="${esc(x.id)}" role="option">
       <span class="cw-pi-l">${esc(x.label || x.id)}${x.id === m.default ? ' <em>default</em>' : ''}</span>
-      <span class="cw-pi-s">${[x.images ? '👁 images' : '', x.files ? '📄 files' : '', price(x), x.context ? `${kTok(x.context)} context` : ''].filter(Boolean).join(' · ')}</span>${x.id === cur ? '<span class="cw-pi-ok">✓</span>' : ''}</button>`;
+      <span class="cw-pi-s">${[x.unavailable ? `<span class="cw-pi-warn">${esc(notNow(x.unavailable))}</span>` : '', x.images ? '👁 images' : '', x.files ? '📄 files' : '', price(x), x.context ? `${kTok(x.context)} context` : ''].filter(Boolean).join(' · ')}</span>${x.id === cur ? '<span class="cw-pi-ok">✓</span>' : ''}</button>`;
     const paint = (p, q) => {
       const t = q.toLowerCase(), list = m.models.filter(x => !t || x.id.toLowerCase().includes(t) || String(x.label || '').toLowerCase().includes(t));
       list.sort((a, b) => (b.id === m.default) - (a.id === m.default) || (b.id === cur) - (a.id === cur));
-      p.querySelector('.cw-mlist').innerHTML = list.slice(0, 150).map(row).join('') || '<div class="cw-empty">No model by that name</div>';
+      const inherit = W.can?.kind === 'openclaw' && !m.models.some(x => x.id === m.default) && (!t || 'agent default'.includes(t))
+        ? `<button type="button" class="cw-pi${!cur ? ' on' : ''}" data-model="" role="option">Use agent default${!cur ? '<span class="cw-pi-ok">✓</span>' : ''}</button>` : '';
+      p.querySelector('.cw-mlist').innerHTML = inherit + list.slice(0, 150).map(row).join('') || '<div class="cw-empty">No model by that name</div>';
     };
     popup(anchor, null, { cls: 'cw-pop-models', html: `${m.models.length > 8 ? '<input type="search" class="cw-msearch input" placeholder="Search models" aria-label="Search models">' : ''}<div class="cw-mlist" role="listbox"></div>
       ${m.offered ? '<div class="cw-pop-note">The models this server offers. Their use counts toward your plan at their price.</div>' : ''}`,
     wire: p => {
       paint(p, '');
       const s = p.querySelector('.cw-msearch'); if (s) { s.oninput = () => paint(p, s.value); if (!touch()) setTimeout(() => s.focus(), 0); }
-      p.onclick = e => { const b = e.target.closest('[data-model]'); if (!b) return; closePop(); setPref('model', b.dataset.model === m.default ? null : b.dataset.model); };
+      p.onclick = e => { const b = e.target.closest('[data-model]'); if (!b) return; closePop(); setPref('model', b.dataset.model === m.default ? null : (b.dataset.model || null)); };
     } });
   }
   /** The thinking levels to choose from: the chosen model's own where the provider names them (Agent Providers), else the
@@ -1329,7 +1339,7 @@ export function create(a, mgr, o = {}) {
     return [['', 'Default', mm.effortDefault ? `The model's own: ${mm.effortDefault}` : 'The model\'s own'], ...mm.effort.map(x => [x.id, cap1(x.label || x.id), x.id === 'off' ? 'Answers at once' : ''])];
   }
   function effortMenu(anchor) {
-    const cur = curEffort() || '';
+    const cur = curEffort() || W.prov?.effort || '';
     popup(anchor, efforts().map(([v, l, s]) => ({ label: l, sub: s, on: v === cur, run: () => setPref('effort', v || null) })), { cls: 'cw-pop-effort' });
   }
   // (VO 0.13.1) Permissions: Codex and Claude Code agents are started by the office itself, so the office decides how
@@ -2074,8 +2084,9 @@ export function create(a, mgr, o = {}) {
     // (VO: an office provider's model is the agent's own setting: shown when known, not chosen here — as the office window)
     mb.classList.toggle('hidden', fixed ? !mid : !caps.models);
     mb.classList.toggle('cw-fixed', fixed); mb.setAttribute('aria-disabled', String(fixed));
-    mb.title = fixed ? 'The model is set in the agent\'s settings' : 'Model';
-    mb.querySelector('.cw-tool-lb').textContent = mid ? (W.models?.models?.find(x => x.id === mid)?.label || mid).replace(/^[\w-]+\//, '').slice(0, 28) : 'Model';
+    const mun = W.models?.models?.find(x => x.id === mid)?.unavailable;
+    mb.title = fixed ? 'The model is set in the agent\'s settings' : mun ? `Model · ${notNow(mun)}` : 'Model';
+    mb.querySelector('.cw-tool-lb').textContent = mid ? (W.models?.models?.find(x => x.id === mid)?.label || mid).replace(/^[\w-]+\//, '').slice(0, 28) : W.can?.kind === 'openclaw' ? 'Agent default' : 'Model';
     const eb = $w('.cw-effort');
     eb.classList.toggle('hidden', !caps.effort || fixed);
     const ef = curEffort() || W.prov?.effort || null;
@@ -2598,8 +2609,10 @@ export function create(a, mgr, o = {}) {
   function note(text) { W.messages.push({ role: 'system', text, status: 'failed' }); paintThread(); }
 
   function startRun(runId) {
-    W.run = { id: runId, text: '', thinking: '', tools: [], approvals: [], t0: Date.now(), since: 0, session: W.session.id, agent: W.agentId, frames: 0 };
+    const userAnchor=W.messages.findLast(m=>m.role==='user');
+    W.run = { id: runId, userAnchor: userAnchor && {id:userAnchor.id,text:userAnchor.text}, text: '', thinking: '', tools: [], approvals: [], t0: Date.now(), since: 0, session: W.session.id, agent: W.agentId, frames: 0 };
     view()?.startRun(W.run);
+    W.voice?.onRun('start',W.run);
     W.stick = true;
     head(); paintThread(); paintSend(); paintQueue();
     poll(W.run);
@@ -2672,7 +2685,7 @@ export function create(a, mgr, o = {}) {
       else if (m.delta.text) R.text = joinAt(R.text, m.delta.text, m.delta.at);
       if (m.delta.thinking) R.thinking = joinAt(R.thinking, m.delta.thinking, m.delta.tat);
       paintRun(); head();
-      if (R.text.length > was) W.voice.onRun('delta', R);
+      if (R.text.length > was || m.delta.replace) W.voice.onRun('delta', R);
       else if (Number.isInteger(m.delta.at) && m.delta.at > R.text.length) R.wake?.();   // (a gap: the events route fills it now)
       return;
     }
@@ -2730,6 +2743,7 @@ export function create(a, mgr, o = {}) {
     }
     const step = id => R.tools.find(x => x.id === id);
     if (e.type === 'tool.start') {
+      if(!R.observed && R.text)W.voice.onRun('boundary',R); // finish any pending public progress sentence, not the tool input
       if (!step(e.toolId)) R.tools.push({ id: e.toolId, name: e.name, title: e.title, kind: e.toolKind, input: e.input || '', output: '', done: false });
       paintRun();
     } else if (e.type === 'tool.update') {
@@ -2776,6 +2790,7 @@ export function create(a, mgr, o = {}) {
       if (!answered && (text.trim() || (parts && parts.length))) W.messages.push({ role: 'assistant', text, status: 'stopped', meta: parts ? { parts } : null });
     }
     if (e.status === 'error' && !W.messages.some(m => m.role === 'system' && m.text && m.text.includes(e.error || '\u0000'))) W.messages.push({ role: 'system', text: e.error || 'It could not answer.', status: 'failed' });
+    const spokenAnswer = turnSpeech(W.messages, R, e.text);
     W.run = null;
     if (W.min) W.unread++;   // (answered while it was put away: counted on its button)
     overlay(null);   // (a provider view's dialog for this run: nothing waits any more)
@@ -2787,7 +2802,7 @@ export function create(a, mgr, o = {}) {
     if (!W.run) flushOutbox(e.status === 'stopped' || !!R.stopAsked);
     // the whole answer as kept (its last words too) for voice mode
     const after = W.messages.slice(W.messages.map(m => m.role).lastIndexOf('user') + 1), ans = after.find(m => m.role === 'assistant');
-    W.voice.onRun('end', R, { text: ans ? ans.text : R.text, error: e.status === 'error' ? (e.error || 'It could not answer.') : null });
+    W.voice.onRun('end', R, { text: spokenAnswer, error: e.status === 'error' ? (e.error || 'It could not answer.') : null });
     // (its owner's own agent: the answer in its bubble too, on this page only — ui/talk-bar.js)
     if (e.status === 'ok' && (ans?.text || R.text)) app.talk?.bubble(W.agentId, ans ? ans.text : R.text);
   }
@@ -2868,6 +2883,7 @@ export function create(a, mgr, o = {}) {
     },
     /** Whether showing another chat in it loses nothing: no answer coming, nothing typed, attached or being edited, no voice. */
     idle: () => !!W && !W.run && !W.obs && !W.sending && !$w('.cw-in').value.trim() && !W.files.length && W.editing === null && !W.voice?.voiceMode && !W.voice?.dictating,
+    voiceBusy: () => !!(W?.voice?.voiceMode || W?.voice?.dictating || W?.voice?.readingId != null),
     voiceOff: () => W?.voice?.reset(),
     ctx: () => (W ? cctx() : null),
     /** Its button by the 💬 one: who, which chat, working or waiting for the person, answers that came while it was away. */

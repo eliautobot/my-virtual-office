@@ -5,7 +5,7 @@
 // - 🔊 read aloud under every answer: the answer's parts from the voice service in turn, each fetched while the one before
 //   plays; Stop. When the browser is to read it, the browser's own voice reads the text the server made pronounceable.
 // - 🎧 voice mode: a conversation right in the chat (2026-10-08: no window of its own) — listening, the end of talking
-//   found from a second of quiet (or a tap on its status), thinking, then the answer spoken sentence by sentence while it
+//   found from an adaptive pause (or a tap on its status), thinking, then the answer spoken sentence by sentence while it
 //   is still being written; what is said shows in the chat as messages. 🎧 again ends it; 🎤 mutes and unmutes; its status
 //   beside them says what it is doing (tap: done talking, interrupt, talk). It never stops mid-conversation: when the
 //   plan's minutes run out or a service fails, the browser's own voice and recognition carry on.
@@ -16,8 +16,9 @@
 import { h, esc } from '../core/util.js';
 import { bus } from '../core/state.js';
 import { render } from './chat-md.js';
-import { Segmenter, takeUnits, Vad } from './voice-core.js';
-import { can, options, hear, speak, unlock, Player, SpeechQueue, Mic, BrowserEar, micWords } from './voice.js';
+import { policy } from './office-voice-policy.js';
+import { TurnSpeech, takeUnits, PATIENCE_DEFAULT } from './voice-core.js';
+import { can, options, hear, speak, unlock, Player, SpeechQueue, LiveEar, Mic, BrowserEar, micWords } from './voice.js';
 
 const touchScreen = () => matchMedia('(pointer: coarse)').matches;
 /** The world's sounds turned down while the page listens (audio/ambience.js), and back after. */
@@ -76,7 +77,7 @@ export function attach(host) {
     mic.setAttribute('aria-pressed', String(on));
   }
   async function startDictation() {
-    if (V.D || V.VM) return;
+    if (V.D || V.VM || !policy().controls || !policy().dictate) return;
     host.claimVoice?.();   // (one window listens at a time: the others' stop)
     const input = host.input();
     const D = V.D = { before: input.value.slice(0, input.selectionStart ?? input.value.length), after: input.value.slice(input.selectionEnd ?? input.value.length), t0: performance.now(), busy: false };
@@ -172,12 +173,12 @@ export function attach(host) {
     b.title = on ? 'Stop reading' : 'Read aloud'; b.setAttribute('aria-label', b.title);
   }
   async function readAloud(m) {
-    if (!m?.id || !host.session) return;
+    if (!m?.id || !host.session || !policy().controls || !policy().read) return;
     if (V.RA && V.RA.id === m.id) return stopReading();
     stopReading();
     host.claimVoice?.();   // (one window speaks at a time)
     unlock({ synth: true });
-    const ra = V.RA = { id: m.id, abort: new AbortController(), queue: new SpeechQueue(), parts: 1, next: 1, lang: '', lv: 0 };
+    const ra = V.RA = { id: m.id, abort: new AbortController(), queue: new SpeechQueue(new Player(host.agentId)), parts: 1, next: 1, lang: '', lv: 0 };
     mark(m.id, true);
     glowOn();
     // an answer kept here is asked for by its id; a provider's answer (OpenClaw, Hermes: their history is the record, kept
@@ -185,7 +186,7 @@ export function attach(host) {
     // an OpenClaw agent, the server knowing no such message)
     const kept = Number.isInteger(m.id) && m.id > 0 && m.source !== 'provider';
     const what = kept ? { session: host.session.id, message: m.id } : { agent: host.agentId, text: m.text, long: true };
-    const as = r => (r.browser ? (can.synth() ? { text: r.text, browserVoice: r.browserVoice, rate: r.rate, lang: ra.lang } : null) : r);
+    const as = r => (r.browser ? (can.synth() ? { ...r, lang: ra.lang } : null) : r);
     const fetchPart = k => speak({ ...what, part: k }, ra.abort.signal).then(as);
     const more = () => {
       if (V.RA !== ra) return;
@@ -220,7 +221,7 @@ export function attach(host) {
 
   // ---------------------------------------------------------------------------------------------- voice mode
   function openVoiceMode() {
-    if (V.VM) return;
+    if (V.VM || !policy().controls || !policy().live) return;
     cancelDictation(); stopReading();
     host.claimVoice?.();   // (a conversation in one window: the others stop listening and speaking)
     unlock({ synth: true });   // (inside the tap: a phone lets sound start later)
@@ -254,6 +255,12 @@ export function attach(host) {
     get voiceMode() { return !!V.VM; },
     finishDictation, cancelDictation, readAloud, stopReading, openVoiceMode,
     /** The answer being written (from chat.js): voice mode speaks it. */
+    applyPolicy() {
+      const p=policy();
+      if (!p.controls || !p.read) stopReading();
+      if (!p.controls || !p.dictate) cancelDictation();
+      if (!p.controls || !p.live) V.VM?.end(); else V.VM?.updateBarge();
+    },
     onRun(type, R, info) { V.VM?.onRun(type, R, info); },
     /** Another chat, or the window closes: everything stops (a conversation too: it was with that chat). */
     reset() { cancelDictation(); stopReading(); V.VM?.end(); },
@@ -271,9 +278,8 @@ const ORB_LABEL = { listening: '', heard: '', hearing: '', thinking: 'tap to sto
 class Conversation {
   constructor(host, ui, onEnd) {
     Object.assign(this, { host, ui, onEnd });
-    this.player = new Player(); this.queue = new SpeechQueue(this.player);
-    this.vad = new Vad({ silenceMs: 1000 });
-    this.mic = null; this.ear = null; this.turn = null; this.state = 'starting'; this.muted = false; this.on = false;
+    this.player = new Player(host.agentId); this.queue = new SpeechQueue(this.player);
+    this.ear = null; this.turn = null; this.state = 'starting'; this.muted = false; this.on = false;
     this.abort = new AbortController(); this.failures = 0; this.told = new Set(); this.lv = 0; this.quietMs = 0;
     this.queue.onPlay = info => { if (this.turn && info.turn === this.turn.n) { this.set('speaking'); this.pump(); } };
     this.queue.onIdle = () => this.maybeDone();
@@ -297,13 +303,15 @@ class Conversation {
       else if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.target.closest?.('input, textarea, select, [contenteditable]')) { e.preventDefault(); this.mute(!this.muted); }
     };
     document.addEventListener('keydown', this.keys, true);
-    this.vis = () => { if (document.hidden && (this.state === 'listening' || this.state === 'heard')) this.pause(); if (!document.hidden) this.wake(); };
+    this.vis = () => { this.updateBarge(); if (document.hidden && ['starting','listening','heard','hearing'].includes(this.state)) this.pause(); if (!document.hidden) this.wake(); };
     document.addEventListener('visibilitychange', this.vis);
   }
   set(state, sub = '') {
     this.state = state;
+    this.updateBarge();
     if (!this.on) return;
     const pill = this.ui.pill, hint = sub || ORB_LABEL[state] || '';
+    pill.classList.remove('waiting'); pill.style.removeProperty('--wait');
     pill.dataset.state = state;
     this.ui.root.querySelector('.chatwin')?.setAttribute('data-vm', state);
     pill.innerHTML = `<i class="cw-vm-dot" aria-hidden="true"></i><b>${esc(STATE_WORDS[state] || state)}</b>${hint ? ` <small>· ${esc(hint)}</small>` : ''}`;
@@ -315,7 +323,14 @@ class Conversation {
   /** A fallback said once a conversation (minutes used, a service down), not at every piece. */
   noteOnce(key, text) { if (this.told.has(key)) return; this.told.add(key); this.note(text); }
   /** What the browser's recognition hears so far, on its status. */
-  you(text, live = false) { if (this.on && live && text) { const sm = this.ui.pill.querySelector('small'); if (sm) sm.textContent = `· “${text.length > 48 ? `…${text.slice(-47)}` : text}”`; } }
+  you(text, live = false) { if (this.on && live && text) this.sub(`“${text.length > 48 ? `…${text.slice(-47)}` : text}”`); }
+  /** A few words after the status (made when the status has none). */
+  sub(text) {
+    const pill = this.ui.pill;
+    let sm = pill.querySelector('small');
+    if (!sm) { pill.append(' '); sm = pill.appendChild(document.createElement('small')); }
+    sm.textContent = `· ${text}`;
+  }
   caption() { /* (what it says is the answer in the chat) */ }
   src() {
     const m = this.m, o = m.o;
@@ -325,7 +340,7 @@ class Conversation {
   }
   /** How loud it is now, smoothed (the microphone while it listens, its voice while it speaks): the blue glow. */
   level() {
-    const raw = this.state === 'listening' || this.state === 'heard' ? (this.mic ? Math.min(1, this.mic.level() * 8) : this.ear ? 0.12 : 0) : this.state === 'speaking' ? Math.min(1, this.player.level() * 6) : 0;
+    const raw = this.state === 'listening' || this.state === 'heard' ? Math.min(1, (this.ear?.level() || 0) * 8) : this.state === 'speaking' ? Math.min(1, this.player.level() * 6) : 0;
     this.lv += (raw - this.lv) * 0.35;
     return this.lv;
   }
@@ -337,6 +352,7 @@ class Conversation {
     this.wake();
     this.m = await modesFor(this.host.agentId);
     if (!this.on) return;
+    if (document.hidden || this.muted) return this.pause();
     this.src();
     if (!this.m.listen) { this.note(NO_EARS); this.set('paused', 'Type in the chat instead'); return; }
     if (this.m.speak === 'none') this.note('This browser can\'t speak: the answers are shown here and in the chat.');
@@ -366,111 +382,120 @@ class Conversation {
     }
   }
   mute(on) {
-    this.muted = on;
+    this.muted = on; this.updateBarge();
     const b = this.ui.mic;
     b.setAttribute('aria-pressed', String(on)); b.classList.toggle('muted', on);
     b.title = on ? 'Unmute the microphone (M)' : 'Mute the microphone (M)'; b.setAttribute('aria-label', b.title);
-    if (on && (this.state === 'listening' || this.state === 'heard')) { this.stopEars(true); this.set('muted'); }
+    if (on && ['starting','listening','heard','hearing'].includes(this.state)) { this.stopEars(true); this.set('muted'); }
     else if (on) this.letMicGo();
     else if (!on && (this.state === 'muted' || this.state === 'paused')) this.listen();
   }
-  /** Stops listening; between turns a computer keeps the microphone open (the next turn starts at once), a phone lets it
-   *  go (it plays sound quietly while one is open) — and muted or resting, every device lets it go (its light goes off). */
+  /** Cancel without submitting. Muting, hiding or ending also releases the microphone. */
   stopEars(release = false) {
-    clearInterval(this.loop); this.loop = null;
-    this.mic?.cancel(); this.ear?.abort(); this.ear = null;
+    this.ear?.cancel();
     if (release || touchScreen()) this.letMicGo();
   }
-  letMicGo() { this.mic?.close(); this.mic = null; }
+  letMicGo() { this.ear?.close(); this.ear = null; }
   pause(sub) { this.stopEars(true); this.set(this.muted ? 'muted' : 'paused', sub); }
 
-  /** Listens for one turn: the voice service (a recording, the end found from quiet) or the browser's recognition. */
+  /** Its ear for this conversation (voice.js LiveEar): the person's patience, whether the words of a pause are checked and
+   *  whether their pauses are learned (Settings → Voice), the longest turn the voice service hears. */
+  earFor() {
+    const p = policy();
+    const o = { source: this.m.listen, language: this.m.language, patience: p.patience || PATIENCE_DEFAULT, smart: p.smart !== false, learn: p.learn !== false,
+      maxSeconds: Number(this.m.o?.limits?.maxSeconds) || 300, onState: (st, info) => this.heard(st, info), onWords: w => this.you(w, true) };
+    if (this.ear) this.ear.set(o); else this.ear = new LiveEar(o);
+    return this.ear;
+  }
+  /** What the ear says while the person talks: on the status (and how near the end of their turn a pause is). */
+  heard(st, info = {}) {
+    if (!this.on || !['starting', 'listening', 'heard', 'hearing'].includes(this.state)) return;
+    const pill = this.ui.pill;
+    if (st === 'pause') { pill.style.setProperty('--wait', String(info.progress || 0)); pill.classList.toggle('waiting', (info.progress || 0) > 0); return; }
+    pill.style.removeProperty('--wait'); pill.classList.remove('waiting');
+    if (st === 'limit') { this.sub(`${info.left} s left in this turn`); return; }
+    if (st === 'heard' || st === 'listening' || st === 'hearing') { if (this.state !== st) this.set(st); }
+  }
+
+  /** Listens for one turn — until the person has finished (voice.js LiveEar) — then asks. */
   async listen() {
     if (!this.on) return;
-    if (this.muted) return this.set('muted');
-    this.stopEars();
+    if (this.barge) { this.barge.close(); this.barge = null; }
+    if (!this.m || document.hidden) return this.pause();
+    if (this.muted) { this.letMicGo(); return this.set('muted'); }
     if (!this.m.listen) { this.note(NO_EARS); return this.set('paused', 'Type in the chat instead'); }
-    if (this.m.listen === 'browser') return this.listenBrowser();
-    this.set('listening');
-    const mic = this.mic || (this.mic = new Mic());
-    try { await mic.open(); }
-    catch (e) { if (this.mic === mic) this.mic = null; if (!this.on) return; this.note(micWords(e)); return this.pause(); }
-    // (the microphone may have been asked for while the conversation ended, was muted or moved on: let it go then)
-    if (this.mic !== mic) { mic.close(); return; }
-    if (!this.on || this.state !== 'listening') return;
-    this.mic.start(); this.vad.reset();
-    let last = performance.now(), since = last;
-    this.loop = setInterval(() => {
-      const now = performance.now(), dt = now - last; last = now;
-      const ev = this.vad.step(this.mic.level(), dt);
-      if (ev === 'speech') { this.quietMs = 0; this.set('heard'); }
-      else if (ev === 'end') this.utteranceDone(false);
-      else if (ev === 'noise') { this.vad.reset(); this.mic.start(); since = now; this.set('listening'); }
-      else if (this.vad.started && this.mic.elapsed > 60000) this.utteranceDone(false);   // (a turn of a minute at most)
-      else if (!this.vad.started && now - since > 8000) {
-        // nobody spoke: start the recording again (silence isn't sent to be heard), and after a while rest
-        this.quietMs += now - since; since = now;
-        if (this.quietMs > 40000) this.pause('Tap to talk');
-        else this.mic.start();
-      }
-    }, 50);
-  }
-  async listenBrowser() {
-    this.set('listening');
-    const ear = this.ear = new BrowserEar({ lang: this.m.language, onWords: w => { if (this.ear === ear) { this.you(w, true); if (w) this.set('heard'); } } });
-    let words = '';
-    try { words = await ear.start(); } catch (e) { if (this.ear === ear) { this.ear = null; this.note(e.message); this.pause(); } return; }
-    if (this.ear !== ear) return;
-    this.ear = null;
-    if (!words) { this.quietMs += 8000; if (this.quietMs > 40000) return this.pause('Tap to talk'); return this.listen(); }
-    this.quietMs = 0;
-    this.ask(words);
-  }
-  /** The turn ends (quiet after words, or a tap): hear the recording, then ask. */
-  async utteranceDone(tapped) {
-    if (this.ear) { this.ear.stop(); return; }   // (the browser's recognition answers in listenBrowser)
-    if (!this.mic?.recording) return;
-    clearInterval(this.loop); this.loop = null;
-    if (!tapped && !this.vad.started) return this.listen();
-    this.set('hearing');
-    const { blob, seconds } = await this.mic.stop();
-    if (touchScreen()) this.letMicGo();
-    if (!this.on) return;
-    let text = '';
-    try { text = String((await hear(blob, { seconds, language: this.m.language })).text || '').trim(); }
+    const ear = this.earFor();
+    // ("Listening" once it is: the microphone may take a moment to open, and words said before it are not kept)
+    this.set(ear.open || this.m.listen === 'browser' ? 'listening' : 'starting');
+    this.src();
+    let r;
+    try { r = await ear.turn(); }
     catch (e) {
-      if (!this.on) return;
+      if (!this.on || this.ear !== ear) return;
+      this.letMicGo();
       if ((e.code === 'use_browser' || e.fallback === 'browser') && can.recognize()) {
         // minutes used, or the service is down: the browser listens from now on
         this.m.listen = 'browser'; this.src();
         this.note(`${e.message}. The browser listens now — say that again.`);
         return this.listen();
       }
-      this.note(e.message);
+      this.note(e && (e.status || e.code) ? e.message : micWords(e));
       return this.pause();
     }
-    if (!this.on || this.state !== 'hearing') return;
-    if (!text) return this.listen();   // (nothing heard)
-    this.ask(text);
+    if (!r || !this.on || this.ear !== ear) return;
+    this.letMicGo();   // only the opt-in talk-over listener may open the mic during the answer
+    if (r.why === 'idle') return this.pause('Tap to talk');
+    if (!r.text) return this.listen();   // (nothing heard)
+    this.ask(r.text);
+  }
+  /** A tap while it listens: the person is done — what they said goes now. */
+  utteranceDone() { this.ear?.send(); }
+  // Office policy: only open a second ear while the agent answers when talk-over is enabled.
+  updateBarge() {
+    const active = this.on && this.turn && !this.muted && !document.hidden && policy().barge &&
+      this.m?.listen === 'server' && ['speaking','thinking'].includes(this.state);
+    if (!active) { this.barge?.close(); this.barge = null; return; }
+    if (this.barge || this.bargeFailed === this.turn) return;
+    const T = this.turn, b = this.barge = this.earFor();
+    b.turn({watch:true, onMore: () => {
+      if (this.barge !== b || this.turn !== T) return;
+      this.barge = null; this.turn = null; this.queue.stop(); this.abort.abort();
+      const r = this.host.run();
+      if (r && (!T.run || T.run === r.id)) this.host.stop();
+      this.set('heard');
+    }}).then(r => {
+      if (!r?.more || !this.on || this.ear !== b || this.muted) return;
+      this.letMicGo();
+      if (r.text) this.ask(r.text); else this.listen();
+    }).catch(e => {
+      if (this.ear !== b || !this.on) return;
+      this.bargeFailed = T; this.barge = null; this.letMicGo();
+      if (!this.turn) return this.pause(e.message);
+      this.noteOnce('barge','Talk-over microphone unavailable. Tap to interrupt instead.');
+    });
   }
   async ask(text) {
     this.set('thinking');
-    const T = this.newTurn(null);
+    const T = this.newTurn(null); this.updateBarge();
     try { const id = await this.host.say(text); if (T === this.turn && !T.run) T.run = id; }
     catch (e) { if (T === this.turn) { this.turn = null; this.note(e.message); this.pause(); } }
   }
   newTurn(runId) {
     this.queue.stop(); this.abort.abort(); this.abort = new AbortController();
-    this.turn = { n: (this.turn?.n || 0) + 1, run: runId, seg: new Segmenter(), units: [], fetching: 0, first: true, ended: false };
+    this.turn = { n: (this.turn?.n || 0) + 1, run: runId, seg: new TurnSpeech(), units: [], fetching: 0, first: true, ended: false };
     return this.turn;
   }
   /** The answer being written (chat.js): its new whole pieces are spoken. */
   onRun(type, R, info = {}) {
+    if(type==='start' && !this.turn && this.on && this.m){
+      this.stopEars(true);this.newTurn(R.id);this.set('thinking');
+    }
     const T = this.turn;
     if (!T || (T.run && T.run !== R.id)) return;
     if (!T.run) T.run = R.id;
-    if (type === 'delta') this.feed(R.text, false);
+    if (type === 'delta' || type==='boundary') this.feed(R.text, type==='boundary');
     else if (type === 'end') {
+      if(T.ended)return;
       T.ended = true;
       if (info.error) { this.note(info.error); }
       this.feed(typeof info.text === 'string' ? info.text : R.text, true);
@@ -537,7 +562,7 @@ class Conversation {
   }
   end() {
     if (!this.on) return;
-    this.on = false;
+    this.on = false; this.updateBarge();
     duck('voice-mode', false);
     this.turn = null;
     this.queue.stop(); this.abort.abort(); this.stopEars(true);
@@ -549,6 +574,7 @@ class Conversation {
     vm.classList.remove('vm-on'); vm.setAttribute('aria-pressed', 'false'); vm.title = 'Voice mode: talk with it'; vm.setAttribute('aria-label', 'Voice mode');
     box.classList.remove('vm-on');
     mic.classList.remove('muted'); mic.setAttribute('aria-pressed', 'false'); mic.title = 'Dictate: say it, it is written here'; mic.setAttribute('aria-label', 'Dictate');
+    pill.classList.remove('waiting'); pill.style.removeProperty('--wait');
     pill.classList.add('hidden'); pill.innerHTML = ''; delete pill.dataset.state;
     const win = this.ui.root.querySelector('.chatwin'); win?.classList.remove('voice-mode'); win?.removeAttribute('data-vm');
     this.onEnd?.();

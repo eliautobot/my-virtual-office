@@ -8,10 +8,12 @@
 //   (2026-10-08: every agent a voice of its own; one is picked for it until one is chosen), or a service of its own,
 //   the speed, or the browser's voice — with a preview; only for whoever manages the agent (the server checks).
 // What may be chosen comes from the server (GET /api/voice/options); nothing about a service is decided here.
+import { PATIENCE } from './voice-core.js';
+import { policy, savePolicy, validLimit } from './office-voice-policy.js';
 import { auth } from '../core/auth.js';
 import { getJSON, post } from '../core/net.js';
 import { esc } from '../core/util.js';
-import { can, options, forget, speak, unlock, Player, browserSay, voicesReady, VoiceFail } from './voice.js';
+import { can, options, forget, forgetPauses, speak, unlock, Player, browserSay, voicesReady, VoiceFail } from './voice.js';
 
 const LANGS = [['', 'Automatic'], ['en', 'English'], ['en-US', 'English (US)'], ['en-GB', 'English (UK)'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['it', 'Italian'],
   ['pt', 'Portuguese'], ['pt-BR', 'Portuguese (Brazil)'], ['nl', 'Dutch'], ['pl', 'Polish'], ['ru', 'Russian'], ['uk', 'Ukrainian'], ['tr', 'Turkish'], ['ar', 'Arabic'], ['he', 'Hebrew'],
@@ -121,6 +123,21 @@ export async function voiceTab(d, body, app) {
       <label class="check"><input type="checkbox" class="vs-unique"${sp.unique === false ? '' : ' checked'}> Every agent its own voice — one is picked for each (its character's, none the same while there are enough); change it in its Agent Studio</label>
       <label>Speed<span class="row"><input type="range" class="vs-speed" min="0.5" max="2" step="0.05" value="${sp.speed || 1}" aria-label="Speed"><b class="vs-speed-v">${(sp.speed || 1).toFixed(2).replace(/0$/, '')}×</b></span></label>
       ${can.synth() ? `<label>The browser's own voice (when the browser speaks)<span class="row"><select class="input vs-bvoice"><option>Loading…</option></select></span></label>` : '<p class="hint">This browser can\'t speak by itself: with no voice service, answers are shown, not read.</p>'}
+      <fieldset><legend>Speech behavior on this device</legend>
+      ${Object.entries({controls:'Enable voice controls and playback',dictate:'Show dictation',read:'Enable Read Aloud (whole selected message)',live:'Enable live conversation',barge:'Interrupt by speaking (requires a listening service; headphones recommended). Tap to interrupt is always available.',ambient:'Hear nearby agents in the office, even without their chat open'}).map(([k,label])=>`<label class="check"><input type="checkbox" data-behavior="${k}"${policy()[k]?' checked':''}> ${label}</label>`).join('')}
+      <label>When nearby agents reply<span class="row"><select class="input vs-ambient-mode">
+        <option value="queue">Hear agents one at a time</option>
+        <option value="overlap"${policy().overlap?' selected':''}>Let agents speak over each other</option>
+      </select></span></label>
+      <p class="hint">With overlap on, each agent starts when their audio is ready. The same agent still finishes one reply before starting another. Browser-only voices share one speaker and play one at a time.</p>
+      <label>Live Voice: pause before sending <select class="input vs-patience">${Object.entries(PATIENCE).map(([k,ms])=>`<option value="${k}"${policy().patience===k?' selected':''}>${k[0].toUpperCase()+k.slice(1)} — ${ms/1000} s</option>`).join('')}</select></label>
+      <p class="hint">The blue bar fills while you pause. Keep talking to continue the same message, or tap the listening badge to send now.</p>
+      <label class="check"><input type="checkbox" data-behavior="smart"${policy().smart?' checked':''}> Wait longer for unfinished thoughts</label>
+      <p class="hint">With a listening service, this can use extra transcription during pauses. Only the finished message goes to the agent.</p>
+      <label class="check"><input type="checkbox" data-behavior="learn"${policy().learn?' checked':''}> Learn my usual pauses on this device</label>
+      <button type="button" class="btn small vs-reset-pauses">Forget learned pauses</button>
+      <label>Maximum characters per nearby reply <input class="input vs-ambient-limit" type="number" min="0" step="1" value="${policy().limit}"></label>
+      <p class="hint">0 = no cutoff. Applies only to nearby speech, not Read Aloud or live conversations. Pan toward an agent to hear them. Turn nearby speech off to stop it.</p></fieldset>
       <label class="check"><input type="checkbox" class="vs-auto"${p.autoRead ? ' checked' : ''}> Read every answer aloud as it ends (in the chat window; 🔊 under an answer stops it)</label>
       <div class="row"><button type="button" class="btn small vs-try">▶ Hear it</button><span class="hint vs-try-out" aria-live="polite"></span></div>
       ${mayAdd ? `<div class="tier-head">🔌 Voice services</div>
@@ -193,6 +210,14 @@ export async function voiceTab(d, body, app) {
     q('.vs-listen').onchange = e => save({ listen: { connection: toChoice(e.target.value) } }, 'Listening saved');
     q('.vs-lang').onchange = e => save({ listen: { language: e.target.value } }, 'Language saved');
     q('.vs-speak').onchange = e => save({ speak: { connection: toChoice(e.target.value), voice: '' } }, 'Speaking saved');
+    for(const input of body.querySelectorAll('[data-behavior]'))input.onchange=()=>{try{savePolicy(input.dataset.behavior,input.checked);}catch(e){input.checked=policy()[input.dataset.behavior];err(e.message);}};
+    const mode=q('.vs-ambient-mode');
+    mode.disabled=!policy().controls||!policy().ambient;
+    for(const k of ['ambient','controls']) body.querySelector('[data-behavior="'+k+'"]').addEventListener('change',()=>{mode.disabled=!policy().controls||!policy().ambient;});
+    mode.onchange=()=>{try{savePolicy('overlap',mode.value==='overlap');err('');}catch(e){mode.value=policy().overlap?'overlap':'queue';err(e.message);}};
+    q('.vs-reset-pauses').onclick=()=>{forgetPauses();app?.toast?.('Learned pauses cleared on this device');};
+    q('.vs-patience').onchange=e=>{try{savePolicy('patience',e.target.value);err('');}catch(x){e.target.value=policy().patience;err(x.message);}};
+    q('.vs-ambient-limit').onchange=e=>{const n=e.target.valueAsNumber;try{if(!validLimit(n))throw Error('Enter a whole number, or 0 for no cutoff.');savePolicy('limit',n);err('');}catch(x){err(x.message);e.target.value=policy().limit;}};
     q('.vs-auto').onchange = e => save({ autoRead: e.target.checked }, e.target.checked ? 'Answers are read aloud as they end' : 'Answers are no longer read aloud by themselves');
     q('.vs-unique').onchange = e => save({ speak: { unique: e.target.checked } }, e.target.checked ? 'Every agent speaks with its own voice' : 'Your agents speak with your voice');
     const sp = o.prefs.speak;

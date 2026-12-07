@@ -152,6 +152,7 @@
     function isOpen() { return !!(S.win && !S.win.hidden); }
     function openWindow(day) {
         if (life.status() !== 'ready' || !life.isOn('newspaper')) { toast(t('paperOff'), 'info'); return false; }
+        if (!isOpen()) root.VOSound?.cue('page');
         var w = buildWindow();
         if (root.VOUI && typeof root.VOUI.openWindow === 'function') {
             root.VOUI.openWindow(w, { onClose: closeWindow, initialFocus: '.vo-paper-day' });

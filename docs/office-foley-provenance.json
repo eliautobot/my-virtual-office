@@ -1,0 +1,566 @@
+{
+  "model": "eleven_text_to_sound_v2",
+  "generated_offline": true,
+  "new_generation_credits": 606,
+  "assets": [
+    {
+      "asset": "room.mp3",
+      "description": "A seamlessly looping bed of very quiet indoor office air, gentle ventilation and soft room presence in a small cozy office. Very even, stationary, unremarkable. No voices, no music, no keys, no fan wobble, no events.",
+      "source_seconds": 8,
+      "origin": "style A audition",
+      "new_credits": 0,
+      "sha256": "505b5015f72760648e35d640512d420657dbb52cb3499d4c787f00247f4fbc0a"
+    },
+    {
+      "asset": "keys.mp3",
+      "description": "Close dry Foley: someone types one short uneven burst of ordinary quiet plastic computer keyboard keys, a tiny pause, then three softer taps. Warm tactile clicks. Isolated recording, no speech, no background and no music.",
+      "source_seconds": 2.7,
+      "origin": "style A audition",
+      "new_credits": 0,
+      "sha256": "4da9cb4617cdb9fc22cc57bbb41453045ea4f40bc619474c3ca3280542c46d75"
+    },
+    {
+      "asset": "steps.mp3",
+      "description": "Isolated dry Foley of a person walking three or four natural soft sneaker footsteps across a hard office floor, evenly spaced but not metronomic. No voices, no music, no background.",
+      "source_seconds": 2.4,
+      "origin": "style A audition",
+      "new_credits": 0,
+      "sha256": "fe8d92098c1eae057baaa2025c4d0399070ac3528f1a6e0a896abe0ff96ac2da"
+    },
+    {
+      "asset": "cup.mp3",
+      "description": "One ceramic coffee mug set down gently on a laminate office desk. One small hollow clink and a very short warm resonant tail. Close dry isolated recording. No splash, spoon, voice or music.",
+      "source_seconds": 1.2,
+      "origin": "style A audition",
+      "new_credits": 0,
+      "sha256": "8b4a2d800adbfc0cbb590f3c917c40fbb38fc79382d099e2e2f3fd4043c4b724"
+    },
+    {
+      "asset": "carpet.mp3",
+      "description": "one soft sneaker footstep on padded office carpet",
+      "source_seconds": 1.0,
+      "origin": "new recording",
+      "new_credits": 10,
+      "sha256": "fd386d275c173f1e2b20b4d1f1a60d8fffbc4bb212b1b1f590d54a1a491cda57"
+    },
+    {
+      "asset": "tile.mp3",
+      "description": "a single rubber sole shoe footfall on ceramic tile",
+      "source_seconds": 1.0,
+      "origin": "new recording",
+      "new_credits": 10,
+      "sha256": "9dd550c8b5f246c441c7a6050198c805829212561c574e838ae3044179e466da"
+    },
+    {
+      "asset": "wood.mp3",
+      "description": "a single soft shoe stepping on a wooden office floor",
+      "source_seconds": 1.0,
+      "origin": "new recording",
+      "new_credits": 10,
+      "sha256": "079e5ff1008a9d4697980d42db365f65826bf4f065541993df19ff82943c828a"
+    },
+    {
+      "asset": "chair.mp3",
+      "description": "one desk chair shifts slightly, casters roll a few inches and settle",
+      "source_seconds": 1.3,
+      "origin": "new recording",
+      "new_credits": 13,
+      "sha256": "3f6fb9e8ac74c60e21a1378daa4dfd7e44accb4740ec06472c10fc2d96640053"
+    },
+    {
+      "asset": "cloth.mp3",
+      "description": "a person gently settling onto an upholstered cushion",
+      "source_seconds": 1.0,
+      "origin": "new recording",
+      "new_credits": 10,
+      "sha256": "b97200cc6423eefb33600a3920c30be9b2d4224eb987dec89ecc16482f178a19"
+    },
+    {
+      "asset": "page.mp3",
+      "description": "one dry paper page turned by hand",
+      "source_seconds": 1.0,
+      "origin": "new recording",
+      "new_credits": 10,
+      "sha256": "9ac468d274b7fde6dadf42755b22b54c49a04731b3bbb491fc3a54eb6db1c2e0"
+    },
+    {
+      "asset": "wheel.mp3",
+      "description": "one short quiet scroll of an ordinary mouse wheel",
+      "source_seconds": 1.0,
+      "origin": "new recording",
+      "new_credits": 10,
+      "sha256": "245a55ea212cec7ac6e82fc7d590bbc07fcb2981ef3fdea0bec7a5f533dfabe0"
+    },
+    {
+      "asset": "brew.mp3",
+      "description": "a small drip coffee maker percolating, warm liquid drips into a mug",
+      "source_seconds": 3.0,
+      "origin": "new recording",
+      "new_credits": 30,
+      "sha256": "7d7b0c679e1f6892560f256e52152e2e6513c103e3349971a03f563a8caf83db"
+    },
+    {
+      "asset": "water.mp3",
+      "description": "two gentle water cooler jug glugs, water pouring into a cup",
+      "source_seconds": 2.0,
+      "origin": "new recording",
+      "new_credits": 20,
+      "sha256": "576f19fb364582d6bdf246612c37134fd1dcbe3086738470e88be79e53825808"
+    },
+    {
+      "asset": "can.mp3",
+      "description": "a vending can drops and rolls into the dispenser tray",
+      "source_seconds": 1.5,
+      "origin": "new recording",
+      "new_credits": 15,
+      "sha256": "4922ee1f7f319c5688341a2d75ec7b3f3d9e7746104299df8099c9ca0ac06d52"
+    },
+    {
+      "asset": "motor.mp3",
+      "description": "a quiet microwave oven running, soft low motor only, no beep",
+      "source_seconds": 2.0,
+      "origin": "new recording",
+      "new_credits": 20,
+      "sha256": "4c3503b91151ed0eb0349eb8ea53c291c9e34bda38997c66f161b196411f6861"
+    },
+    {
+      "asset": "ding.mp3",
+      "description": "one restrained short microwave timer beep",
+      "source_seconds": 1.0,
+      "origin": "new recording",
+      "new_credits": 10,
+      "sha256": "28bf6f58fad15f68c872958fc7e4a830e9ba1d350653b5652c0be06430f33bd3"
+    },
+    {
+      "asset": "pop.mp3",
+      "description": "a toaster spring pops up with a light metal click",
+      "source_seconds": 1.0,
+      "origin": "new recording",
+      "new_credits": 10,
+      "sha256": "186a616228de92cfc835a22fff2d3487a1462b3afcf56ae8a75eec3d0677966a"
+    },
+    {
+      "asset": "fridge.mp3",
+      "description": "refrigerator door softly closing with rubber seal",
+      "source_seconds": 1.0,
+      "origin": "new recording",
+      "new_credits": 10,
+      "sha256": "c7b9b430059014d053098e8ceefb0582ee970d8cdbad80e98d607b3220043ca1"
+    },
+    {
+      "asset": "drawer.mp3",
+      "description": "metal filing cabinet drawer sliding and latching softly",
+      "source_seconds": 1.5,
+      "origin": "new recording",
+      "new_credits": 15,
+      "sha256": "7a42aa567c46bf2a4f7dc384c045e101f172c3d4d41674d8afb93498d64e20b3"
+    },
+    {
+      "asset": "marker.mp3",
+      "description": "one short felt marker stroke on whiteboard",
+      "source_seconds": 1.0,
+      "origin": "new recording",
+      "new_credits": 10,
+      "sha256": "5b883d080f673207708ad5d8f19dd970a4c92189f6f2070f149a5cca2aa403b1"
+    },
+    {
+      "asset": "book.mp3",
+      "description": "a hardback sliding off a shelf",
+      "source_seconds": 1.2,
+      "origin": "new recording",
+      "new_credits": 12,
+      "sha256": "267c2a333b9c0e77fbad43f7bbcca74e83e5fcd848c5148956cb5c33c624a244"
+    },
+    {
+      "asset": "leaf.mp3",
+      "description": "fingers lightly brushing a houseplant leaf",
+      "source_seconds": 1.0,
+      "origin": "new recording",
+      "new_credits": 10,
+      "sha256": "49d3561bf980b381439cb50eab590125492d81296eb832521842c2a93fc90835"
+    },
+    {
+      "asset": "switch.mp3",
+      "description": "one physical lamp switch click",
+      "source_seconds": 0.7,
+      "origin": "new recording",
+      "new_credits": 7,
+      "sha256": "dd0d681980a74b6140f51871bd9764cfedb567beea175432af884865b09e812f"
+    },
+    {
+      "asset": "static.mp3",
+      "description": "brief low television tuner static",
+      "source_seconds": 1.0,
+      "origin": "new recording",
+      "new_credits": 10,
+      "sha256": "fbce71ffa55279d28e7cae79a4778ca38af62867cfd98e81095d5c2768001118"
+    },
+    {
+      "asset": "clock.mp3",
+      "description": "small mechanical cuckoo clock, one gentle cuckoo",
+      "source_seconds": 1.5,
+      "origin": "new recording",
+      "new_credits": 15,
+      "sha256": "c6ff8ac73782c32f3275104d4705533cacc8946e9b567d31e835830097c8ada2"
+    },
+    {
+      "asset": "paperball.mp3",
+      "description": "crumpled paper ball bounces into an office wastebasket",
+      "source_seconds": 1.0,
+      "origin": "new recording",
+      "new_credits": 10,
+      "sha256": "2f2565e2d53f02cc5264c6f3c64b290cee183b2044e8a64f837cd5b44f573ec6"
+    },
+    {
+      "asset": "plane.mp3",
+      "description": "flick of a small folded paper airplane leaving the hand",
+      "source_seconds": 1.0,
+      "origin": "new recording",
+      "new_credits": 10,
+      "sha256": "7fe8345cd6483b01fc43ecda188a28eea29f767d03b6d7302cd397d7b67035a9"
+    },
+    {
+      "asset": "knock.mp3",
+      "description": "two gentle human knuckle taps on a desk",
+      "source_seconds": 1.0,
+      "origin": "new recording",
+      "new_credits": 10,
+      "sha256": "ac9ef3ceb2e1b95e4c86789947949c89ec3a9f31f91f29b79aaa89da4333ff48"
+    },
+    {
+      "asset": "envelope.mp3",
+      "description": "one paper envelope sliding onto a wood desk",
+      "source_seconds": 1.0,
+      "origin": "new recording",
+      "new_credits": 10,
+      "sha256": "f9b7ead9f052fbd8d8cb350e40f8dd8897450226021f7467d000a5f2f6ab2492"
+    },
+    {
+      "asset": "paddle.mp3",
+      "description": "one ping pong paddle striking a celluloid ball, a dry pop",
+      "source_seconds": 0.8,
+      "origin": "new recording",
+      "new_credits": 8,
+      "sha256": "8b519038763ec71dce9d66ec5eff01b728078d603d6ed59d69fc966b21cedafd"
+    },
+    {
+      "asset": "bounce.mp3",
+      "description": "one table tennis ball bouncing on the hard tabletop",
+      "source_seconds": 0.8,
+      "origin": "new recording",
+      "new_credits": 8,
+      "sha256": "813219e4c4767ddfe3282a54eac86a8c8ba0a4fec28bd2df9d7339ec9bb334b4"
+    },
+    {
+      "asset": "dart.mp3",
+      "description": "one steel dart softly hitting a sisal board",
+      "source_seconds": 0.8,
+      "origin": "new recording",
+      "new_credits": 8,
+      "sha256": "5d84840d8342ed96de68867c5c0cfc933bf6b7a399e5d74c073f8d911eb50966"
+    },
+    {
+      "asset": "clap.mp3",
+      "description": "one brief dry clap of two hands",
+      "source_seconds": 0.8,
+      "origin": "new recording",
+      "new_credits": 8,
+      "sha256": "d8eb72e886a595fae35d567cd992aaed5867c111e3d8df9ded5c61cfa269d971"
+    },
+    {
+      "asset": "applause.mp3",
+      "description": "a few colleagues giving restrained brief applause, no cheers or words",
+      "source_seconds": 2.5,
+      "origin": "new recording",
+      "new_credits": 25,
+      "sha256": "f9b651c8c8393da57a235126815b73b9303e3eeae99f16aa699db6497fc15d96"
+    },
+    {
+      "asset": "rain.mp3",
+      "description": "continuous soft rain pattering against closed office window, stationary seamless ambience",
+      "source_seconds": 8.0,
+      "origin": "new recording",
+      "new_credits": 80,
+      "sha256": "03041f95cfdfe9a3fb463898fe66eca24f7ff72167fd4eaa6a7076d676f62f15"
+    },
+    {
+      "asset": "thunder.mp3",
+      "description": "one distant low rumble of thunder heard indoors",
+      "source_seconds": 3.0,
+      "origin": "new recording",
+      "new_credits": 30,
+      "sha256": "0eae9b4010be6afbdb5592432ebcff8182bf8f660bdae6f86a070c7b5003edb4"
+    },
+    {
+      "asset": "paw.mp3",
+      "description": "one tiny animal paw padding softly on the floor",
+      "source_seconds": 0.8,
+      "origin": "new recording",
+      "new_credits": 8,
+      "sha256": "06ba7ed7df5b80c8a2f79252c4b0665a7e4d8f6a13cc2695276914f48288fe11"
+    },
+    {
+      "asset": "snap.mp3",
+      "description": "a tiny dry crustacean claw snap",
+      "source_seconds": 0.7,
+      "origin": "new recording",
+      "new_credits": 7,
+      "sha256": "d38e78842d92fb14ae272cd2807f3d7474a0375e7f7ae8796e5ae44a26e8cb3a"
+    },
+    {
+      "asset": "flutter.mp3",
+      "description": "one small duck fluttering both wings briefly",
+      "source_seconds": 1.0,
+      "origin": "new recording",
+      "new_credits": 10,
+      "sha256": "a18231580c2d807011bf55060cf1f3a2ce1099613b81c4399047c9b9333aca5f"
+    },
+    {
+      "asset": "bowl.mp3",
+      "description": "small pet food bowl tapped on a floor",
+      "source_seconds": 1.0,
+      "origin": "new recording",
+      "new_credits": 10,
+      "sha256": "263a193e2638c6c0a3f0f6bea3bde1b310a5ccb4c0eeef5b10ebe281095313c2"
+    },
+    {
+      "asset": "wrapper.mp3",
+      "description": "a paper food wrapper being set on a desk",
+      "source_seconds": 1.2,
+      "origin": "new recording",
+      "new_credits": 12,
+      "sha256": "ce3d5b14cb824785a55cd8974e2f5061f82a634e175f37973c9a2616bdd601ac"
+    },
+    {
+      "asset": "alarm.mp3",
+      "description": "a restrained short desk clock chime",
+      "source_seconds": 1.3,
+      "origin": "new recording",
+      "new_credits": 13,
+      "sha256": "1f1b0282f81188f1cac8515519ab0ed8926a743d157cb068ae92a55f7abb4155"
+    },
+    {
+      "asset": "laugh.mp3",
+      "description": "one quiet friendly human chuckle, no words",
+      "source_seconds": 1.2,
+      "origin": "new recording",
+      "new_credits": 12,
+      "sha256": "5afbc1de781b0bb3d47e4ef84397b6cc730370ce5e7223e1ecfc68a257468da5"
+    },
+    {
+      "asset": "wind.mp3",
+      "description": "gentle steady muffled wind through closed window, no gusts or events",
+      "source_seconds": 6.0,
+      "origin": "new recording",
+      "new_credits": 60,
+      "sha256": "26feaa7a6fcabd90f2325e36550112ea1a479404affd80357a15c146203bda31"
+    },
+    {
+      "asset": "pad.mp3",
+      "description": "Soft paw-pad contact derived locally from carpet.mp3. Shortened, rounded attack, high and low frequencies reduced. Original paw.mp3 retained as occasional collar texture.",
+      "new_credits": 0,
+      "sha256": "c60bfdefa476341b4b63fabef01065be7ff8c4507e9bb2d73ad980f032b7bae3"
+    },
+    {
+      "asset": "laugh-f1.mp3",
+      "description": "Solo feminine tiny animated sprite with a bright piping voice laughing: a bouncing three-note tee-hee with a sudden upward pitch jump and a tiny hiccup. Big animated pitch bends, springy comic timing. Dry, close, no words or music.",
+      "new_credits": 13,
+      "origin": "toon sprite laugh revision",
+      "sha256": "3e1dd039e73a40a0bbf4777f31255187fcef971d7fa42dc729969d19425a8797",
+      "mastering": "tempo x1.10, pitch x1.14, formants shifted"
+    },
+    {
+      "asset": "laugh-f2.mp3",
+      "description": "Solo feminine tiny animated sprite with a bright piping voice laughing: a squeaky staccato snicker that skips a beat and pops out once more. Big animated pitch bends, springy comic timing. Dry, close, no words or music.",
+      "new_credits": 13,
+      "origin": "toon sprite laugh revision",
+      "sha256": "7ba28a5fec32b54366b11aebe1020cc4746657334cf04f5aaad0376487a6bd65",
+      "mastering": "tempo x1.10, pitch x1.14, formants shifted"
+    },
+    {
+      "asset": "laugh-f3.mp3",
+      "description": "Solo feminine tiny animated sprite with a bright piping voice laughing: a quick mischievous giggle with a wobbly pitch slide that lands on a soft pip. Big animated pitch bends, springy comic timing. Dry, close, no words or music.",
+      "new_credits": 13,
+      "origin": "toon sprite laugh revision",
+      "sha256": "6d22830ead0fb95aa541223f8b5767d6ba1d03b6dabbd4ee4dbfaea2a3e29cfb",
+      "mastering": "tempo x1.10, pitch x1.14, formants shifted"
+    },
+    {
+      "asset": "laugh-m1.mp3",
+      "description": "Solo masculine little cartoon imp with a light reedy impish voice laughing: a bouncing three-note tee-hee with a sudden upward pitch jump and a tiny hiccup. Big animated pitch bends, springy comic timing. Dry, close, no words or music.",
+      "new_credits": 13,
+      "origin": "toon sprite laugh revision",
+      "sha256": "6fd2eeaa8461462059ede3bd6ef9748bdcb746dd2b9488bb0a8052817074a177",
+      "mastering": "tempo x1.10, pitch x1.14, formants shifted"
+    },
+    {
+      "asset": "laugh-m2.mp3",
+      "description": "Solo masculine little cartoon imp with a light reedy impish voice laughing: a squeaky staccato snicker that skips a beat and pops out once more. Big animated pitch bends, springy comic timing. Dry, close, no words or music.",
+      "new_credits": 13,
+      "origin": "toon sprite laugh revision",
+      "sha256": "8b28a74b5a6eeb7716f13c3666aedc056c0411968100a0863311e48767e83512",
+      "mastering": "tempo x1.10, pitch x1.14, formants shifted"
+    },
+    {
+      "asset": "laugh-m3.mp3",
+      "description": "Solo masculine little cartoon imp with a light reedy impish voice laughing: a quick mischievous giggle with a wobbly pitch slide that lands on a soft pip. Big animated pitch bends, springy comic timing. Dry, close, no words or music.",
+      "new_credits": 13,
+      "origin": "toon sprite laugh revision",
+      "sha256": "e2dcc25bce0f97cce481186834f0a58afd21633ceb876469dce230656f694146",
+      "mastering": "tempo x1.10, pitch x1.14, formants shifted"
+    },
+    {
+      "asset": "seat-fabric.mp3",
+      "description": "From the desk beside you: fabric of a padded swivel chair gently shifts as a person changes weight, soft short upholstery brush and a whisper of cushion air, then stillness. Delicate even envelope, no initial thump, wood creak, bang or metal. Perspective of a listener in a small furnished office, gentle early reflections and natural decay, no hard edit, no ongoing room noise, voices or music.",
+      "new_credits": 16,
+      "origin": "soft office revision",
+      "sha256": "cf16f674a1d115d6d59d3ddffc7c4c9e7bf12e59de369d526507836e5439f7b6"
+    },
+    {
+      "asset": "snack-spiral.mp3",
+      "description": "Office snack vending machine heard from a few feet away. Small spiral motor turns briefly, crinkly packet of crisps slips off and settles softly in plastic tray. A little hollow cabinet resonance fades. Not a can, no crash or coin. Perspective of a listener in a small furnished office, gentle early reflections and natural decay, no hard edit, no ongoing room noise, voices or music.",
+      "new_credits": 27,
+      "origin": "soft office revision",
+      "sha256": "8a7cd78cd86a6b0b5ce2b492176196df15fd57e02417bae52fe9573dc542d96d"
+    },
+    {
+      "asset": "toast-lever.mp3",
+      "description": "Small office toaster: finger presses the lever down, lightly sliding on its guide before a cushioned latch catches. Soft body resonance fades into the room. Restrained small appliance, not a switch snap. Perspective of a listener in a small furnished office, gentle early reflections and natural decay, no hard edit, no ongoing room noise, voices or music.",
+      "new_credits": 11,
+      "origin": "soft office revision",
+      "sha256": "a9ec124e7c240443ec5360878a1368a728d3801f6de4020de6da9c7fae755366"
+    },
+    {
+      "asset": "toast-lift.mp3",
+      "description": "Toast rises in a small breakfast toaster. Light spring release, soft sliding metal carriage, tiny settling rattle. Cheerful but ordinary, never a bang, bell or alert. Perspective of a listener in a small furnished office, gentle early reflections and natural decay, no hard edit, no ongoing room noise, voices or music.",
+      "new_credits": 14,
+      "origin": "soft office revision",
+      "sha256": "ad006f5722bec2c24f5cc32eb8c308dbef20802ca22bc25e82d1c0a93901fac0"
+    },
+    {
+      "asset": "cooler-pour.mp3",
+      "description": "Office water cooler filling a paper cup. A small plastic tap eases open, liquid trickles and fills, one low bubble rises in the jug, trickle dwindles and stops. Give the last drops time to settle. Perspective of a listener in a small furnished office, gentle early reflections and natural decay, no hard edit, no ongoing room noise, voices or music.",
+      "new_credits": 33,
+      "origin": "soft office revision",
+      "sha256": "57b72a1c0fdb324f59e9e02ae333a76b0bb25ffb582a23c8634a9c8934df1485"
+    },
+    {
+      "asset": "coffee-drip.mp3",
+      "description": "Small office filter coffee machine a few feet away: warm quiet percolation grows into a little stream of coffee, dwindles to two distinct drops in the pot. Soft resonant counter, no grinder, steam blast, beep or cafe crowd. Perspective of a listener in a small furnished office, gentle early reflections and natural decay, no hard edit, no ongoing room noise, voices or music.",
+      "new_credits": 42,
+      "origin": "soft office revision",
+      "sha256": "35a26c0e29a74a21afe69650354122cd733ea521cf8c4dcf8232ba1f2f8a59ae"
+    },
+    {
+      "asset": "laugh-f-approved.mp3",
+      "origin": "Approved female take, unchanged from warm audition",
+      "new_credits": 0,
+      "sha256": "bc9bfd8abb18a2110a96084d83623222ed1b107cfd899a08313a2939e3824a64"
+    },
+    {
+      "asset": "snore-person.mp3",
+      "description": "One very gentle sleepy nasal breath from a person dozing at their desk. Faint velvety snore on the inhale, a little airy exhale, fades away. Peaceful, understated. No throat rattle, gasp, whistle, cartoon buzz, speech or music.",
+      "new_credits": 16,
+      "origin": "doze and male audition",
+      "sha256": "53bfc58b9f4f01e261230f02d313dfeb59dfa7af6a5192fe9eebc28eba94ce47"
+    },
+    {
+      "asset": "snore-pet.mp3",
+      "description": "A little sleeping house pet makes one soft warm sleepy nose puff, with a tiny soft flutter on the exhale. Barely there, intimate and calm. No growl, panting, bark, gag, squeal, speech or music.",
+      "new_credits": 14,
+      "origin": "doze and male audition",
+      "sha256": "7e0fcb6eb4d5be93c96e66f8f00a8230b4628a190f8fd3edb66ec5d679ca5a42"
+    },
+    {
+      "asset": "seat-brush.mp3",
+      "origin": "0.32 s excerpt of seat-fabric, gain x0.58 with feathered edges",
+      "new_credits": 0,
+      "sha256": "52e3e9436e89207c85548f758f215ca9dce1d4cbad2a0e7be245b89cab7e0b24"
+    },
+    {
+      "asset": "paper-glide.mp3",
+      "origin": "Filtered and shaped from existing ElevenLabs wind recording",
+      "new_credits": 0,
+      "sha256": "acdf35e37e10d8efa866e5529db2a3814edc3516f192b27e6f9a22055b8a76dc"
+    },
+    {
+      "asset": "paper-catch.mp3",
+      "origin": "Filtered and shaped from existing ElevenLabs wind recording",
+      "new_credits": 0,
+      "sha256": "ffec3a4b8fc0eac23f56106b63233e854fa481a61c33828b130862e2d53989db"
+    },
+    {
+      "asset": "keys-take-1.mp3",
+      "description": "Same ordinary quiet office keyboard at a desk, real fingers on soft plastic keys. Three deliberate taps with a pause before the last. Natural close office perspective, gentle key release, no other sounds, voices, music or loud mechanical clack.",
+      "new_credits": 8,
+      "origin": "office keyboard and male audition",
+      "sha256": "1b7f920aa496db6f1178098893f8963eeb1d8dcb23b4197300c2dbf2d01191b0"
+    },
+    {
+      "asset": "keys-take-2.mp3",
+      "description": "Same ordinary quiet office keyboard at a desk, real fingers on soft plastic keys. A quick uneven cluster of six letter keys, two together, then a spacebar. Natural close office perspective, gentle key release, no other sounds, voices, music or loud mechanical clack.",
+      "new_credits": 10,
+      "origin": "office keyboard and male audition",
+      "sha256": "ce4dbbd8e5a6897156c306f4e54a6d35f2d442d0b9ea08d177ddf4caebfe672e"
+    },
+    {
+      "asset": "keys-take-3.mp3",
+      "description": "Same ordinary quiet office keyboard at a desk, real fingers on soft plastic keys. Two measured key taps and a gentle return key. Natural close office perspective, gentle key release, no other sounds, voices, music or loud mechanical clack.",
+      "new_credits": 8,
+      "origin": "office keyboard and male audition",
+      "sha256": "4c068d58768b5bb7b0127caf45da7879165837a36aa0c1093477506c3714bfcf"
+    },
+    {
+      "asset": "keys-take-4.mp3",
+      "description": "Same ordinary quiet office keyboard at a desk, real fingers on soft plastic keys. A short word typed fluidly, a little hesitation in the middle. Natural close office perspective, gentle key release, no other sounds, voices, music or loud mechanical clack.",
+      "new_credits": 11,
+      "origin": "office keyboard and male audition",
+      "sha256": "85ecb068853516abe6f19d1c29f1b9fb50187cd35c2bfb3aa8b110d559a81b9b"
+    },
+    {
+      "asset": "keys-take-5.mp3",
+      "description": "Same ordinary quiet office keyboard at a desk, real fingers on soft plastic keys. Four light alternating left and right hand taps, last two quick. Natural close office perspective, gentle key release, no other sounds, voices, music or loud mechanical clack.",
+      "new_credits": 9,
+      "origin": "office keyboard and male audition",
+      "sha256": "63be95408c4c30a51962a8e138da56f4bacb04ae3ce802361dae50939cda4a5a"
+    },
+    {
+      "asset": "keys-take-6.mp3",
+      "description": "Same ordinary quiet office keyboard at a desk, real fingers on soft plastic keys. A hesitant pair of backspace taps, pause, three faster letter keys. Natural close office perspective, gentle key release, no other sounds, voices, music or loud mechanical clack.",
+      "new_credits": 10,
+      "origin": "office keyboard and male audition",
+      "sha256": "293a9e17b8dc3cf312dce9470654c4b2bdce84c24e8b318ce89651b624015a5d"
+    },
+    {
+      "asset": "snore-person-low.mp3",
+      "description": "Isolated recording of ONE recognizable but gentle human snore. A low pitched resonant nasal rrrronk, soft palate vibrating in slow fluttering pulses on the inhale, tapering into silence. Tonal and textured, NOT whispering or a whoosh, absolutely no airy hiss. Peaceful, subtle, no speech or music.",
+      "new_credits": 15,
+      "origin": "office keyboard and male audition",
+      "sha256": "90f4f05863fe295c2653d49f7a4b516e1161243ca9ed0d501e5503d08819486a"
+    },
+    {
+      "asset": "snore-pet-low.mp3",
+      "description": "One soft snore from a sleeping small dog: a rounded muffled little nasal grrronk with gentle low fluttering vibration, then silence. Clearly a tiny snore, not a pant, whistling breath, hiss, growl or bark. No music or ambience.",
+      "new_credits": 12,
+      "origin": "office keyboard and male audition",
+      "sha256": "b6b3481b27aec73f213ecdec7f188a673bb9ef90ca7d3ef013e7dbe472f21940"
+    },
+    {
+      "asset": "laugh-m-approved.mp3",
+      "origin": "male-3.mp3 in mvo-cheery.lrZYuNFM",
+      "sha256": "b6b05b28790f92208e0ea9d6c8950ddbf92aa7fcb83c555c433718eb50444689"
+    },
+    {
+      "asset": "woohoo-m.mp3",
+      "origin": "male-2.mp3 in mvo-cheery.lrZYuNFM",
+      "sha256": "bf67d3802739fe172f80a8a79878874f2da3f7ee65b2c546a5a3b3374aca1adf"
+    },
+    {
+      "asset": "woohoo-f.mp3",
+      "origin": "woohoo-f.mp3 in mvo-woo.ObRnbZUg",
+      "sha256": "d6bb78f590fb444b6077afd2dcc4d3c53020b82e27ebdade12a400486719286b"
+    }
+  ],
+  "laugh_revision_credits": 78,
+  "toon_laugh_revision_credits": 78
+}

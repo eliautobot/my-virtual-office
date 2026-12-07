@@ -525,6 +525,7 @@
         },
         onEvent: function (ev) {
             if (ev.type === 'standup.start') {
+                if(ev.status==='open'&&!ev._stale) root.VOSound?.cue('alarm',null,'alert');
                 if (ev.status === 'open') begin(ev, false);
             } else if (ev.type === 'standup.end') {
                 if (cur && (!ev.id || ev.id === cur.id)) {

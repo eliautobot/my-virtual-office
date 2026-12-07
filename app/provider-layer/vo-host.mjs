@@ -43,6 +43,7 @@ import { addProviderRoutes } from './server/provider-routes.mjs';
 import { Voice } from './server/voice/voice.js';
 import { addVoiceRoutes } from './server/voice/routes.js';
 import { addOfficeVoiceRoutes, officeVoiceConfig, adoptOfficeWhisper } from './vo-voice.mjs';
+import {floorVoice} from './office-floor-voice.mjs';
 import { Router, handleApi, readPrincipal, principalOf, PRINCIPAL_HEADER, OFFICE_ACCOUNT, sendJSON } from './vo-router.mjs';
 import { migrateOffice, adoptOpenClaw } from './vo-migrate.mjs';
 import { BusState } from './vo-bus-state.mjs';
@@ -211,6 +212,7 @@ export async function createHost({ data, secret, keyFile = null, officeDir = nul
     const line = `data: ${JSON.stringify(e)}\n\n`; for (const res of busClients) res.write(line);
   };
   providerBus.on(toBus);
+  providerBus.on(floorVoice({chat,agents,connections,perms,clients:wss.clients}));
   officeAgents.listeners.add(toBus);
   // the office id of every layer agent (server.py's id map and roster)
   router.add({ method: 'GET', path: '/api/pl/internal/office-agents', cap: 'chat.use', internal: true, handler: () => ok({ agents: officeAgents.list() }) });
@@ -271,7 +273,12 @@ export async function createHost({ data, secret, keyFile = null, officeDir = nul
     wss.handleUpgrade(req, sock, head, ws => {
       ws.P = P;
       ws.on('error', () => {});
-      ws.on('message', () => {});   // (the office page only listens)
+      ws.on('message',(data,binary)=>{if(binary||data.length>96)return;try{const m=JSON.parse(data);
+        if(m?.t==='voice.floor' && typeof m.on==='boolean'){
+          ws.floorVoice=m.on && perms.allowed(P,'chat.use');
+          ws.send(JSON.stringify({t:'voice.floor.state',subscribed:ws.floorVoice}));
+        }
+      }catch{/* ignore unknown frames */}});
       ws.send(JSON.stringify({ t: 'hello', account: P.account.id, role: P.role }));
     });
   });

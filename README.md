@@ -18,6 +18,13 @@ and Antigravity) and shows what each agent is really doing, live: the command it
 it reads, the file it edits, the approval it waits for. Click an agent to chat with it, open its
 PC, or change its settings.
 
+Version 0.14.0 is the **Sound and voice** release: natural office sounds that come from where
+things really happen (typing at the desks, footsteps on each floor, the coffee machine, rain on the
+windows), 18 original background tracks that follow the time of day, nearby agents you can hear
+answering from their desks even with their chat closed, and a Live Voice that waits for you to
+finish your thought. Everything is in **Settings > Sound** and **Settings > Voice**, per browser.
+See the [0.14.0 release notes](docs/RELEASE-NOTES-0.14.0.md).
+
 Version 0.13.1 adds **Permissions**, **model** and **thinking** pickers to the chat window of
 Codex and Claude Code agents, like the native apps: you choose per agent what it may do without
 asking (new Codex agents ask first), which model it uses and how hard it thinks, and your choices
@@ -75,12 +82,12 @@ exactly the source you checked out (for example before its image is published), 
 point Compose at it:
 
 ```bash
-docker build -t my-virtual-office:0.13.1 ./app
-VO_IMAGE=my-virtual-office:0.13.1 docker compose up -d virtual-office
+docker build -t my-virtual-office:0.14.0 ./app
+VO_IMAGE=my-virtual-office:0.14.0 docker compose up -d virtual-office
 ```
 
 Check which version is running at `http://localhost:8090/health` (it answers
-`{"ok": true, "status": "running", "version": "0.13.1"}`).
+`{"ok": true, "status": "running", "version": "0.14.0"}`).
 
 The image includes Node.js 24 and the npm packages OpenClaw and Hermes need. The compose file uses
 Docker's bridge network, so the office reaches OpenClaw on your computer at
@@ -140,7 +147,7 @@ approval" and the `openclaw devices approve <id>` command to run on the OpenClaw
 ### Images and platforms
 
 - `ghcr.io/eliautobot/my-virtual-office:latest`
-- `ghcr.io/eliautobot/my-virtual-office:<version>` for release tags, such as `0.13.1`
+- `ghcr.io/eliautobot/my-virtual-office:<version>` for release tags, such as `0.14.0`
 - `ghcr.io/eliautobot/my-virtual-office:<commit-sha-prefix>` for exact pins
 
 Images are published for `linux/amd64` and `linux/arm64`, so the office itself runs on x86_64
@@ -385,6 +392,10 @@ and headline is filled in from data the office already has, so it never costs to
   OpenRouter, Groq, ElevenLabs, Google Cloud, Deepgram, xAI, Qwen, any OpenAI-compatible server or
   a Whisper server on your network). Each agent can have its own voice (**Agent Studio > Voice**).
   Browsers only allow the microphone on `https://` or on `localhost`.
+- Live Voice waits until you finish: pick the pause before it sends (1 to 3.5 s), watch the blue
+  bar fill while you pause, keep talking to continue the same message. Interrupt by tapping, or
+  by talking over the answer (optional). **Settings > Voice > Speech behavior on this device**
+  turns each voice feature on or off ([Office voice behavior](docs/VOICE-BEHAVIOR.md)).
 - Unread badge on the Chat button, empty and error states with a way forward, and the agent's own
   task list and the links of the conversation in the window's side rails
   ([Task Progress](docs/TASK-PROGRESS.md)).
@@ -543,9 +554,22 @@ changing the model in the agent's settings (Agent Studio) replaces the one picke
 - **Daily Office** and **Replay the day:** today's Office life newspaper with its archive, and a
   replay of the day on the office (shown while the newspaper is on).
 
+### 🔊 Sound and music
+- Natural office sounds for what really happens: typing where agents work, footsteps that change
+  with the floor, chairs, the coffee machine, microwave and fridge, the courier's knock, applause,
+  ping-pong, darts, pets, and rain or thunder at the windows. Each comes from its place in the
+  room, panned and fading with the camera and softer through walls, in 2D and 3D.
+- 18 original background tracks in six parts of the day that follow your clock, each with a quieter
+  focus arrangement.
+- **Hear nearby agents** (optional): agents near the camera speak their finished replies from
+  their desks, even with the chat closed, and their name tag glows while they talk.
+- **Settings > Sound**: general, effects, ambience and music volume, mute, game and pet sounds,
+  personal alerts, a quiet focus mix. Sounds pause while your microphone is open and dip while an
+  agent speaks. See [Office sound and music](docs/OFFICE-SOUND.md).
+
 ### ⚙️ Settings
 - Press `,` or open **Settings**. Tabs: **General** (office name, weather location, display
-  switches, Office size, preview bubbles), **Themes**, **Office life** (every Office life switch, Calm mode, stand-up and newspaper
+  switches, Office size, preview bubbles), **Themes**, **Sound**, **Voice**, **Office life** (every Office life switch, Calm mode, stand-up and newspaper
   times, seasons, tournaments, time zone, history length), **Connections**, **Usage**,
   **Integrations**, **Security** (office passcode), **Data** and **Help** (setup wizard).
 
@@ -763,6 +787,7 @@ services:
 | Variable | What it does |
 |---|---|
 | `VO_CONFIG` | Path of the settings file (default `/data/vo-config.json`) |
+| `VO_HTTP_BIND_HOST` | Address the web server listens on (default `0.0.0.0`; `127.0.0.1` behind a reverse proxy on the same machine) |
 | `VO_GATEWAY_TOKEN` (or `OPENCLAW_GATEWAY_TOKEN`) | OpenClaw Gateway token, when it cannot be read from `openclaw.json` |
 | `VO_OPENCLAW_BROWSER_TRANSPORT` | `proxy` (default) or `direct` (old raw WebSocket tunnel on `VO_WS_PORT`) |
 | `VO_WHISPER_URL` | Whisper server for voice input; when set, it is added once to **Settings > Voice** as "Whisper server (this network)" |
@@ -840,8 +865,8 @@ Or build the source you checked out:
 
 ```bash
 git pull
-docker build -t my-virtual-office:0.13.1 ./app
-VO_IMAGE=my-virtual-office:0.13.1 docker compose up -d virtual-office
+docker build -t my-virtual-office:0.14.0 ./app
+VO_IMAGE=my-virtual-office:0.14.0 docker compose up -d virtual-office
 ```
 
 `docker compose up -d virtual-office` recreates only the office container. The `vo-data` volume,
@@ -859,8 +884,9 @@ Checking out an older git tag alone does not change the running image. If the ol
 trouble with data written by the newer one, restore the backup into the volume (stop the
 container first, then extract `vo-data-backup.tgz` into it the same way).
 
-Read the [0.13.1 release notes](docs/RELEASE-NOTES-0.13.1.md) before upgrading (no breaking changes;
-new Codex agents now ask first) and the [0.13.0 release notes](docs/RELEASE-NOTES-0.13.0.md) coming
+Read the [0.14.0 release notes](docs/RELEASE-NOTES-0.14.0.md) before upgrading (no breaking changes;
+the image is about 70 MB larger with the office's sounds and music), the
+[0.13.1 release notes](docs/RELEASE-NOTES-0.13.1.md) coming from 0.13.0 (new Codex agents now ask first) and the [0.13.0 release notes](docs/RELEASE-NOTES-0.13.0.md) coming
 from 0.12.0. Read the [0.12.0 release notes](docs/RELEASE-NOTES-0.12.0.md) too if you upgrade from
 an older version. Coming from 0.7.x,
 their first section lists every breaking change since then (OpenClaw pairing, Node.js, host names
@@ -914,7 +940,7 @@ are missing. Live tests need `VO_TEST_URL` pointing at a disposable office.
 
 ## Documentation
 
-- [Release notes 0.13.1](docs/RELEASE-NOTES-0.13.1.md), [0.13.0](docs/RELEASE-NOTES-0.13.0.md), [0.12.0](docs/RELEASE-NOTES-0.12.0.md) (start here coming from 0.7.x), [0.11.0](docs/RELEASE-NOTES-0.11.0.md), [0.10.1](docs/RELEASE-NOTES-0.10.1.md), [0.10.0](docs/RELEASE-NOTES-0.10.0.md), [0.9.0](docs/RELEASE-NOTES-0.9.0.md),
+- [Release notes 0.14.0](docs/RELEASE-NOTES-0.14.0.md), [0.13.1](docs/RELEASE-NOTES-0.13.1.md), [0.13.0](docs/RELEASE-NOTES-0.13.0.md), [0.12.0](docs/RELEASE-NOTES-0.12.0.md) (start here coming from 0.7.x), [0.11.0](docs/RELEASE-NOTES-0.11.0.md), [0.10.1](docs/RELEASE-NOTES-0.10.1.md), [0.10.0](docs/RELEASE-NOTES-0.10.0.md), [0.9.0](docs/RELEASE-NOTES-0.9.0.md),
   [0.8.0](docs/RELEASE-NOTES-0.8.0.md),
   [0.7.4](docs/RELEASE-NOTES-0.7.4.md),
   [0.7.3](docs/RELEASE-NOTES-0.7.3.md), [0.7.2](docs/RELEASE-NOTES-0.7.2.md)
@@ -923,6 +949,7 @@ are missing. Live tests need `VO_TEST_URL` pointing at a disposable office.
 - [Hermes Provider Adapter](docs/HERMES_PROVIDER_ADAPTER.md) and
   [Hermes Platform Adapter](docs/HERMES_PLATFORM_ADAPTER.md)
 - [OpenClaw Provider](docs/OPENCLAW_PROVIDER.md): access levels, approvals, pickers, side panel
+- [Office sound and music](docs/OFFICE-SOUND.md) and [Office voice behavior](docs/VOICE-BEHAVIOR.md)
 - [Office Life](docs/OFFICE-LIFE.md): every Office life feature, which provider triggers what,
   privacy, settings, the journal, routes and tests
 - [Agent PC Architecture](docs/AGENT-PC-ARCHITECTURE.md)

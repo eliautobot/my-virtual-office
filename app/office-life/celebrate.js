@@ -146,6 +146,7 @@
             // v0.12 moves: the agent's signature move, in place of a generic cheer (the host checks the switches)
             var h = host();
             if (h && typeof h.signature === 'function' && life.isOn('celebrations') && h.signature(key)) sig[key] = t;
+            if(opts.cheer)window.playOfficeCheer?.(a);
             if (opts.confetti) burst(a.x, a.y - 44, BURST);
             if (opts.highfive) highFive(key);
         }
@@ -169,7 +170,7 @@
             return;
         }
         if (p && points && t < p.until - 300) { p.points += points; p.pair = false; dirty(); return; } // merge into the pop on screen
-        var full = celebrate(key, { confetti: true, highfive: true });
+        var full = celebrate(key, { confetti: true, highfive: true, cheer: !ev._stale });
         pops.push({ key: key, src: src, points: points, born: t, until: t + POP_MS, pair: pairable, quiet: !full });
         dirty();
     }
@@ -191,8 +192,9 @@
         if (ev._stale) return; // late: the cake stays, the party is over
         var t = now();
         var keys = (Array.isArray(ev.agents) ? ev.agents : []).filter(function (k, i, arr) { return agentOf(k) && arr.indexOf(k) === i; });
+        if(keys.length) window.VOSound?.cue('applause',agentOf(keys[0]),'play');
         keys.forEach(function (k) {
-            celebrate(k, { confetti: true, highfive: false });
+            celebrate(k, { confetti: true, highfive: false, cheer: k===keys.find(id=>!offline(agentOf(id))) });
             labels.push({ key: k, text: life.t('projectDone'), kind: 'success', icon: 'flag', born: t, until: t + PENNANT_MS });
         });
         if (!keys.length && host().spots().kitchen) {
@@ -232,6 +234,7 @@
                     if (setPose(key, 'highfive', FIVE_MS)) h.face(key, -dir);
                     var t = now();
                     sparks.push({ x: (me.x + cc.x) / 2, y: Math.min(me.y, cc.y) - 42, born: t, until: t + 900 });
+                    if (!life.reducedMotion()) window.VOSound?.cue('clap', me,'play');
                     st.phase = 'five'; st.at = t;
                     ctl.busy(FIVE_MS);
                 });

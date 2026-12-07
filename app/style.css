@@ -3829,7 +3829,6 @@ button:active { transform: translateY(3px); box-shadow: none; }
 
     html[data-ui-preset] :where(
         .main-menu-body,
-        .settings-nav,
         .catalog-body,
         .catalog-snap-section,
         .agent-panel-body,
@@ -3862,6 +3861,13 @@ button:active { transform: translateY(3px); box-shadow: none; }
         overscroll-behavior-y: none !important;
         -webkit-overflow-scrolling: touch;
         touch-action: pan-y;
+    }
+
+    /* In the compact layout the settings categories are a horizontal strip,
+       not another vertical content pane. Let the browser handle the swipe. */
+    .settings-nav {
+        touch-action: pan-x pinch-zoom;
+        overscroll-behavior-x: contain;
     }
 }
 

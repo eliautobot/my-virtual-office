@@ -939,6 +939,7 @@
         { id: 'themes', label: 'Themes', icon: 'palette' },
         { id: 'life', label: 'Office life', icon: 'sparkle' },
         { id: 'voice', label: 'Voice', icon: 'mic' },
+        { id: 'sound', label: 'Sound', icon: 'music' },
         { id: 'connections', label: 'Connections', icon: 'plug' },
         { id: 'performance', label: 'Usage', icon: 'pulse' },
         { id: 'integrations', label: 'Integrations', icon: 'globe' },
@@ -1255,7 +1256,7 @@
                 for (var node = event.target; node; node = node.parentNode) path.push(node);
             }
             return path.some(function (node) {
-                return node && node.nodeType === 1 && (node.id === 'voAccessSettings' || node.id === 'voLifeSettings' || node.id === 'voVoiceSettings' || node.id === 'voAgentVoice' ||
+                return node && node.nodeType === 1 && (node.id === 'voAccessSettings' || node.id === 'voLifeSettings' || node.id === 'voVoiceSettings' || node.id === 'voSoundSettings' || node.id === 'voAgentVoice' ||
                     (node.classList && node.classList.contains('ui-theme-suite')));
             });
         }

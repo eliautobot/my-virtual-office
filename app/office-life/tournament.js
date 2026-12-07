@@ -252,6 +252,7 @@
             P.role = 'post';
             P.poseUntil = t + POST_POSE_MS;
             var won = k === L.ev.winner;
+            if(won)root.playOfficeCheer?.(agentOf(k));
             P.ctl.pose(won ? 'fistpump' : 'headscratch', { still: life.reducedMotion() });
         });
         busy(POST_POSE_MS);
@@ -298,6 +299,7 @@
         closeTour();
         T.status = ev.status === 'called_off' ? 'called_off' : 'done';
         T.champion = ev.status === 'done' && ev.champion ? ev.champion : null;
+        if(T.champion && !ev._stale) root.VOSound?.cue('applause',agentOf(T.champion),'play');
         T.endedAt = now();
         if (T.champion) {
             T.matches.forEach(function (m) {

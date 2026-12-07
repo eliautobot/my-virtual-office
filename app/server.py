@@ -72,7 +72,7 @@ except Exception:
     yaml = None
 
 GATEWAY_PROTOCOL_VERSION = 4
-VO_VERSION = "0.13.1"
+VO_VERSION = "0.14.0"
 
 
 def _pl_owns():
@@ -25846,7 +25846,7 @@ def _install_shutdown_handlers(server):
 def start_http_server():
     global _HTTP_SERVER
     # Bind first so the office answers while providers are still being discovered (BE-08).
-    server = VirtualOfficeThreadingHTTPServer(("0.0.0.0", PORT), OfficeHandler)
+    server = VirtualOfficeThreadingHTTPServer((os.environ.get("VO_HTTP_BIND_HOST", "0.0.0.0"), PORT), OfficeHandler)
     _HTTP_SERVER = server
     _install_shutdown_handlers(server)
     _provider_layer_start()

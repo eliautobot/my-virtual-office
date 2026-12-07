@@ -497,7 +497,7 @@
     }
     function track(ev) {
         if (!ev || !ev.type) return;
-        if (ev.type === 'needs.open') addNeed(ev);
+        if (ev.type === 'needs.open') { if(on()&&!ev._stale&&!open[ev.agent]?.[String(ev.ref||ev.need||'need')]) root.VOSound?.cue('ding',null,'alert'); addNeed(ev); }
         else if (ev.type === 'needs.close') closeNeed(String(ev.agent || ''), String(ev.ref || ''), ev.outcome);
     }
 

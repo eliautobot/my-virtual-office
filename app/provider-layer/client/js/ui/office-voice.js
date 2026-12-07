@@ -10,6 +10,7 @@
 // chat-window.js hands over the same host as My Virtual World's window (el, agentId, session, input, grow, paintSend,
 // toast, say, stop, run, focus, labelGlow, claimVoice).
 import { attach as attachMvw } from './chat-voice.js';
+import { policy } from './office-voice-policy.js';
 import { can, options, forget } from './voice.js';
 
 // The browser only lets a secure page use the microphone: https, or http on this same computer (localhost / 127.0.0.1).
@@ -32,6 +33,8 @@ export function attach(host) {
   const st = { canRead: true, seq: 0, closed: false, agent: undefined };
   const all = sel => root?.querySelectorAll?.(sel) || [];
   async function refresh() {
+    v.applyPolicy();
+    const pref=policy();
     const seq = ++st.seq, agent = host.agentId ?? null;
     st.agent = agent;
     let o = null;
@@ -46,13 +49,13 @@ export function attach(host) {
     // the buttons still show, and a press says why instead of failing quietly (st.insecure, the click guard below).
     st.insecure = !insecureOk() && !!(o ? o.enabled !== false : true);
     const showEars = ears || st.insecure;
-    for (const b of all('.cw-mic')) if (!v.dictating && !v.voiceMode) { b.classList.toggle('hidden', !showEars); b.classList.toggle('cw-voice-insecure', st.insecure); }
-    for (const b of all('.cw-vm')) if (!v.voiceMode) { b.classList.toggle('hidden', !(showEars && mouth)); b.classList.toggle('cw-voice-insecure', st.insecure); }
+    for (const b of all('.cw-mic')) if (!v.dictating && !v.voiceMode) { b.classList.toggle('hidden', !(pref.controls && pref.dictate && showEars)); b.classList.toggle('cw-voice-insecure', st.insecure); }
+    for (const b of all('.cw-vm')) if (!v.voiceMode) { b.classList.toggle('hidden', !(pref.controls && pref.live && showEars && mouth)); b.classList.toggle('cw-voice-insecure', st.insecure); }
     const was = st.canRead;
-    st.canRead = mouth;
-    if (was !== mouth) for (const b of all('.cw-msg [data-a="speak"]')) b.classList.toggle('hidden', !mouth);
+    st.canRead = mouth && pref.controls && pref.read;
+    if (was !== st.canRead) for (const b of all('.cw-msg [data-a="speak"]')) b.classList.toggle('hidden', !st.canRead);
   }
-  windows.add(refresh);
+  windows.add(refresh);window.addEventListener('vo:voice-behavior',refresh);
   // (capturing: runs before chat-voice.js's own handlers on 🎤 / 🎧)
   root?.addEventListener?.('click', e => {
     const b = st.insecure && e.target?.closest?.('.cw-mic, .cw-vm');
@@ -90,6 +93,6 @@ export function attach(host) {
     readAloud: m => v.readAloud(m), stopReading: () => v.stopReading(), openVoiceMode: () => v.openVoiceMode(),
     onRun(type, R, info) { v.onRun(type, R, info); if (type === 'end') autoRead(info); },
     reset() { v.reset(); setTimeout(refresh, 0); },   // (after the window took its new agent or chat)
-    close() { st.closed = true; windows.delete(refresh); v.close(); },
+    close() { st.closed = true; windows.delete(refresh);window.removeEventListener('vo:voice-behavior',refresh); v.close(); },
   };
 }

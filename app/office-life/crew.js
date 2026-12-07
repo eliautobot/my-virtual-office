@@ -346,6 +346,7 @@
                     var r = agentOf(to), me = ctl.agent();
                     if (r && me) ctl.face(r.x >= me.x ? 1 : -1);
                     ctl.pose('give');
+                    root.VOSound?.cue('envelope',me);
                     ctl.data.given = true;
                     ctl.data.giveUntil = now() + GIVE_MS;
                     deskPose(to, 'take', 'take', GIVE_MS, 'folder');
@@ -411,6 +412,7 @@
                 var a = agentOf(c.agent);
                 if (a) h.face(c.ch, a.x >= c.ch.x ? 1 : -1);
                 c.phase = 'knock';
+                root.VOSound?.cue('knock',c.ch);
                 c.knockAt = t;
                 c.baseY = c.ch.y;
             } else if (c.phase === 'knock') {
@@ -419,6 +421,7 @@
                 if (k < KNOCK_MS) { if (c.hop !== hop) { c.hop = hop; h.place(c.ch, c.ch.x, c.baseY - hop); } return; }
                 if (c.hop) { c.hop = 0; h.place(c.ch, c.ch.x, c.baseY); }
                 dropEnvelope(c.agent, c.chan, c.session);
+                root.VOSound?.cue('envelope',c.ch);
                 deskPose(c.agent, 'take', 'take', TAKE_MS);
                 var f = h.spots().front;
                 c.phase = 'out';
@@ -478,6 +481,7 @@
         var key = String(ev.agent || '');
         if (!agentOf(key)) return;
         var t = now();
+        if (!ev._stale) root.VOSound?.cue('alarm',null,'alert');
         clocks[key] = { ref: ev.ref ? String(ev.ref) : '', name: ev.name ? String(ev.name) : '', at: t, ringUntil: t + RING_MS,
             until: t + CLOCK_MS, badgeUntil: life.reducedMotion() ? t + CLOCK_BADGE_MS : 0, tapped: false };
         var h = H();

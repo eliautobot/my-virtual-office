@@ -20,6 +20,17 @@ All Hermes connections are managed on the **Agent Providers** page (`/providers.
 **More tools > Providers** or **Settings > Connections > Manage in Agent Providers**). Hermes keeps
 ownership of its profiles, tools, sessions, credentials and terminal; the office is a client.
 
+
+## Native sign-in redirects (current provider layer)
+
+The default provider layer follows Hermes native-login redirects while retaining the proxy path and PKCE flow.
+It sends the password only to the trusted login origin. In the Hermes connection form, **Trusted login address
+(optional)** is blank for an ordinary connection. Set it only when this same Hermes backend advertises a different,
+verified login host; include any reverse-proxy path prefix. Untrusted hosts and HTTPS downgrades are refused rather
+than receiving credentials. Token-only and non-redirected sign-ins keep their existing behavior. After sign-in the
+canonical login address is retained with the sealed tokens so reconnects and renewal use the same issuer.
+This applies to the default native provider layer; the retired Python fallback is unchanged.
+
 ## Connect your Hermes
 
 1. Start the backend on the Hermes machine: `hermes serve` (or `hermes dashboard`). By default it

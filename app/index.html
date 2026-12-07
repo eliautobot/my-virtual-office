@@ -40,7 +40,7 @@
     <link rel="preload" href="fonts/Inter-latin.woff2?v=1" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="fonts/PressStart2P-latin.woff2?v=1" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="ui-tokens.css?v=20261101-v08">
-    <link rel="stylesheet" href="style.css?v=20261101-v08">
+    <link rel="stylesheet" href="style.css?v=20261207-v0140">
     <link rel="stylesheet" href="projects.css?v=20260722-1">
     <link rel="stylesheet" href="ui-modern.css?v=20261109-rel11">
     <link rel="stylesheet" href="ui-themes.css?v=20261101-v08">
@@ -425,6 +425,7 @@
                 <div id="voLifeSettings" class="vo-life-settings"><p class="mm-hint">Loading Office life settings...</p></div>
             </div>
 
+            <div class="mm-section" data-category="sound"><section id="voSoundSettings"><h3>Office sound</h3><p class="mm-hint">Changes apply immediately in this browser. General volume includes agent voices. Effects and ambience never change voice volume.</p><p><label for="vo-snd-master">General volume</label><br><input id="vo-snd-master" type="range" min="0" max="100" data-sound="master" style="width:min(72%,24rem);vertical-align:middle"> <output for="vo-snd-master"></output></p><p><label for="vo-snd-effects">Sound effects</label><br><input id="vo-snd-effects" type="range" min="0" max="100" data-sound="effects" style="width:min(72%,24rem);vertical-align:middle"> <output for="vo-snd-effects"></output></p><p><label for="vo-snd-music">Background music</label><br><input id="vo-snd-music" type="range" min="0" max="100" data-sound="music" style="width:min(72%,24rem);vertical-align:middle"> <output for="vo-snd-music"></output></p><p class="mm-hint">Follows the office clock. Set to 0 for silence.</p><p><span id="officeScoreNow">Waiting for audio</span> <button type="button" class="vo-btn" data-score-next>Next track</button></p><p><label for="vo-snd-ambience">Ambience</label><br><input id="vo-snd-ambience" type="range" min="0" max="100" data-sound="ambience" style="width:min(72%,24rem);vertical-align:middle"> <output for="vo-snd-ambience"></output></p><p><label><input type="checkbox" data-sound="mute"> Mute all office audio</label></p><p><label><input type="checkbox" data-sound="play"> Games, pets and celebrations</label></p><p><label><input type="checkbox" data-sound="alerts"> Personal alerts on this device</label></p><p><label><input type="checkbox" data-sound="editor"> Sound when saving office edits</label></p><button type="button" class="vo-btn" data-sound-action="preview">Preview mug sound</button> <button type="button" class="vo-btn" data-sound-action="focus">Quiet focus mix</button> <button type="button" class="vo-btn" data-sound-action="reset">Restore defaults</button> </section></div>
             <!-- Voice (uV-voice: the provider layer's office-voice-settings.js draws it into #voVoiceSettings) -->
             <div class="mm-section" data-category="voice">
                 <div id="voVoiceSettings" class="vo-voice-settings"><p class="mm-hint">Loading the voice settings...</p></div>
@@ -1114,8 +1115,11 @@
     <script src="furniture-variants/boss-desk.js?v=20261113-v13"></script>
     <!-- Graphics setting (3D sprite-stack diorama or classic 2D): the loader is small and always here;
          it loads the 3D files (stack/*.js, see stack/README.md) only when 3D is used -->
-    <script src="stack/stack-loader.js?v=20261123-v0131"></script>
-    <script src="game.js?v=20261123-v0131"></script>
+    <script src="stack/stack-loader.js?v=20261207-v0140"></script>
+    <script src="office-score.js?v=20261207-v0140"></script>
+    <script src="office-sound.js?v=20261207-v0140"></script>
+    <script src="office-sound-world.js?v=20261207-v0140"></script>
+    <script src="game.js?v=20261207-v0140"></script>
     <!-- Office editor UI (v10-editor.js) and Agent Studio (v10-studio.js + CSS) load on first use (Q-13):
          game.js puts each file where its rel="x-vo-lazy" link is (an unknown rel fetches nothing). -->
     <link rel="x-vo-lazy" data-part="editor" href="v10-editor.js?v=20261103-v10">
@@ -1425,7 +1429,7 @@
     <script src="sms-panel.js?v=20260722-ui-perf-1"></script>
     <script src="pc-monitor.js?v=0"></script>
     <script src="api-usage.js?v=20260610-native-usage"></script>
-    <script src="ui-modern.js?v=20261109-relfix2"></script>
+    <script src="ui-modern.js?v=20261207-v0140"></script>
     <link rel="x-vo-lazy" data-part="studio" href="v10-studio.js?v=20261113-deskpick">
     <script src="ui-themes.js?v=20261101-v08"></script>
     <script>

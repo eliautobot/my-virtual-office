@@ -35,7 +35,7 @@ let restoredFor = null, restoring = false, saveT = null, saved = null, paintQ = 
 
 export function init(a) {
   app = a;
-  app.chat = { open, openPerson, close: closeAll, isOpen: () => wins.some(w => !w.min), windows: () => wins.length, toggle: toggleAll, show: showAll,
+  app.chat = { open, openPerson, close: closeAll, isOpen: () => wins.some(w => !w.min), windows: () => wins.length, voiceBusy: () => wins.some(w=>w.voiceBusy()), toggle: toggleAll, show: showAll,
     // (VO: "+" from outside a window, whose chat window holds a chat, the answers that came while put away)
     another: (from = null) => another(from), holder: (agentId, sessionId) => holder(agentId, sessionId), unread: () => unreadNow() };
   bus.on('openagent', id => open(id));
@@ -255,7 +255,7 @@ const hooks = {
   showing: (agentId, except) => showing(agentId, except),
   open: (id, o) => open(id, o),
   rects: except => wins.filter(w => w !== except).map(w => w.shown()).filter(Boolean),
-  claimVoice: w => { for (const x of wins) if (x !== w) x.voiceOff(); },
+  claimVoice: w => { bus.emit('voice:foreground'); for (const x of wins) if (x !== w) x.voiceOff(); },
   list: () => [...wins].sort((p, q) => p.id - q.id).map(win => ({ win, st: win.status() })).filter(x => x.st),
   tile: () => tile(),
   putOthers: w => putOthers(w),
