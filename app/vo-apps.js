@@ -120,6 +120,27 @@
     tray.appendChild(button);
     stage.appendChild(tray);
     paintTray();
+    followMiniMap();
+  }
+
+  // The office's mini-map is drawn in the canvas's top-left corner while the office is zoomed in past its whole size
+  // (game.js _miniMapRect: canvas px, null when hidden). The icon sits just under it then, and back in the corner when
+  // it hides (gliding: vo-apps.css), so neither covers the other.
+  var mapSig = null;
+  function placeTray() {
+    var r = window._miniMapRect, cv = document.getElementById('officeCanvas');
+    var sig = r && cv ? r.x + ',' + r.y + ',' + r.w + ',' + r.h + '|' + window.innerWidth + 'x' + window.innerHeight : '';
+    if (sig === mapSig) return;
+    mapSig = sig;
+    if (!sig || !tray.parentNode) { tray.style.top = ''; return; }
+    var a = cv.getBoundingClientRect(), b = tray.parentNode.getBoundingClientRect();
+    // (the map's frame reaches 4 px past it; 8 px of air under the frame)
+    tray.style.top = Math.round(a.top - b.top + r.y + r.h + 4 + 8) + 'px';
+  }
+  function followMiniMap() {
+    if (!tray) return;
+    placeTray();
+    requestAnimationFrame(followMiniMap);
   }
 
   function paintTray() {

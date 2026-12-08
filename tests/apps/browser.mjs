@@ -116,6 +116,21 @@ try {
     const stopped = await page.evaluate(() => window.VOApps.status());
     check('Stop unloads it and the glow ends', !stopped.loaded && !stopped.open && !(await tray.evaluate((b) => b.classList.contains('is-playing'))), JSON.stringify(stopped));
     check('office music free again', !(await page.evaluate(() => (window.VOSound.inspect().musicHolds || []).includes('hostcaster'))));
+    // the office's mini-map (map button) and the icon share the top-left corner: the icon moves under the map while
+    // it shows, and back when it hides
+    const corner = async () => page.evaluate(() => {
+      const t = document.querySelector('.vo-app-tray').getBoundingClientRect(), cv = document.getElementById('officeCanvas').getBoundingClientRect(), r = window._miniMapRect;
+      return { top: Math.round(t.top), mapBottom: r ? Math.round(cv.top + r.y + r.h + 4) : null };
+    });
+    const before = await corner();
+    await page.evaluate(() => { toggleMiniMap(true); camera.zoom = Math.min(getMaxZoom(), 2.6); clampCamera(); });
+    await page.waitForTimeout(900);
+    const withMap = await corner();
+    check('mini-map on: the icon sits under it', withMap.mapBottom != null && withMap.top >= withMap.mapBottom + 4, JSON.stringify({ before, withMap }));
+    await page.evaluate(() => { toggleMiniMap(false); });
+    await page.waitForTimeout(900);
+    const noMap = await corner();
+    check('mini-map off: the icon is back in the corner', noMap.mapBottom == null && noMap.top === before.top, JSON.stringify({ before, noMap }));
     // Settings > Apps
     await page.evaluate(() => window.VOUI.openSettings('apps'));
     await page.waitForTimeout(1500);

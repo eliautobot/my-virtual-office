@@ -8,6 +8,8 @@
   position: absolute;
   top: var(--vo-space-3);
   left: var(--vo-space-3);
+  /* (it moves under the office's mini-map while that shows: vo-apps.js placeTray) */
+  transition: top 160ms ease;
   z-index: calc(var(--vo-z-canvas-ui) + 10);
   display: flex;
   gap: var(--vo-space-2);
@@ -73,6 +75,7 @@ body.ui-office-editing .vo-app-tray { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .vo-app-launch.is-playing, .vo-app-launch.is-preview { animation: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--vo-app-glow) 60%, transparent), 0 0 16px 3px color-mix(in srgb, var(--vo-app-glow) 50%, transparent); }
   .vo-app-launch.is-talking { animation: none; box-shadow: 0 0 0 3px var(--vo-app-glow), 0 0 26px 7px color-mix(in srgb, var(--vo-app-glow) 75%, transparent); }
+  .vo-app-tray { transition: none; }
 }
 
 /* ---------------------------------------------------------------- the menu */
