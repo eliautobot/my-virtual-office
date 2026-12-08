@@ -311,23 +311,43 @@
     r.face = 'happy';
     return r;
   });
-  // 21. the moonwalk: on the toes of one foot, the other slides back flat; the body glides backwards, then the other way
+  // 21. the moonwalk, in profile: one foot up on its toes and planted on the floor (it stays where it is while the body
+  // passes over it: its knee bends forward), the other flat, sliding back under the body twice as fast as the body
+  // glides; on every beat they swap (the heel of the planted foot drops and it slides, the slid foot pops up onto its
+  // toes). 3.5 beats of gliding backwards, a quick about-face on the toes, then 3.5 beats back the other way.
   def('moonwalk', 'Moonwalk', { tier: 4, styles: ['groove', 'dance', 'other'], seated: 'no', silly: true, beats: 8, weight: 0.8 }, function (t, A) {
-    var r = base(), half = t < 4 ? 0 : 1, tt = t % 4, b = Math.floor(tt), f = frac(tt);
-    r.turn = half ? 0.25 : -0.25;                      // facing image right first (turn -1/4), then image left
-    var s = 9 * (0.8 + 0.2 * A.amp);                   // the feet this far apart (front to back)
-    var glide = 16 * (0.8 + 0.2 * A.amp), p = tt / 4;  // the body glides this far back over the four steps
-    // root in the dancer's base frame: gliding backwards, opposite to the facing (left first, then right)
-    r.root = [half ? lerp(-glide / 2, glide / 2, p) : lerp(glide / 2, -glide / 2, p), 0, 0];
-    // relative to the gliding body (forward = y): the flat foot slides from in front to behind, the other stays on its
-    // toes (heel up) and comes forward with the glide; on the beat they swap (the toe foot drops flat and slides)
-    var flat = { f: [0, lerp(s / 2, -s / 2, f), 0], toe: 0 }, toe = { f: [0, lerp(-s / 2, s / 2, f), 0.4 * Math.sin(f * PI)], toe: -1 };
-    var lf = b % 2 === 0;
-    r.fl = lf ? flat : toe; r.fr = lf ? toe : flat;
-    r.fl.f[0] = -HIP_X + 1.5; r.fr.f[0] = HIP_X - 1.5;
-    r.pelvis = [0, -0.6, -0.8 - 0.6 * dip(tt)]; r.chest = [0, 1.2, 0]; r.head = [0, 0.4, -0.8 * hit(tt)];
-    var sw = sway(tt, 2) * 1.5;
-    r.l = arm([0.8, 2 + sw, -9], [0.3, -1, -0.6], 'fist'); r.r = arm([0.8, 2 - sw, -9], [0.3, -1, -0.6], 'fist');
+    var r = base(), half = t < 4 ? 0 : 1, tt = t - half * 4, GLIDE = 3.5;
+    var G = 28 * (0.8 + 0.2 * A.amp), stepLen = G / GLIDE;          // the glide of a half, the glide of one beat
+    var face = half ? 0.25 : -0.25;                                 // facing image right first (turn -1/4), then image left
+    var p = Math.min(1, tt / GLIDE);
+    // root in the dancer's base frame: backwards, opposite to the facing (image left first), then back again
+    r.root = [half ? lerp(-G / 2, G / 2, p) : lerp(G / 2, -G / 2, p), 0, 0];
+    var fx = HIP_X - 1.5;                                           // the feet close together under the hips
+    if (tt < GLIDE) {
+      r.turn = face;
+      var b = Math.floor(tt), f = frac(tt), d = stepLen / 2;
+      var pop = f < 0.12 ? Math.sin(f / 0.12 * PI / 2) : 1;          // the heel pops up just on the beat
+      // (relative to the gliding body, forward = +y) planted toes: -d -> +d over the beat (still on the floor);
+      // the flat foot slides +d -> -d (2 steps back on the floor)
+      var toe = { f: [0, lerp(-d, d, f), 1.4 * pop], toe: -1 }, flat = { f: [0, lerp(d, -d, f), 0], toe: 0 };
+      var lf = b % 2 === 0;
+      r.fl = lf ? flat : toe; r.fr = lf ? toe : flat;
+      r.fl.f[0] = -fx; r.fr.f[0] = fx;
+      // a dip of the shoulders on the beat, the body forward a little, the arms bent and swinging with the feet
+      var k = dip(tt);
+      r.pelvis = [0, -0.5, -1 - 0.5 * k]; r.chest = [0, 1.4, -0.4 * k]; r.head = [0, 0.6, -0.9 * k];
+      var sw = (lf ? 1 : -1) * lerp(-1, 1, f) * 2;
+      r.l = arm([1, 2.5 + sw, -8.5], [0.3, -1, -0.6], 'fist'); r.r = arm([1, 2.5 - sw, -8.5], [0.3, -1, -0.6], 'fist');
+    } else {
+      // the about-face: up on both toes, a half turn through facing the room, the arms in
+      var q = (tt - GLIDE) / (4 - GLIDE), e = ease(q);
+      r.turn = face - 2 * face * e;
+      var nd = stepLen / 2, go = Math.max(0, (q - 0.6) / 0.4);       // the feet part again for the next glide
+      r.fl = { f: [-fx, go * nd, 0.6], toe: -1 }; r.fr = { f: [fx, -go * nd, 0.6], toe: -1 };
+      r.root[2] = 0.8 * Math.sin(q * PI);
+      r.pelvis = [0, 0, -0.4]; r.chest = [0, 0.4, 0]; r.head = [0, 0, 0.3];
+      r.l = arm([2, 3.5, -5], [0.5, -1, -0.8], 'fist'); r.r = arm([2, 3.5, -5], [0.5, -1, -0.8], 'fist');
+    }
     r.face = 'focused';
     return r;
   });
@@ -346,13 +366,16 @@
   });
   // 23. headbang: the head and shoulders slam forward on the beat, a wide stance
   def('headbang', 'Headbang', { tier: 3, styles: ['rock'], seated: 'yes', beats: 1, weight: 1.6 }, function (t, A) {
-    var r = base(), k = hit(t) * (0.8 + 0.5 * A.amp);
-    r.head = [0, 2.2 * k, -3 * k]; r.chest = [0, 1.6 * k, -1 * k];
+    // the head (and the chest after it) slams down on every beat and comes back up by the off-beat, a little past
+    // upright: a full nod of the whole head, not a twitch
+    var f = frac(t), c = 0.5 + 0.5 * Math.cos(f * TAU), d = Math.pow(c, 0.7), u = 1 - d, amp = 0.8 + 0.5 * A.amp;
+    var r = base();
+    r.head = [0, 3.4 * d * amp - 0.6 * u, -5.2 * d * amp + 1.1 * u]; r.chest = [0, 2.2 * d * amp, -1.6 * d * amp];
     if (!A.seated) {
-      r.pelvis = [0, -0.6 * k, -1.5 - 0.6 * k];
+      r.pelvis = [0, -0.6 * d, -1.4 - 0.8 * d];
       r.fl.f = [-HIP_X - 2, 0.5, 0]; r.fr.f = [HIP_X + 2, 0.5, 0];
-      r.l = arm([2.5, 3, -7], [0.6, -1, -0.3], 'fist'); r.r = arm([6, 2, 18 + 3 * k], [1, 0.2, -0.3], 'horns');   // the horns up
-    } else { r.l = null; r.r = arm([6, 2, 17 + 3 * k], [1, 0.2, -0.3], 'horns'); }
+      r.l = arm([2.5, 3, -7 + d], [0.6, -1, -0.3], 'fist'); r.r = arm([6, 2, 17 + 4 * d], [1, 0.2, -0.3], 'horns');   // the horns up, pumping
+    } else { r.l = null; r.r = arm([6, 2, 16 + 4 * d], [1, 0.2, -0.3], 'horns'); }
     r.face = 'focused';
     return r;
   });

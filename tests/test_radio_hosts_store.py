@@ -2,7 +2,8 @@
 
 Host-Caster's hosts appear in the office in the browser where that person's Host-Caster runs (radio/radio-office.js);
 their look is made from the host's colour, and a look changed in Agent Studio is kept here by host id: checked
-(short keys, plain values, the dance personality), capped, people only (agents' tokens get 403 like every app route).
+(short keys, plain values, the dance personality), capped, and changed under exactly the rule of an agent's look (Agent
+Studio saves that into the layout, POST /api/office-config): whoever may save the layout may save a host's look.
 """
 
 import http.client
@@ -135,18 +136,42 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.call("DELETE", "/api/apps/hostcaster/hosts/host-ana")[0], 200)
         self.assertEqual(self.call("DELETE", "/api/apps/hostcaster/hosts/host-ana")[0], 404)
 
-    def test_people_only(self):
+    def test_same_rule_as_an_agent_look(self):
+        """A host's look is read and written by exactly the callers that may read and save an agent's look (the layout)."""
         import vo_access
+        layout = {"canvasWidth": 800, "canvasHeight": 600, "furniture": [], "agents": [{"id": "a1", "appearance": {"hairStyle": "bob"}}]}
+        open_office = {"agent look": self.call("POST", "/api/office-config", layout)[0],
+                       "host look": self.call("PUT", "/api/apps/hostcaster/hosts/h", {"appearance": {"hairStyle": "bob"}})[0]}
+        self.assertEqual(open_office, {"agent look": 200, "host look": 200}, "an office without a passcode")
         self.store.set_passcode("open-sesame-123")
-        cookie = {"Cookie": f"{vo_access.SESSION_COOKIE}={self.store.create_session()}"}
-        bearer = {"Authorization": f"Bearer {self.store.agent_token()}"}
+        callers = {
+            "nobody": {},
+            "a person signed in": {"Cookie": f"{vo_access.SESSION_COOKIE}={self.store.create_session()}"},
+            "an agent's API token": {"Authorization": f"Bearer {self.store.agent_token()}"},
+            "a wrong token": {"Authorization": "Bearer not-the-token"},
+        }
+        seen = {}
         with mock.patch.object(vo_access, "is_loopback_ip", return_value=False):
-            self.assertIn(self.call("GET", "/api/apps/hostcaster/hosts")[0], (401, 403))
-            self.assertEqual(self.call("PUT", "/api/apps/hostcaster/hosts/h", {"appearance": {}}, headers=cookie)[0], 200)
-            for method in ("GET", "PUT", "DELETE"):
-                self.assertEqual(self.call(method, "/api/apps/hostcaster/hosts" + ("" if method == "GET" else "/h"),
-                                           {"appearance": {}} if method == "PUT" else None, headers=bearer)[0], 403, method)
-
+            for who, headers in callers.items():
+                agent_read = self.call("GET", "/api/office-config", headers=headers)[0]
+                agent_write = self.call("POST", "/api/office-config", layout, headers=headers)[0]
+                host_read = self.call("GET", "/api/apps/hostcaster/hosts", headers=headers)[0]
+                host_write = self.call("PUT", "/api/apps/hostcaster/hosts/h", {"appearance": {"hairStyle": "pixie"}}, headers=headers)[0]
+                host_reset = self.call("DELETE", "/api/apps/hostcaster/hosts/h", headers=headers)[0]
+                seen[who] = (agent_read, agent_write, host_read, host_write, host_reset)
+                self.assertEqual(host_read, agent_read, f"{who}: reading a host's look = reading an agent's look")
+                self.assertEqual(host_write, agent_write, f"{who}: saving a host's look = saving an agent's look")
+                if agent_write == 200:
+                    self.assertEqual(host_reset, 200, who)
+                    self.call("PUT", "/api/apps/hostcaster/hosts/h", {"appearance": {}}, headers=headers)
+                else:
+                    self.assertEqual(host_reset, agent_write, who)
+        self.assertEqual(seen["nobody"][1], 401, seen)
+        self.assertEqual(seen["a person signed in"][1], 200, seen)
+        self.assertEqual(seen["an agent's API token"][1], 200, seen)
+        # the rest of the app's routes stay people only
+        with mock.patch.object(vo_access, "is_loopback_ip", return_value=False):
+            self.assertEqual(self.call("GET", "/api/apps/hostcaster/config", headers=callers["an agent's API token"])[0], 403)
 
 if __name__ == "__main__":
     unittest.main()

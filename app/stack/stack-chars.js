@@ -1236,6 +1236,7 @@
         R.mouth = a.talkTimer > 0 ? (Math.floor((a.tick || 0) / 3) % 2 === 0 ? 'talk' : 'talkShut') : null;
         // v0.16 radio: a speaking host leans to its mic and holds a headphone cup; dancing (radio-moves rigs)
         if (a._radioSpeak && R.studio && !moving) {
+            a._radioLeanAt = performance.now();   // (inspect / tests)
             R.head = [R.head[0], R.head[1] + 2, R.head[2] - 1]; R.up = [R.up[0], R.up[1] + 1, R.up[2]];
             R.arms = 'scratch/' + (R.arms.indexOf('/') >= 0 ? R.arms.split('/')[1] : 'lap');
             R.mouth = Math.floor(Date.now() / 140) % 2 ? 'talk' : 'talkShut';

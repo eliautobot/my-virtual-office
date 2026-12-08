@@ -84,8 +84,17 @@ async function hostsFlow(graphics) {
       return { text: h._radioSpeak && h._radioSpeak.text, bubble: h._bubbleRect || null, onAir: v.onAir, seat: v.talkingSeat, hs: h._radioSeat, others: _radioHosts.filter((x) => x._radioSpeak).length }; });
     check(tag + 'the speaking host: its line, a bubble, the ON AIR light, its mic live', sp.text === line && sp.bubble && sp.bubble.w > 50 && sp.onAir && sp.seat === sp.hs && sp.others === 1, JSON.stringify(sp));
     await page.screenshot({ path: (process.env.OUT || '/tmp') + `/radio-${graphics}-break.png` });
-    // off air: hosts idle (up from the desk, their idle life), back when it plays again
+    // paused (the station on air, nothing heard): a gap between songs keeps them seated, a pause gets them up
     await f.evaluate(() => window.__hc.grooveOff());
+    await f.evaluate((s) => window.__hc.set(s), onAir({ hosts: HOSTS.slice(0, 3), playing: false, talking: false, onAir: true, phase: 'music', speaking: null }));
+    await page.waitForTimeout(1500);
+    check(tag + 'a gap of a moment (between songs): still seated', (await insp(page)).hosts.every((h) => h.sitting && h.seat >= 0), JSON.stringify((await insp(page)).hosts));
+    check(tag + 'paused: the hosts get up and are idle', await wait(page, () => window.VORadioOffice.inspect().hosts.every((h) => h.state === 'idle' && !h.sitting && h.seat === -1), null, 20000),
+      JSON.stringify((await insp(page)).hosts));
+    await f.evaluate((s) => window.__hc.set(s), onAir({ hosts: HOSTS.slice(0, 3) }));
+    check(tag + 'playing again: back at the desk', await wait(page, () => window.VORadioOffice.inspect().hosts.every((h) => h.sitting && h.seat >= 0), null, 30000),
+      JSON.stringify(await page.evaluate(() => { const i = window.VORadioOffice.inspect(); return { desk: i.desk, plan: [i.plan.onAir, i.plan.stationOnAir], status: [i.status.playing, i.status.phase, i.status.onAir], hosts: i.hosts.map((h) => [h.name, h.state, h.sitting, h.seat, h.idleAction, h.x, h.y]) }; })));
+    // off air: hosts idle (up from the desk, their idle life), back when it plays again
     await f.evaluate((s) => window.__hc.set(s), onAir({ hosts: HOSTS.slice(0, 3), playing: false, onAir: false, phase: 'off' }));
     const idle = await wait(page, () => window.VORadioOffice.inspect().hosts.every((h) => h.state === 'idle' && !h.sitting), null, 20000);
     check(tag + 'off air: hosts idle, up from the desk', idle, JSON.stringify((await insp(page)).hosts));
@@ -219,8 +228,13 @@ async function editorFlow() {
     check('[editor] no studio: Host-Caster not loaded in the background', !(await page.evaluate(() => window.VOApps.status().loaded)));
     await page.evaluate(() => toggleEditMode());
     await page.waitForTimeout(800);
-    const tile = await page.evaluate(() => { const t = document.querySelector('.catalog-item[data-type="radioStudio"]'); const sec = t && t.closest('.catalog-section'); return t ? { label: t.innerText, section: sec && sec.innerText.slice(0, 120) } : null; });
-    check('[editor] Edit office > Modules has the Radio Studio, one per office', tile && /Modules/.test(tile.section) && /One per office/i.test(tile.label), JSON.stringify(tile));
+    const tile = await page.evaluate(() => {
+      const t = document.querySelector('.catalog-item[data-type="radioStudio"]'), sec = t && t.closest('.catalog-section');
+      const names = [...document.querySelectorAll('#furniture-catalog .catalog-section .catalog-cat-header')].map((h) => h.childNodes[1] ? h.childNodes[1].textContent.trim() : h.textContent.trim());
+      return t ? { label: t.innerText, section: sec && sec.innerText.slice(0, 160), order: names, tiles: sec.querySelectorAll('.catalog-item').length, h: Math.round(sec.getBoundingClientRect().height) } : null;
+    });
+    check('[editor] Edit office > Modules (after Office, compact: one row) has the Radio Studio, one per office',
+      tile && /Modules/.test(tile.section) && /One of each per office/i.test(tile.section) && tile.order[0] === 'Office' && tile.order[1] === 'Modules' && tile.tiles === 1 && tile.h < 170, JSON.stringify(tile));
     const placed = await page.evaluate(() => {
       _selectCatalogItem('radioStudio');
       const cand = _placementCandidate('radioStudio', 1000, 300);
@@ -259,7 +273,21 @@ async function editorFlow() {
 }
 
 async function studioLooksFlow() {
-  // Agent Studio: a host is listed apart, its look saved in the office (people only), its dance personality too
+  // the same gate as an agent's look: Agent Studio is a licensed feature (the demo shows the licence notice instead)
+  {
+    const { page, ctx } = await openOffice(browser, { world: makeWorld({ agents: 2, demo: true }), graphics: '2d' });
+    try {
+      const f = await hcFrame(page);
+      await f.evaluate((s) => window.__hc.set(s), onAir({ hosts: HOSTS.slice(0, 2), playing: false, onAir: false, phase: 'off' }));
+      await wait(page, () => window._radioHosts.length === 2 && window._voLicense && window._voLicense.demo, null, 8000);
+      await page.evaluate(() => { window.__ups = []; const o = window._voShowUpsell; window._voShowUpsell = function (f, t) { window.__ups.push(t); return o.apply(this, arguments); }; toggleAgentPanel(); });
+      await page.waitForTimeout(1200);
+      const g = await page.evaluate(() => ({ studio: !!document.querySelector('#agent-creator-panel.visible'), hostCards: document.querySelectorAll('.agent-card--host').length,
+        upsell: window.__ups.some((t) => /Agent Studio is a licensed feature/.test(t)) }));
+      check('[studio] demo office: no Agent Studio for hosts either (the licence notice, as for an agent)', !g.studio && !g.hostCards && g.upsell, JSON.stringify(g));
+    } finally { await ctx.close(); }
+  }
+  // Agent Studio: a host is listed apart, its look saved in the office (the rule of an agent's look), its dance too
   const world = makeWorld({ agents: 2 });
   const { page, errors, ctx } = await openOffice(browser, { world, graphics: '2d' });
   try {

@@ -936,8 +936,12 @@ def handle(handler):
     path, method = parsed.path, handler.command
     query = urllib.parse.parse_qs(parsed.query)
     access = handler._vo_access()
-    # agents' own tokens use the office's API, not its apps
-    if getattr(access, "via_token", False) and not getattr(access, "via_session", False):
+    # agents' own tokens use the office's API, not its apps. The hosts' looks are the exception: they follow the rule of
+    # an agent's look exactly (Agent Studio saves that into the office layout, POST /api/office-config, which every
+    # caller past the office's gate may write: a person, this machine, an open office, the agents' API token), so a
+    # host's look may be read and changed by whoever may change an agent's look (tests/test_radio_hosts_store.py).
+    looks = path == f"/api/apps/{APP_ID}/hosts" or path.startswith(f"/api/apps/{APP_ID}/hosts/")
+    if getattr(access, "via_token", False) and not getattr(access, "via_session", False) and not looks:
         return _send(handler, {"error": {"code": "forbidden", "message": "Apps are for people using the office."}}, 403)
     try:
         if path.startswith(f"/apps/{APP_ID}"):

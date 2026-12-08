@@ -228,7 +228,8 @@ something too.
   mellow music they stay near their spot.
 - Working agents only nod along at their desks.
 - Nobody in a meeting, offline, visiting or busy with Office life moves to the music.
-- Host-Caster's hosts dance like everyone else when they are off air. On air they stay at the desk and nod.
+- Host-Caster's hosts dance like everyone else when they are off the desk. At the desk (the station playing) they
+  nod.
 
 **How they dance.** Every 8 or 16 beats (a phrase) each dancer picks a move for the music:
 
@@ -251,6 +252,10 @@ something too.
 | 2 | bounce, two-step, clap on 2 & 4, hip sway, shimmy, salsa step, raise the roof, pen drumming (seated) |
 | 3 | body roll, running man, robot, fist pump, rave hands, disco point, spin, headbang, air guitar, air drums |
 | 4, big and silly | shuffle, pogo, sprinkler, shopping cart, floss, moonwalk, drop jump (the drop) |
+
+The moonwalk is done in profile. One foot is up on its toes and planted while the body glides back over it, and
+the other slides back flat; they swap on every beat. After 3.5 beats there's a quick about-face on the toes, then it
+goes back the other way. The headbang drops the whole head on every beat and brings it back up by the off-beat.
 
 Seated people (at a desk, on the couch) use the moves that have a seated form.
 

@@ -13,8 +13,8 @@ try {
   const { page, saves, errors } = await openEditor(browser);
   await page.waitForTimeout(400);
 
-  // Drag the Plant card onto the floor: the drop places exactly the ghost. (v0.16: the Modules group above the
-  // Office one pushes it below the catalog's fold; scrolled into view first, as a person would.)
+  // Drag the Plant card onto the floor: the drop places exactly the ghost. (v0.16: the Modules group
+  // after the Office one pushes it below the catalog's fold; scrolled into view first, as a person would.)
   const card = await page.evaluate(() => { const el = document.querySelector('#furniture-catalog .catalog-item[data-type=plant]'); el.scrollIntoView({ block: 'nearest' }); const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
   const drop = await toScreen(page, 13 * 40 + 20, 12 * 40 + 20);
   const n0 = await page.evaluate(() => officeConfig.furniture.length);

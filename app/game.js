@@ -2125,11 +2125,6 @@ const FURNITURE_BOUNDS = (function() {  // view of FURNITURE_MANIFEST[type].boun
 })();
 
 const CATALOG_CATEGORIES = [
-    // v0.16: a module is a space for one use, placed whole (one of each per office)
-    { name: 'Modules', note: 'A module is a whole space for one use. One of each per office.', items: [
-        { type: 'radioStudio', label: 'Radio Studio', icon: '📻', unique: true,
-          hint: 'A radio host desk for up to four Host-Caster hosts: mics, DJ headphones and console, ON AIR light, speakers. Click it to open Host-Caster.' },
-    ]},
     { name: 'Office', items: [
         { type: 'desk',          label: 'Desk',           icon: '🖥️' },
         { type: 'bossDesk',      label: 'Boss Desk',      icon: '💼' },
@@ -2138,6 +2133,11 @@ const CATALOG_CATEGORIES = [
         { type: 'whiteboard',    label: 'Whiteboard',     icon: '📋' },
         { type: 'receptionDesk', label: 'Front Desk',     icon: '🛎️' },
         { type: 'noticeBoard',   label: 'Notice Board',   icon: '📌' },
+    ]},
+    // v0.16: a module is a space for one use, placed whole (one of each per office)
+    { name: 'Modules', note: 'One of each per office', items: [
+        { type: 'radioStudio', label: 'Radio Studio', icon: '📻', unique: true,
+          hint: 'A radio host desk for up to four Host-Caster hosts: mics, DJ headphones and console, ON AIR light, speakers. Click it to open Host-Caster.' },
     ]},
     { name: 'Comfort', items: [
         { type: 'couch',      label: 'L-Couch',        icon: '🛋️' },
@@ -8378,6 +8378,7 @@ class Agent {
         const _expr = _agentExpression(this); // v0.12 faces: from real state only
         // looking down at a phone; at work (v0.12 moves): turned to the papers, scanning, nodding, tilted back
         const _rlean = this._radioSpeak && _seat && _seat.kind === 'studio' && !isMoving ? (_side ? [_vdir * 2, 1] : _view === 'up' ? [0, -1] : [2, 1]) : null; // v0.16: the speaking host leans to the mic
+        if (_rlean) this._radioLeanAt = performance.now(); // (inspect / tests: drawn leaning this frame)
         const _hdy = (_dif ? _dif.headDy : _wk ? _wk.hy + (_wv === 'side' && _wk.anim === 'scan' ? Math.abs(_wk.hx) : 0) : _sg ? _sg.hy : 0) + (_slp ? _slp.hy : 0) + (_dg ? _dg.hy : 0) + (_rlean ? _rlean[1] : 0),
             _hdx = (_wk && _wv !== 'side' ? _wk.hx : _sg ? (_side ? _vdir * _sg.hx : 0) : 0) + (_slp ? _slp.hx : 0) + (_dg ? _dg.hx : 0) + (_rlean ? _rlean[0] : 0); // asleep: the head lolls over
         this._drawHeadOff = _hdx || _hdy ? [_hdx, _hdy] : null; // the head's shift this frame (for overlays on the head)
@@ -9379,7 +9380,7 @@ function _drawLegsDance(p, sh, f, slim) {
                 }
             };
             seg(L.hip, L.k); seg(L.k, L.f);
-            var fx = L.f[0], fy = L.f[1], tipToe = L.toe < 0 ? 1 : 0, tipHeel = L.toe > 0 ? 1 : 0;
+            var fx = L.f[0], fy = L.f[1], tipToe = L.toe < 0 ? 2 : 0, tipHeel = L.toe > 0 ? 1 : 0;   // on the toes: the heel 2 px up (a slanted shoe)
             var x0 = dir > 0 ? fx - (lw >> 1) - 1 : fx - (lw >> 1) - 1;
             // the shoe: heel half and toe half (toward the facing), one of them lifted a pixel on tiptoe / heel
             var heelW = (lw + 2) >> 1, toeW = lw + 2 - heelW;
@@ -27980,11 +27981,12 @@ function _createCatalogPanel() {
             arrow.classList.toggle('is-collapsed', !collapsed);
         });
         section.appendChild(catHeader);
-        if (cat.note) {   // v0.16 Modules: what a module is, one per office
-            var note = document.createElement('p');
+        if (cat.note) {   // v0.16 Modules: what a module is, one per office (on the header's line: the group stays compact)
+            var note = document.createElement('span');
             note.className = 'catalog-note';
             note.textContent = cat.note;
-            section.appendChild(note);
+            catHeader.appendChild(note);
+            catHeader.title = cat.note;
             section.classList.add('catalog-section--modules');
         }
 
@@ -28008,7 +28010,7 @@ function _createCatalogPanel() {
 
             btn.appendChild(iconSpan);
             btn.appendChild(labelSpan);
-            if (item.unique) {   // v0.16: 'One per office', 'Placed' once it is in the office (_updateCatalogSelection)
+            if (item.unique) {   // v0.16: 'Placed' once it is in the office (_updateCatalogSelection; the group's header says one per office)
                 var badge = document.createElement('span');
                 badge.className = 'catalog-unique';
                 badge.textContent = 'One per office';
@@ -28801,7 +28803,7 @@ function _updateCatalogSelection() {
         if (el.classList.contains('catalog-item--unique')) {
             var placed = !!_uniqueItemOf(el.dataset.type), badge = el.querySelector('.catalog-unique');
             el.classList.toggle('is-placed', placed);
-            if (badge) badge.textContent = placed ? 'Placed · one per office' : 'One per office';
+            if (badge) badge.textContent = placed ? 'Placed' : 'One per office';
         }
     });
 }

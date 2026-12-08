@@ -62,7 +62,7 @@ export function makeWorld(opts = {}) {
   layout.agents = agents.map((a, i) => ({ id: a.id, name: a.name, color: COLORS[i % COLORS.length], gender: i % 2 ? 'F' : 'M' }));
   return {
     agents, status, layout, looks: {}, saves: [], lookWrites: [], apps: opts.apps !== false, shown: opts.shown !== false,
-    realBundle: !!opts.realBundle,   // serve app/apps/hostcaster/bundle (the real Host-Caster office copy) instead of the test double
+    realBundle: !!opts.realBundle, demo: !!opts.demo,   // serve app/apps/hostcaster/bundle (the real Host-Caster office copy) instead of the test double
     life: { enabled: true, calm: !!opts.calm },
     rev: 1
   };
@@ -121,7 +121,7 @@ export function router(w) {
     if (p === '/api/agents') return json(r, { agents: w.agents });
     if (p === '/status') return json(r, w.status);
     if (p === '/agent-chat') return json(r, {});
-    if (p === '/api/license') return json(r, { demo: false, valid: true, limits: {} });
+    if (p === '/api/license') return json(r, w.demo ? { demo: true, valid: false, limits: { agents: 3 } } : { demo: false, valid: true, limits: {} });
     if (p === '/vo-config') return json(r, { version: '0.16.0-test', office: { name: 'Radio Test Office' }, features: {}, weather: { location: null } });
     if (p === '/weather-proxy') return json(r, { current_condition: [], configured: false });
     if (m !== 'GET' && m !== 'HEAD') return json(r, { ok: true });

@@ -2,6 +2,7 @@
 // while the diorama turns once around them, so every move is seen from the front, both sides and the back. The office's
 // own 3D renderer on the fixture office, stepped frame by frame on an exact beat grid, with a drum click.
 //   PLAYWRIGHT_CORE_PATH=... node tools/radio-reel/reel-moves3d.mjs <out.mp4> [moves=id,id] [fps=20]
+// YAWS=-30,60 (env): instead of turning, each move once per fixed view (a close look); ZOOM=1 (env) closer
 import fs from 'node:fs';
 import { loadPlaywright, findChrome, openOffice } from '../../tests/radio/lib.mjs';
 import { gpuArgs } from './gpu.mjs';
@@ -9,14 +10,15 @@ import { Encoder } from './encode.mjs';
 import { clickTrack } from './click.mjs';
 
 const [out, movesArg, fpsArg] = process.argv.slice(2);
-const FPS = Number(fpsArg || 20), BPM = 120, BEATS = 12, N = 3;
+const FPS = Number(fpsArg || 20), BPM = 120, N = 3;
+const FIXED = process.env.YAWS ? process.env.YAWS.split(',').map(Number) : null, BEATS = FIXED ? 8 : 12, ZOOM = process.env.ZOOM ? 0.9 : 0.66;
 const pw = loadPlaywright();
 const browser = await pw.chromium.launch({ executablePath: findChrome(), args: ['--no-sandbox'].concat(gpuArgs()) });
 try {
   const { page, errors } = await openOffice(browser, { agents: N, studio: false, graphics: '3d', viewport: { width: 1280, height: 800 }, dpr: 2 });
   await page.waitForFunction(() => window.VOStack && window.VOStack.on && window.VOStack.on(), null, { timeout: 30000 });
   const ids = movesArg ? movesArg.split(',') : await page.evaluate(() => window.VORadioMoves.MOVES.map((m) => m.id));
-  await page.evaluate((n) => {
+  await page.evaluate(async ([n, zk]) => {
     officeConfig.furniture = officeConfig.furniture.filter((f) => f.type !== 'desk');
     _invalidateStaticLayer(); buildCollisionGrid();
     agents.forEach((a, i) => {
@@ -26,6 +28,7 @@ try {
         desk: { x: -999, y: -999 }, faceDir: 1, carryItem: null, _path: null });
     });
     window.__stage = { x: 560 + (n - 1) * 24, y: 452 };
+    window.__zoomK = zk;
     // the caption and the bar's four beat lamps, over the picture
     const box = document.createElement('div');
     box.id = 'reel-cap';
@@ -40,7 +43,7 @@ try {
       const m = window.VORadioMoves.spec(id);
       agents.forEach((a) => { a._dancePreview = { move: id, t, still: false, amp: 0.9 }; a.isSitting = m.seated === 'only'; });
       window.VOStack.setYaw(yawDeg * Math.PI / 180);
-      camera.zoom = getMaxZoom() * 0.66; camera.x = window.__stage.x - W / 2; camera.y = window.__stage.y - H / 2; _cameraUserMoved(); clampCamera(); _markSceneDirty();
+      camera.zoom = getMaxZoom() * window.__zoomK; camera.x = window.__stage.x - W / 2; camera.y = window.__stage.y - H / 2; _cameraUserMoved(); clampCamera(); _markSceneDirty();
       document.getElementById('rc-t').textContent = idx + '/' + total + '  ' + m.label;
       const meta = ['tier ' + m.tier, (m.styles || ['any']).join(' / '), m.beats + '-beat loop'];
       if (m.silly) meta.push('silly'); if (m.seated === 'only') meta.push('seated only (on the spot here)'); if (m.special) meta.push('special');
@@ -58,18 +61,25 @@ try {
       lamps.style.left = (clip.x + cw / 2 - 80) + 'px'; lamps.style.top = (clip.y + ch - 34) + 'px';
       return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(clip))));
     };
-  }, N);
+  }, [N, ZOOM]);
   const enc = new Encoder(out, FPS);
   const perMove = Math.round(BEATS * 60 / BPM * FPS);
+  let shots = 0;
   for (let i = 0; i < ids.length; i++) {
-    for (let f = 0; f < perMove; f++) {
-      const t = f / FPS * BPM / 60;
-      const yaw = -30 + 360 * f / perMove;   // one full turn of the diorama per move
-      const clip = await page.evaluate(([id, i, n, t, y]) => window.__reel3(id, i, n, t, y), [ids[i], i + 1, ids.length, t, yaw]);
-      await enc.push(await page.screenshot({ type: 'png', clip }));
+    for (const fixed of FIXED || [null]) {
+      // (the view settles before the first frame: a new yaw takes a frame or two)
+      await page.evaluate(([id, y]) => window.__reel3(id, 1, 1, 0, y), [ids[i], fixed != null ? fixed : -30]);
+      await page.waitForTimeout(400);
+      for (let f = 0; f < perMove; f++) {
+        const t = f / FPS * BPM / 60;
+        const yaw = fixed != null ? fixed : -30 + 360 * f / perMove;   // a fixed view, or one full turn of the diorama per move
+        const clip = await page.evaluate(([id, i, n, t, y]) => window.__reel3(id, i, n, t, y), [ids[i], i + 1, ids.length, t, yaw]);
+        await enc.push(await page.screenshot({ type: 'png', clip }));
+      }
+      shots++;
     }
     process.stdout.write(ids[i] + ' ');
   }
-  const secs = await enc.finish(clickTrack([{ dur: ids.length * BEATS * 60 / BPM, bpm: BPM, style: 'dance' }]));
+  const secs = await enc.finish(clickTrack([{ dur: shots * BEATS * 60 / BPM, bpm: BPM, style: 'dance' }]));
   console.log('\nwrote', out, secs.toFixed(1) + 's', fs.statSync(out).size, 'bytes; errors:', JSON.stringify(errors.slice(0, 5)));
 } finally { await browser.close(); }

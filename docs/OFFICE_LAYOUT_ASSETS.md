@@ -18,13 +18,13 @@ Templates are defined in `app/layout_library.py` (`ROOM_TEMPLATES`). Their ids s
 
 ## Modules
 
-A module is a whole space for one use, placed as a single piece from **Edit office > Modules**, the first group in
-the furniture palette. The first is the **Radio Studio**, Host-Caster's desk for its hosts (see
+A module is a whole space for one use, placed as a single piece from **Edit office > Modules**, the group after Office
+in the furniture palette. The first is the **Radio Studio**, Host-Caster's desk for its hosts (see
 [APPS.md](APPS.md#the-radio-studio-the-hosts-and-dancing-016)). Modules are ordinary furniture items in the layout:
 they are saved and loaded with it, turned with the rotation buttons, and included in layouts and templates. Each
 module is one per office:
 
-- the palette marks it *One per office*, or *Placed · one per office* once it is in the office; choosing it again
+- the group's header says *One of each per office*, and the tile says *Placed* once it is in the office; choosing it again
   selects and flashes the one already placed;
 - placing, pasting or adding a layout that would make a second one is refused, with a message saying why;
 - a layout from elsewhere that already has one is refused in the same way (`placementCheck` code `unique`).

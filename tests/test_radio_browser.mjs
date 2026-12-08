@@ -1,14 +1,16 @@
-// The Radio Studio in real Chrome, part of the normal suite (tests/run_all.sh): the classic 2D run of
-// tests/radio/browser.mjs (Host-Caster's test double) and of tests/radio/realbundle.mjs (the real Host-Caster copy in
-// app/apps/hostcaster/bundle, playing a song made by the test). Both skip cleanly without playwright-core or Chrome.
-// The 3D runs: node tests/radio/browser.mjs 3d, node tests/radio/realbundle.mjs 3d (GPU flags: tools/radio-reel/gpu.mjs).
+// The Radio Studio in real Chrome, part of the normal suite (tests/run_all.sh), classic 2D:
+//   tests/radio/browser.mjs       Host-Caster's test double;
+//   tests/radio/realbundle.mjs    the real Host-Caster copy in app/apps/hostcaster/bundle (on its own, a song made here);
+//   tests/radio/real-account.mjs  the real copy signed in to a Host-Caster lab with a lab account, on a lab office
+//                                 server from this tree (needs the Host-Caster checkout HC_REPO; skips without it).
+// Each skips cleanly without playwright-core or Chrome. The 3D runs: the same files with the argument 3d.
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 let failed = 0;
-for (const [file, arg] of [['radio/browser.mjs', '2d'], ['radio/realbundle.mjs', '2d']]) {
+for (const [file, arg] of [['radio/browser.mjs', '2d'], ['radio/realbundle.mjs', '2d'], ['radio/real-account.mjs', '2d']]) {
   const r = spawnSync(process.execPath, [path.join(here, file), arg], { encoding: 'utf8', timeout: 15 * 60 * 1000 });
   const out = (r.stdout || '') + (r.stderr || '');
   const lines = out.trim().split('\n');

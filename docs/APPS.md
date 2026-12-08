@@ -81,7 +81,7 @@ with its own content security policy (it may be framed by the office only).
 **The studio.** **Edit office > Modules > Radio Studio** places a big radio desk for up to four hosts. It has a DJ
 console with two turntables, a boom mic, headphones and a chair at each seat, an acoustic-foam backdrop with an ON AIR
 light, floor speakers, a rug and a now-playing ticker across the desk's front. There is one per office: the palette
-marks it *One per office* (or *Placed*), and pasting or placing a second one is refused with a message. It turns
+says *One of each per office* (the tile says *Placed* once it is in), and pasting or placing a second one is refused with a message. It turns
 like other furniture and is saved with the layout. The **Radio studio** room template
 (**Layouts**) has it in a room of its own. Clicking the studio opens Host-Caster at its station.
 
@@ -92,8 +92,9 @@ opening the window. It plays nothing until you start it. Stop unloads it as befo
 **The hosts.** While you are signed in to Host-Caster in this browser and its account answers, the tuned station's
 line-up (lead first, up to four) appears in the office as people in their own colours, each with a name tag:
 
-- **On air:** they walk to the studio and sit at the desk wearing DJ headphones. The lead sits right by the
-  console, the others outward from it.
+- **On air:** while the station plays (music heard, or a break), they walk to the studio and sit at the desk wearing
+  DJ headphones. The lead sits right by the console, the others outward from it. Paused, they get up after a few
+  seconds and are idle (a moment between two songs keeps them seated).
 - **Talking:** the host who speaks leans to the mic with a soft glow and holds a headphone cup. A bubble with its
   name, ON AIR and the line hangs over the desk.
 - **Off air:** they live in the office like the agents (idle trips, coffee, the couch), so they dance with everyone
@@ -111,8 +112,11 @@ Clicking a host opens Host-Caster at that host.
 colour, the same for that host every time. Hair, skin, clothes and **Dancing** (personality and favourite move) can
 be changed. There is no voice, details or advanced tab, and **Back to the colour look** resets it. Looks are kept in
 the office's data folder by host id (`apps/hostcaster/hosts.json`, up to 200 hosts, the oldest change dropped
-first). They are shared by everyone using the office, are not part of the layout, and cannot be written by agents'
-tokens.
+first). They are shared by everyone using the office and are not part of the layout. Who may change them follows
+exactly the rule for an agent's look: Agent Studio is a licensed feature (the demo shows the licence notice
+instead), and a host's look is saved by whoever may save an agent's look (Agent Studio saves that into the layout,
+`POST /api/office-config`: a person signed in, this machine, an office without a passcode, and the agents' API token
+too). The rest of the app's routes stay closed to agents' tokens.
 
 **The studio plays along.** While music plays:
 
@@ -157,9 +161,9 @@ GET    /api/apps/hostcaster/music/browse?path=                                  
 *      /api/apps/hostcaster/relay?url=                  home network addresses only Full access
 GET    /api/apps/hostcaster/update[?now=1]
 POST   /api/apps/hostcaster/update/install                                          Full access
-GET    /api/apps/hostcaster/hosts                       the hosts' saved looks, by host id
-PUT    /api/apps/hostcaster/hosts/<id>                  {appearance, gender}        (32 KB at most)
-DELETE /api/apps/hostcaster/hosts/<id>                  back to the colour look
+GET    /api/apps/hostcaster/hosts                       the hosts' saved looks, by host id      as an agent's look
+PUT    /api/apps/hostcaster/hosts/<id>                  {appearance, gender} (32 KB at most)    as an agent's look
+DELETE /api/apps/hostcaster/hosts/<id>                  back to the colour look                 as an agent's look
 ```
 
 Code: `app/vo_apps.py` (server), `app/vo-apps.js` and `app/vo-apps.css` (icon, window, settings), the copy itself in
@@ -183,8 +187,8 @@ model) and the bones in `app/stack/stack-chars.js`.
   - `tests/test_radio_audit.mjs`: hosts never reach the roster, chat, meetings, projects, XP, licence counts,
     dashboard counts, A2A, presence, stand-ups or needs.
   - `tests/test_radio_hosts_store.py`: the hosts' looks store and its routes.
-- Radio Studio in real Chrome. `tests/test_radio_browser.mjs` runs the 2D part with the suite and skips without
-  playwright-core.
+- Radio Studio in real Chrome. `tests/test_radio_browser.mjs` runs the 2D runs of the three below with the suite and
+  skips without playwright-core.
   - `PLAYWRIGHT_CORE_PATH=... node tests/radio/browser.mjs [2d|3d|all]`: against Host-Caster's test double
     (`tests/radio/fake-hostcaster.html`). Covers hosts by account, seating, the bubble, line-up changes, dancing by
     style, working agents nodding, meetings, Calm and reduced motion, one studio per office, clicks, Agent Studio
@@ -192,5 +196,17 @@ model) and the bones in `app/stack/stack-chars.js`.
   - `PLAYWRIGHT_CORE_PATH=... node tests/radio/realbundle.mjs [2d|3d]`: the same office with the real copy in
     `app/apps/hostcaster/bundle`. A 128 BPM song made by the test is played in it; the test checks the status, no
     hosts without an account, groove locking at 128, dancing, the stop message, and `open`.
+  - `PLAYWRIGHT_CORE_PATH=... node tests/radio/real-account.mjs [2d|3d]`: a real account, end to end. A lab office
+    server from this tree and a Host-Caster lab server (`HC_REPO`, a Host-Caster checkout with the office patch: its
+    server with its own test fakes, self-hosted, the browser sending `https://app.host-caster.com` there;
+    `tests/radio/labs.mjs`), all on free loopback ports in temp folders. Short generated songs go in the office's music
+    folder. Through Host-Caster's own screens the test signs up a lab account, adds the songs and goes on air. It
+    checks: no hosts before sign-in; the station's line-up after it, idle while nothing plays; seated in line-up
+    order when it plays; the real groove locked at 120 BPM and the floor dancing on it; a break's speaking host with
+    the bubble, glow and lean; an office agent speaking lowers Host-Caster's music to the set level (its master gain
+    and the level measured on its audio graph) and it comes back; pause gets the hosts up, play seats them; a new
+    station with another line-up walks one host out and another in; signing out sends them away. Skips without the
+    checkout.
 - Review reels: `tools/radio-reel/` (`reel-moves2d.mjs`, `reel-moves3d.mjs`, `reel-studio.mjs`, `sheet2d.mjs`,
-  `sheet3d.mjs`): every move in 2D and 3D on a beat, and the studio through a show, as mp4 with a drum click.
+  `sheet3d.mjs`): every move in 2D and 3D on a beat, and the studio through a show, as mp4 with a drum click
+  (`tools/radio-reel/README.md`).

@@ -14,8 +14,8 @@ const MODE = modeArg === '3d' ? '3d' : '2d', FPS = Number(fpsArg || 20);
 const T0 = Date.parse('2026-12-07T12:00:00Z');
 // the show; `at` (seconds into the segment) cues fire on the fake clock
 const SEGMENTS = [
-  { name: 'Nothing playing', sub: 'on the station, no music yet: the studio is quiet (no pump, no lights, the platters still)', dur: 4, bpm: null },
-  { name: 'Mellow · 84 BPM', sub: 'warm amber pools · speakers breathe on the kick · platters at tempo · the floor sways and nods', dur: 9, bpm: 84, style: 'mellow', energy: 0.38, genre: 'lofi', title: 'Slow Rain', artist: 'Lo Fi Lab' },
+  { name: 'Nothing playing', sub: 'the station is on, no music yet: the hosts idle by the studio, the studio quiet (no pump, no lights)', dur: 4, bpm: null },
+  { name: 'Mellow · 84 BPM', sub: 'the hosts take their seats · amber pools · speakers breathe on the kick · platters at tempo · the floor sways', dur: 11, bpm: 84, style: 'mellow', energy: 0.38, genre: 'lofi', title: 'Slow Rain', artist: 'Lo Fi Lab' },
   { name: 'Dance · 124 BPM · build, then the drop', sub: 'pink / cyan lights sweep on the beat · the drop: a white flash and everyone jumps on the one', dur: 13, bpm: 124, style: 'dance', energy: 0.82, genre: 'house', title: 'Night Shift', artist: 'Club Desk',
     cues: [{ at: 0, section: 'build' }, { at: 4 * 60 / 124 * 4, section: 'drop', energy: 0.96 }, { at: 8 * 60 / 124 * 4, section: 'steady', energy: 0.85 }] },
   { name: 'Rock · 140 BPM', sub: 'red and white · head-bangs, air guitar, air drums', dur: 9, bpm: 140, style: 'rock', energy: 0.8, genre: 'rock', title: 'Overdrive', artist: 'The Staplers' },
@@ -32,9 +32,11 @@ try {
   const { page, errors, ctx } = await openOffice(browser, { agents: 9, studioAt: [760, 330], graphics: MODE, viewport: { width: 1600, height: 1000 }, dpr: 2, initScript: SEED, clock: T0 });
   if (MODE === '3d') await page.waitForFunction(() => window.VOStack && window.VOStack.on && window.VOStack.on(), null, { timeout: 30000 });
   const f = await hcFrame(page);
-  // the line-up on air, music stopped; wait (on flowing fake time) until the four are in their seats
+  // the line-up on the station, music stopped: the four hosts in the office, idle by the studio (they take their seats
+  // when the music starts: the reel shows them walking in)
   await f.evaluate((s) => window.__hc.set(s), onAir({ hosts: HOSTS.slice(0, 4), playing: false, phase: 'music', onAir: true, title: '', artist: '' }));
-  await page.waitForFunction(() => window.VORadioOffice.inspect().hosts.filter((h) => h.sitting).length === 4, null, { timeout: 90000 });
+  await page.waitForFunction(() => { const h = window.VORadioOffice.inspect().hosts; return h.length === 4 && h.every((x) => !x.leaving); }, null, { timeout: 90000 });
+  await page.waitForTimeout(3000);
   // the floor in front of the studio: six people standing about (free to dance), one working at a desk moved close by
   await page.evaluate(() => {
     const s = officeConfig.furniture.find((x) => x.type === 'radioStudio');

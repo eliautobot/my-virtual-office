@@ -97,15 +97,18 @@
    *  Radio Studio (the hosts' place). */
   function presence(s, hasStudio) {
     s = s || normStatus(null);
-    var out = { show: false, reason: '', onAir: false, talking: false, hosts: [], speakingId: null, station: s.station };
+    var out = { show: false, reason: '', onAir: false, stationOnAir: false, talking: false, hosts: [], speakingId: null, station: s.station };
     if (!s.hostsKnown) { out.reason = 'old-copy'; return out; }
     if (s.account !== 'ok') { out.reason = 'account-' + s.account; return out; }
     if (!hasStudio) { out.reason = 'no-studio'; return out; }
     if (!s.hosts.length) { out.reason = 'no-hosts'; return out; }
-    var onAir = s.onAir != null ? s.onAir : s.phase === 'music' || s.phase === 'preparing' || s.phase === 'talking' || s.playing || s.talking;
+    // the station is on air (Host-Caster's radio), and live: music heard or a break on air. Paused (the station still
+    // on air, nothing heard) the hosts are off the desk: they sit at it only while the show is actually going.
+    var stationOnAir = s.onAir != null ? s.onAir : s.phase === 'music' || s.phase === 'preparing' || s.phase === 'talking' || s.playing || s.talking;
+    var onAir = !!stationOnAir && (!!s.playing || !!s.talking || s.phase === 'talking' || s.phase === 'preparing');
     var talking = onAir && (s.phase === 'talking' || (s.phase === 'unknown' && s.talking));
     var sp = talking && s.speaking && s.hosts.some(function (h) { return h.id === s.speaking.hostId; }) ? s.speaking : null;
-    out.show = true; out.reason = 'ok'; out.onAir = !!onAir; out.talking = !!talking; out.speakingId = sp ? sp.hostId : null;
+    out.show = true; out.reason = 'ok'; out.onAir = !!onAir; out.stationOnAir = !!stationOnAir; out.talking = !!talking; out.speakingId = sp ? sp.hostId : null;
     out.hosts = s.hosts.map(function (h, i) {
       return { id: h.id, name: h.name, color: h.color, energy: h.energy, humor: h.humor, lead: h.lead,
         seat: onAir ? i : -1, speaking: !!(sp && sp.hostId === h.id), text: sp && sp.hostId === h.id ? sp.text : '' };

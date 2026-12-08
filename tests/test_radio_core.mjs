@@ -73,7 +73,14 @@ const ok = (x) => Object.assign({ type: 'status', playing: true, talking: false,
   assert.equal(p.show, true);
   p = C.presence(C.normStatus(ok({ onAir: undefined, phase: 'preparing', playing: false })), true);
   assert.equal(p.onAir, true, 'onAir missing: from the phase');
-  pass('on air: at the desk in line-up order; off air: idle; onAir from the phase when missing');
+  // paused: the station still on air in Host-Caster, nothing heard: off the desk (idle), the station on air
+  p = C.presence(C.normStatus(ok({ playing: false, talking: false, onAir: true, phase: 'music' })), true);
+  assert.equal(p.onAir, false, 'paused: not at the desk');
+  assert.equal(p.stationOnAir, true, 'paused: the station is still on air');
+  assert.ok(p.hosts.every((h) => h.seat === -1), 'paused: idle');
+  p = C.presence(C.normStatus(ok({ playing: false, talking: true, onAir: true, phase: 'talking' })), true);
+  assert.equal(p.onAir, true, 'a break between songs (music stopped, a host talking): at the desk');
+  pass('on air and live: at the desk in line-up order; off air or paused: idle; onAir from the phase when missing');
 }
 {
   const line = 'That was Blue Hour by The Test Trio, and here is the weather.';
@@ -188,6 +195,42 @@ const IDS = M.pickable().map((m) => m.id);
   const spread = new Set(); for (let i = 0; i < 60; i++) spread.add(C.personality('agent-' + i, null, null, IDS).energy);
   assert.ok(spread.size >= 3, 'agents differ');
   pass('dance personalities: stable per id, hosts from energy / humour, Agent Studio presets and favourites');
+}
+{
+  // the moonwalk reads as one: in profile, the body glides backwards; the foot on its toes stays planted on the floor
+  // while the body passes over it, the flat foot slides back twice as fast; they swap on every beat; then an about-face
+  const mw = M.spec('moonwalk'), A = { amp: 0.9, sx: 12, seated: false };
+  const rot = (v, turn) => { const a = turn * 2 * Math.PI, c = Math.cos(a), s = Math.sin(a); return [v[0] * c - v[1] * s, v[0] * s + v[1] * c]; };
+  const world = (r, foot) => { const q = rot(foot.f, r.turn); return [r.root[0] + q[0], r.root[1] + q[1]]; };
+  for (const half of [0, 4]) {
+    for (let b = 0; b < 3; b++) {
+      const t0 = half + b + 0.15, t1 = half + b + 0.95, r0 = mw.frame(t0, A), r1 = mw.frame(t1, A);
+      const planted = r0.fl.toe === -1 ? 'fl' : 'fr', sliding = planted === 'fl' ? 'fr' : 'fl';
+      assert.equal(r1[planted].toe, -1, 'the same foot on its toes all beat');
+      assert.equal(r0[sliding].toe, 0, 'the other flat');
+      const p0 = world(r0, r0[planted]), p1 = world(r1, r1[planted]);
+      assert.ok(Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) < 0.6, `planted foot stays put (half ${half}, beat ${b}): ${p0} -> ${p1}`);
+      const face = rot([0, 1], r0.turn), body = [r1.root[0] - r0.root[0], r1.root[1] - r0.root[1]];
+      const bodyBack = -(body[0] * face[0] + body[1] * face[1]);
+      const s0 = world(r0, r0[sliding]), s1 = world(r1, r1[sliding]);
+      const footBack = -((s1[0] - s0[0]) * face[0] + (s1[1] - s0[1]) * face[1]);
+      assert.ok(bodyBack > 3.5, `the body glides backwards (${bodyBack.toFixed(2)} px over 0.8 beat)`);
+      assert.ok(footBack > 1.7 * bodyBack, `the flat foot slides back faster than the body (${footBack.toFixed(2)} vs ${bodyBack.toFixed(2)})`);
+      const next = mw.frame(half + b + 1.2, A);
+      assert.notEqual(next.fl.toe === -1 ? 'fl' : 'fr', planted, 'they swap on the beat');
+    }
+    const t = half + 3.75, r = mw.frame(t, A);
+    assert.ok(Math.abs(r.turn) < 0.2 && r.fl.toe === -1 && r.fr.toe === -1, 'the about-face: on both toes, turning through the front');
+  }
+  assert.ok(Math.abs(mw.frame(0.2, A).turn - (-0.25)) < 1e-9 && Math.abs(mw.frame(4.2, A).turn - 0.25) < 1e-9, 'profile, one way then the other');
+  // the headbang: the head well down on every beat, up by the off-beat
+  const hb = M.spec('headbang');
+  for (const seated of [false, true]) {
+    const on = hb.frame(0, { amp: 0.9, seated }), off = hb.frame(0.5, { amp: 0.9, seated }), before = hb.frame(0.9, { amp: 0.9, seated });
+    assert.ok(on.head[2] < -5 && off.head[2] > 0.5, `down on the beat, up off it (${on.head[2]} / ${off.head[2]})`);
+    assert.ok(before.head[2] < on.head[2] * 0.3 && before.head[2] > on.head[2], 'on its way down just before the next beat');
+  }
+  pass('the moonwalk: planted toes, the flat foot sliding back, the body gliding back, swaps on the beat, an about-face; the headbang down on the beat');
 }
 {
   const lvOf = (style, intensity) => ({ playing: true, style, intensity, tier: intensity < 0.3 ? 1 : intensity < 0.55 ? 2 : intensity < 0.8 ? 3 : 4, still: false, drop: 0 });

@@ -25,6 +25,7 @@
 
   var HOST_PREFIX = 'radio-';
   var LOOKS_URL = '/api/apps/hostcaster/hosts';
+  var DESK_GRACE_MS = 4000;   // paused (the station on air, nothing heard) this long: the hosts leave the desk
   var R = {
     status: null, plan: null, clock: new Core.GrooveClock(), hosts: {}, looks: {}, looksLoaded: false, looksLoading: false,
     studio: null, circle: null, g: null, lv: null, still: false, frame: 0, lastPlanAt: 0, unsub: null, lastPlaying: false,
@@ -177,6 +178,15 @@
     var prev = R.plan;
     R.plan = plan; R.lastPlanAt = now();
     if (plan.show && !R.looksLoaded) loadLooks(false);
+    // at the desk while the show is live; a short gap (between songs, the player loading the next) keeps them seated:
+    // they get up only once the station has been quiet for DESK_GRACE_MS (paused), at once when it goes off air
+    var desk = plan.onAir;
+    if (desk || !plan.show || !plan.stationOnAir) R.deskOffSince = 0;
+    else if (R.deskOn) {
+      if (!R.deskOffSince) R.deskOffSince = now();
+      if (now() - R.deskOffSince < DESK_GRACE_MS) desk = true;
+    }
+    R.deskOn = desk;
     var want = {};
     plan.hosts.forEach(function (h, pos) { want[h.id] = { h: h, pos: pos }; });
     // leavers walk out (a new station's line-up, the account gone, Host-Caster stopped)
@@ -186,11 +196,12 @@
       var info = ch._radioHost;
       if (info.name !== h.name || info.color !== h.color) { ch.name = h.name; info.name = h.name; info.color = h.color; ch.color = shirtOf(h, hostLook(h)); ch._tagPill = null; }
       info.energy = h.energy; info.humor = h.humor; info.lead = h.lead; info.pos = pos;
-      setDuty(ch, item, plan.onAir, pos);
+      setDuty(ch, item, desk, pos);
       var sp = h.speaking ? { text: h.text, since: (ch._radioSpeak && ch._radioSpeak.text === h.text) ? ch._radioSpeak.since : now() } : null;
       ch._radioSpeak = sp;
     });
     if (prev && (prev.onAir !== plan.onAir || prev.speakingId !== plan.speakingId)) log('plan', { onAir: plan.onAir, speaking: plan.speakingId });
+    if (R.deskLogged !== desk) { R.deskLogged = desk; log('desk', desk); }
     if (typeof _markSceneDirty === 'function') _markSceneDirty();
   }
   /** On air: to its seat at the studio desk (state working). Off air: idle, its home near the studio. */
@@ -520,8 +531,11 @@
     R.still = still();
     R.lv = Core.level(R.g, { still: R.still });
     if (R.g.playing !== R.lastPlaying) { R.lastPlaying = R.g.playing; log(R.g.playing ? 'music' : 'quiet'); if (!R.g.playing) endCircle(); }
-    // hosts: fades, leavers out of the office
+    // hosts: fades, leavers out of the office; one sent to its seat while it stood on it (up and straight back down:
+    // a station change, a moment off air) has no walk to finish: it sits down where it is
     hosts().slice().forEach(function (ch) {
+      if (!ch._radioLeaving && ch._radioSeat >= 0 && ch.state === 'working' && !ch.isSitting && !moving(ch) && ch.desk &&
+          Math.abs(ch.x - ch.desk.x) < 5 && Math.abs(ch.y - ch.desk.y) < 5 && !(ch._path && ch._path.length) && typeof ch.onArrive === 'function') ch.onArrive();
       if (ch._radioFade != null && ch._radioFade < 1 && !ch._radioLeaving) { ch._radioFade = Math.min(1, ch._radioFade + 0.04); ch._lifeAlpha = ch._radioFade >= 1 ? null : ch._radioFade; }
       if (ch._radioLeaving) {
         var gone = ch._radioFadeOut || (!moving(ch) && (Math.abs(ch.x - ch.targetX) < 3 && Math.abs(ch.y - ch.targetY) < 3)) || t - ch._radioLeaveAt > 20000;
@@ -667,6 +681,7 @@
     list.forEach(function (h) { if (h._radioSpeak && h._ctl) speechBubble(h); });
   }
   function speakingGlow(tag, h) {
+    h._radioGlowAt = performance.now();   // (inspect / tests: drawn this frame)
     var st = R.still, lv = st ? 0.55 : 0.55 + 0.45 * Math.abs(Math.sin(now() / 180));
     ctx.save();
     ctx.strokeStyle = h.color || '#ff3b30'; ctx.shadowColor = h.color || '#ff3b30';
@@ -714,7 +729,7 @@
     ctx.font = font; ctx.fillStyle = '#2b2b2b'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     memo.lines.forEach(function (ln, i) { ctx.fillText(ln, x + 7, y + head + 5 + i * lh); });
     ctx.restore();
-    h._bubbleRect = { x: x, y: y, w: bw, h: bh };
+    h._bubbleRect = { x: x, y: y, w: bw, h: bh }; h._bubbleAt = performance.now();
   }
 
   // ---------------------------------------------------------------- the minimap
@@ -770,7 +785,14 @@
     // tests / tools: the state the office reads (never written from outside but by Host-Caster's messages)
     inspect: function () {
       return { status: R.status, plan: R.plan, groove: R.g, level: R.lv, still: R.still,
-        hosts: hosts().map(function (h) { return { id: h._radioHost.id, name: h.name, state: h.state, x: Math.round(h.x), y: Math.round(h.y), sitting: !!h.isSitting, seat: h._radioSeat, speaking: !!h._radioSpeak, leaving: !!h._radioLeaving, idleAction: h.idleAction || null, dance: h._dance ? h._dance.move : null }; }),
+        hosts: hosts().map(function (h) {
+          var ago = function (t) { return t ? Math.round(performance.now() - t) : null; };
+          return { id: h._radioHost.id, name: h.name, color: h._radioHost.color, lead: !!h._radioHost.lead, pos: h._radioHost.pos, state: h.state, x: Math.round(h.x), y: Math.round(h.y),
+            sitting: !!h.isSitting, seat: h._radioSeat, speaking: !!h._radioSpeak, text: h._radioSpeak ? h._radioSpeak.text : '', leaving: !!h._radioLeaving,
+            idleAction: h.idleAction || null, dance: h._dance ? h._dance.move : null, phones: !!(h._lifeDecorLayers && h._lifeDecorLayers.djphones),
+            glowAgo: ago(h._radioGlowAt), bubbleAgo: ago(h._bubbleAt), leanAgo: ago(h._radioLeanAt), bubble: h._bubbleRect || null };
+        }),
+        desk: !!R.deskOn,
         dancers: people().filter(function (p) { return p._dance; }).map(function (p) { return { id: p.id, move: p._dance.move, work: !!p._dance.work, seated: !!p._dance.seated, host: !!p._radioHost }; }),
         circle: R.circle ? { n: R.circle.members.length, center: R.circle.center ? R.circle.center.id : null, spot: R.circle.spot } : null,
         events: R.events.slice(-40) };
