@@ -78,6 +78,21 @@ try {
     await page.waitForTimeout(400);
     check('duck slider: back to 15%', (await frame.evaluate(() => window.__ducks)).at(-1) === 0.15);
     await page.evaluate(() => document.getElementById('__duckSettings').remove());
+    // Settings > Sound > Host-Caster (with General volume and Mute) sets its outside level; the dip applies on top
+    const setSound = (k, v) => page.evaluate(([k, v]) => { const e = document.querySelector('#voSoundSettings [data-sound="' + k + '"]'); if (e.type === 'checkbox') e.checked = v; else e.value = String(v); e.dispatchEvent(new Event('input', { bubbles: true })); }, [k, v]);
+    const lastDuck = async () => { await page.waitForTimeout(400); return (await frame.evaluate(() => window.__ducks)).at(-1); };
+    check('Sound: Host-Caster slider shown while Host-Caster is in the office', await page.evaluate(() => !document.getElementById('vo-snd-hostcaster-row').hidden));
+    await setSound('hostcaster', 50);
+    check('Sound: Host-Caster 50% while an agent talks = 50% x 15%', Math.abs((await lastDuck()) - 0.075) < 1e-6, JSON.stringify(await frame.evaluate(() => window.__ducks.slice(-3))));
+    await page.evaluate(() => { window.__speaking = false; });
+    check('Sound: Host-Caster 50% with nobody talking', (await lastDuck()) === 0.5);
+    await setSound('master', 40);
+    check('Sound: General volume applies too (40% x 50%)', Math.abs((await lastDuck()) - 0.2) < 1e-6);
+    await setSound('mute', true);
+    check('Sound: Mute all office audio silences Host-Caster', (await lastDuck()) === 0);
+    await setSound('mute', false); await setSound('master', 100); await setSound('hostcaster', 100);
+    check('Sound: back to full', (await lastDuck()) === 1);
+    await page.evaluate(() => { window.__speaking = true; });
     await page.evaluate(() => { window.__speaking = false; });
     await page.waitForTimeout(700);
     check('agent done: back to full', (await frame.evaluate(() => window.__ducks)).at(-1) === 1);

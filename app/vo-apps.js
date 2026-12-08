@@ -153,7 +153,14 @@
     requestAnimationFrame(followMiniMap);
   }
 
+  // Settings > Sound's Host-Caster slider: only while Host-Caster is in the office
+  function paintSoundRow() {
+    var row = document.getElementById('vo-snd-hostcaster-row');
+    if (row) row.hidden = !(info && info.installed && info.shown);
+  }
+
   function paintTray() {
+    paintSoundRow();
     if (!button) return;
     var shown = !!(info && info.installed && info.shown);
     tray.hidden = !shown;
@@ -508,14 +515,21 @@
       window.VOSound.holdMusic(APP, hold);
     }
     var speaking = !!(frame && status.playing && prefs.duckForAgents && typeof window.officeSoundSpeaking === 'function' && window.officeSoundSpeaking());
-    var level = speaking ? prefs.duckLevel : 1;
+    // Host-Caster's outside level: its Settings > Sound slider (with General volume and Mute), times the dip while an
+    // agent talks. Host-Caster applies it on top of its own volume (its music and its hosts alike).
+    var base = window.VOSound && typeof window.VOSound.app === 'function' ? window.VOSound.app(APP) : 1;
+    var level = Math.round(Math.max(0, Math.min(1, base)) * (speaking ? prefs.duckLevel : 1) * 1000) / 1000;
     if (level !== duckSent || force) {
+      // (an agent starting or stopping: the dip's own ramps; a slider moved: at once)
+      var ms = speaking !== ducked ? (speaking ? 250 : 700) : 120;
       ducked = speaking;
       duckSent = level;
-      post('duck', { level: level, ms: speaking ? 250 : 700 });
+      post('duck', { level: level, ms: ms });
     }
   }
   setInterval(function () { if (frame) syncSound(false); }, 250);
+  // a Settings > Sound slider moved (Host-Caster, General volume, Mute): heard at once
+  window.addEventListener('vo:office-volume', function () { if (frame) syncSound(false); });
 
   // ---------------------------------------------------------------- music folders: the office's folder chooser
   function pickFolder() {

@@ -2,7 +2,7 @@
 // World events are ephemeral: an inaudible event is discarded, never queued for later.
 (() => {
 'use strict';
-const storage='vo.office.sound.v1', defaults={master:100,officeVoices:100,chatVoice:100,effects:56,ambience:28,music:32,mute:false,play:true,alerts:false,editor:false};
+const storage='vo.office.sound.v1', defaults={master:100,officeVoices:100,chatVoice:100,hostcaster:100,effects:56,ambience:28,music:32,mute:false,play:true,alerts:false,editor:false};
 function read(){let raw={};try{raw=JSON.parse(localStorage.getItem(storage))||{}}catch{}const p={...defaults};for(const k in p){if(typeof raw[k]===typeof p[k])p[k]=typeof p[k]==='number'?Math.min(100,Math.max(0,raw[k])):raw[k]}return p}
 let prefs=read(),ctx,root,fx,air,score,owned=false,pending=false,release,activated=false,epoch=0,lastMic=false;
 const bank=new Map(),live=new Set(),beds=new Map(),busy=new Map(),mics=new Set(),musicHolds=new Set();
@@ -71,6 +71,9 @@ window.VOSound={cue,master,
  // Agents' voices, each on its own (0-1; General volume and Mute apply on top: voice.js voiceLevel): 'office' for those
  // speaking around the office, 'chat' for the voice of the agent in the chat window.
  voices:kind=>(kind==='office'?prefs.officeVoices:prefs.chatVoice)/100,
+ // An app's own sound (Host-Caster: vo-apps.js sends it as the app's outside level): its slider times General volume,
+ // 0 with Mute (0-1; the app's own volume and its dip while agents talk apply on top).
+ app:id=>id==='hostcaster'?master()*prefs.hostcaster/100:master(),
  // An app playing its own music (Host-Caster: vo-apps.js) pauses the office's background music while it plays.
  holdMusic:(source,on)=>{on?musicHolds.add(String(source)):musicHolds.delete(String(source))},active:()=>!!ctx&&!blocked()&&prefs.effects>0, mic:(source,on)=>{on?mics.add(source):mics.delete(source);if(lastMic!==!!mics.size){lastMic=!!mics.size;clear();mix()}},inspect:()=>({owned,enabled:!!ctx&&!blocked(),state:ctx?.state,live:[...live].map(v=>v.name),beds:[...beds.keys()],musicHolds:[...musicHolds],prefs:{...prefs}})};
 })();

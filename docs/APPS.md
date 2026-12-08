@@ -19,6 +19,10 @@ with the office (no extra install) and updates itself from host-caster.com.
   - while an agent speaks in the office (around the office or in the chat window), Host-Caster plays quieter, its host
     included: 15% of its volume by default, set by **Host-Caster volume while agents talk** (0-50%).
   Both are switches in **Settings > Apps > Host-Caster**, per browser.
+- **Its volume in the office:** **Settings > Sound > Host-Caster** (0-100%, per browser) sets how loud Host-Caster is in
+  the office's mix, together with General volume and Mute all office audio. The office sends it as Host-Caster's
+  outside level (the same `duck` message), so it applies to its music and its hosts alike, on top of Host-Caster's own
+  volume; the dip while agents talk multiplies it.
 
 ### Your music
 
