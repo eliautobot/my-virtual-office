@@ -264,7 +264,11 @@
 
     async function startPlacement(layoutId) {
         try {
-            placingAsset = await getAsset(layoutId);
+            var asset = await getAsset(layoutId);
+            // v0.16 modules: a layout with a one-per-office piece the office already has is not placed (said at once)
+            var uniq = uniqueProblem(asset);
+            if (uniq) { setStatus(uniq + ': this office has one already, so “' + asset.name + '” can not be placed.', 'error'); return; }
+            placingAsset = asset;
             lastPlacementState = null;
             placingType = null;
             selectedItemId = null;
@@ -356,6 +360,9 @@
     // so a scan for free spots does not rebuild them for every origin (I4).
     function placementCheck(asset, origin, pre) {
         var bounds = asset.bounds || {};
+        // v0.16 modules: a layout holding a one-per-office piece (the Radio Studio) the office already has: nowhere
+        var uniq = uniqueProblem(asset);
+        if (uniq) { var u = invalidPlacement('unique', uniq + '. This layout can not be placed here.', origin); u.short = uniq; return u; }
         if (origin.x < 0 || origin.y < 0 ||
             origin.x + Number(bounds.width || 0) > W ||
             origin.y + Number(bounds.height || 0) > H) {
@@ -414,6 +421,17 @@
         }
 
         return { valid: true, code: 'clear', reason: 'Clear to place.', origin: origin };
+    }
+
+    // The first one-per-office piece of the layout the office already has (or the layout holds twice), as a reason.
+    function uniqueProblem(asset) {
+        if (typeof _uniqueProblem !== 'function') return '';
+        var list = (asset && asset.objects && asset.objects.furniture) || [];
+        for (var i = 0; i < list.length; i++) {
+            var why = _uniqueProblem(list[i].variant ? list[i].type + '~' + list[i].variant : list[i].type, null, list.slice(0, i));
+            if (why) return why;
+        }
+        return '';
     }
 
     // I4: where the layout fits. Every clear origin on the tile grid, kept until the office changes.

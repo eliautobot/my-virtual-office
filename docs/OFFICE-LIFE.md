@@ -14,7 +14,7 @@ Everything can be switched off in **Settings > Office life**, one feature at a t
 
 ## Contents
 
-- [The features](#the-features)
+- [The features](#the-features) (including [Dancing to the radio](#dancing-to-the-radio))
 - [Which providers trigger what](#which-providers-trigger-what)
 - [Privacy](#privacy)
 - [Settings > Office life](#settings--office-life)
@@ -214,6 +214,56 @@ the short visuals of that minute play again (handoffs, visitors, alarm clocks, c
 scripts pause meanwhile; needs-you badges stay live. Press Esc or the close button to go back.
 Replay never writes anything.
 
+### Dancing to the radio
+
+While [Host-Caster](APPS.md#the-radio-studio-the-hosts-and-dancing-016) plays music in this browser, the office
+moves to it. Dancing follows the music this browser hears, so another person's office stays still until they play
+something too.
+
+**Who dances.**
+
+- People who are free (idle, not holding anything for Office life, not in a meeting) may dance where they
+  stand.
+- Now and then a free person walks to the floor in front of the Radio Studio to dance for a while (30-70 s). With
+  mellow music they stay near their spot.
+- Working agents only nod along at their desks.
+- Nobody in a meeting, offline, visiting or busy with Office life moves to the music.
+- Host-Caster's hosts dance like everyone else when they are off air. On air they stay at the desk and nod.
+
+**How they dance.** Every 8 or 16 beats (a phrase) each dancer picks a move for the music:
+
+- **Style** comes from Host-Caster (mellow, groove, dance, rock, Latin, other). Rock brings head-bangs, air guitar
+  and air drums; Latin brings the salsa step and hip sway; dance brings rave hands, the shuffle and the running man.
+- **Intensity** comes from the energy and the section: quiet music stays subtle, a build lifts it, and mellow music
+  never gets past the small moves.
+- **The drop:** everyone dancing jumps with both arms up on the one, for a bar.
+- **The dance circle:** now and then in loud dance music, up to seven free people gather in a ring near the studio,
+  facing in. One at a time steps into the middle for a phrase with a big move. The circle ends after 48-80 beats,
+  when the music stops, or when fewer than three are left.
+- Moves land on the beat. The office keeps its own beat clock from Host-Caster's latest beat and tempo, so dancers
+  stay in time between messages and through small timing errors.
+
+**31 moves, subtle to silly:**
+
+| Tier | Moves |
+|---|---|
+| 1, subtle | head nod, sway, foot tap, finger snaps, chair groove (seated), nod (working) |
+| 2 | bounce, two-step, clap on 2 & 4, hip sway, shimmy, salsa step, raise the roof, pen drumming (seated) |
+| 3 | body roll, running man, robot, fist pump, rave hands, disco point, spin, headbang, air guitar, air drums |
+| 4, big and silly | shuffle, pogo, sprinkler, shopping cart, floss, moonwalk, drop jump (the drop) |
+
+Seated people (at a desk, on the couch) use the moves that have a seated form.
+
+**Personality.** Each agent has a dancing personality: **Shy** (nods, a sway at most), **Chill**, **Groovy**,
+**Party animal** (big moves, first on the floor) or **Show-off** (the silly ones: sprinkler, floss, the moonwalk).
+On **Auto** it is picked from the agent's id, so it stays the same everywhere. Hosts on Auto take theirs from their
+Host-Caster energy and humour. **Agent Studio > Moves > Dancing** sets the personality and a favourite move and plays
+any move on the stage. A host's dancing is saved with its look (see APPS.md).
+
+The moves are drawn by hand from a small skeleton: hips, chest, head, two-bone arms and legs. They are drawn as
+pixel art in the classic look and as voxel bones in 3D. The review reel tools in `tools/radio-reel/` render every
+move in both looks.
+
 ## Which providers trigger what
 
 Each feature fires only from a real signal. A provider that cannot report something simply never
@@ -304,6 +354,9 @@ Calm mode, and browsers set to reduce motion, keep everything informative and dr
 - Mood icons, alarm clocks, the cake and all decor stay.
 - Calm mode also stops tournaments on the server. With reduced motion only, a tournament still runs
   on the notice board but nobody walks to the table.
+- Dancing keeps to the subtle moves in place: head nod, sway, foot tap, snaps and chair groove. There are no trips
+  to the studio floor, no dance circle and no drop jump. The Radio Studio's lights stay still: no sweep, flash or
+  speaker pump.
 
 ## Front desk, notice board and fallbacks
 
@@ -377,6 +430,11 @@ Unit and fixture tests run with the normal suite (`tests/run_all.sh`):
   without them.
 - Signature moves and waves: `test_v12_moves.mjs` (work animations, moves, waves),
   `test_v12_moves_studio.mjs` (Studio > Moves, saved and reloaded), `test_v12_moves_save.py`.
+- Dancing:
+  - `test_radio_core.mjs`: the beat clock, groove to style and intensity, personalities, the move choice.
+  - `test_radio_browser.mjs`: in Chrome, dancing by style, working agents nodding, nobody in a meeting, Calm and
+    reduced motion, and frame time with 25 dancers. The full browser runs, 3D and the real Host-Caster copy, are in
+    [APPS.md](APPS.md#tests).
 
 **End to end on a private stack.** `tests/tools/life-e2e.sh start|stop|status|restart-server`
 starts a private office server from this tree on loopback with the test injector, a temporary

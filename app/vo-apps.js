@@ -9,7 +9,15 @@
    with postMessage, checked both ways (this origin, that window, `source` 'vo' or 'hostcaster'); Host-Caster's side is
    its core/native/office.ts. Host-Caster's account, plans and settings are its own: the office only shows it.
 
-   window.VOApps = { open(id), close(id), stop(id), toggle(id), mountSettings(host), status(id) } */
+   The radio studio (v0.16): Host-Caster's status also says whether its account works, the station's line-up of hosts,
+   who is speaking and the radio's phase, and while music plays a groove message (~10 a second: tempo, the last beat,
+   loudness, the section, the style). The office reads them through VOApps.radio (radio/radio-office.js: the hosts in
+   the office, the dancing, the studio's lights). With a Radio Studio in the office, Host-Caster loads in the
+   background (hidden, its hello says background: true) so the office knows the account and the line-up without the
+   window open; it never starts playing by itself.
+
+   window.VOApps = { open(id), close(id), stop(id), toggle(id), mountSettings(host), status(id), openView(view, hostId),
+     radio: { status(), subscribe(fn), want(reason, on) } } */
 (function () {
   'use strict';
   var APP = 'hostcaster';
@@ -27,8 +35,10 @@
   var info = null;          // GET /api/apps entry
   var prefs = readPrefs();
   var status = { playing: false, talking: false, title: '', artist: '' };
+  var full = null;            // the whole status, checked (VORadioCore.normStatus); null while no frame answers
+  var radioSubs = [], wants = {}, pendingOpen = null;
   var tray = null, button = null, live = null, menu = null;
-  var win = null, frame = null, ready = false, pendingHash = '';
+  var win = null, frame = null, ready = false, pendingHash = '', background = false;
   var ducked = false, duckSent = 1, holding = false;
   var listeners = [];
 
@@ -343,8 +353,10 @@
     });
   }
 
-  function loadFrame() {
+  function loadFrame(inBackground) {
     if (frame) return;
+    buildWindow();
+    background = !!inBackground;
     frame = el('iframe', 'vo-app-frame');
     frame.title = NAME;
     frame.src = (info && info.url) || '/apps/hostcaster/';
@@ -357,7 +369,8 @@
   function open() {
     if (!info || !info.installed) return;
     buildWindow();
-    loadFrame();
+    loadFrame(false);
+    background = false;
     if (!isShown()) {
       win.hidden = false;
       applyGeom(readGeom(), false);
@@ -384,6 +397,15 @@
     if (ready) go(); else pendingHash = hash;
     function go() { try { frame.contentWindow.location.hash = hash; } catch (e) { /* not loaded yet */ } }
   }
+  /** Opens Host-Caster at one of its views ('station' | 'hosts' | 'host' + hostId): the `open` message (a copy that
+   *  reports hosts knows it); an older copy just opens. */
+  function openView(view, hostId) {
+    open();
+    if (!frame) return;
+    var msg = { view: view === 'hosts' || view === 'host' ? view : 'station' };
+    if (msg.view === 'host' && typeof hostId === 'string') msg.hostId = hostId.slice(0, 80);
+    if (ready) post('open', msg); else pendingOpen = msg;
+  }
   function toggle() {
     if (!isShown()) return open();
     var S = window.VOWindowStack;
@@ -394,7 +416,11 @@
     if (frame) { frame.src = 'about:blank'; frame.remove(); }
     frame = null;
     ready = false;
+    background = false;
+    full = null;
     setStatus({ playing: false, talking: false });
+    radioEmit('status', null);
+    radioEmit('groove', { type: 'groove', bpm: null, energy: 0 });
     hide();
   }
   function reload() {
@@ -404,6 +430,24 @@
   }
 
   // ---------------------------------------------------------------- talking with Host-Caster
+  // ---------------------------------------------------------------- the radio: status and groove for the office
+  function radioEmit(kind, data) {
+    radioSubs.slice().forEach(function (fn) { try { fn(kind, data); } catch (e) { /* a listener's own trouble */ } });
+  }
+  // The office wants Host-Caster loaded (a Radio Studio is placed): loaded in the background, hidden, once the app is
+  // installed and shown; let go again when nobody wants it and it is not playing or open.
+  function want(reason, on) {
+    if (on) wants[reason] = true; else delete wants[reason];
+    syncBackground();
+  }
+  function syncBackground() {
+    var any = Object.keys(wants).length > 0;
+    var allowed = !!(info && info.installed && info.shown);
+    if (any && allowed && !frame && !document.hidden) loadFrame(true);
+    else if ((!any || !allowed) && frame && background && !isShown() && !status.playing) stop();
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) syncBackground(); });
+
   function post(type, data) {
     if (!frame || !frame.contentWindow) return;
     var msg = Object.assign({}, data || {}, { source: 'vo', protocol: PROTOCOL, type: type });
@@ -411,6 +455,10 @@
   }
 
   function setStatus(s) {
+    if (s && s.type === 'status') {
+      full = window.VORadioCore ? window.VORadioCore.normStatus(s) : null;
+      radioEmit('status', full);
+    }
     status = {
       playing: !!s.playing,
       talking: !!s.talking,
@@ -433,12 +481,14 @@
     if (!d || typeof d !== 'object' || d.source !== 'hostcaster' || typeof d.type !== 'string') return;
     if (d.type === 'ready') {
       ready = true;
-      post('hello');
+      post('hello', background && !isShown() ? { background: true } : {});
       syncSound(true);
       if (pendingHash) { try { frame.contentWindow.location.hash = pendingHash; } catch (err) { /* reloading */ } pendingHash = ''; }
+      if (pendingOpen) { post('open', pendingOpen); pendingOpen = null; }
       return;
     }
     if (d.type === 'status') { setStatus(d); return; }
+    if (d.type === 'groove') { radioEmit('groove', d); return; }
     if (d.type === 'open-settings') { openSettings(); return; }
     if (d.type === 'pick-folder') {
       var id = typeof d.id === 'string' ? d.id.slice(0, 64) : '';
@@ -810,6 +860,7 @@
       if (info && info.installed) buildTray();
       paintTray();
       emit();
+      syncBackground();
     }).catch(function () { /* the office restarting: the next look tries again */ });
   }
   function checkUpdate() {
@@ -831,7 +882,21 @@
     stop: function (id) { if (!id || id === APP) stop(); },
     toggle: function (id) { if (!id || id === APP) toggle(); },
     mountSettings: mountSettings,
-    status: function () { return Object.assign({ open: isShown(), loaded: !!frame, ready: ready, ducked: ducked, holdingMusic: holding }, status); },
+    status: function () { return Object.assign({ open: isShown(), loaded: !!frame, ready: ready, ducked: ducked, holdingMusic: holding, background: background && !isShown() }, status); },
+    openView: function (view, hostId) { openView(view, hostId); },
+    installed: function () { return !!(info && info.installed && info.shown); },
+    radio: {
+      /** The last status, checked (VORadioCore.normStatus), or null while no Host-Caster frame answers. */
+      status: function () { return full; },
+      /** fn(kind, data): kind 'status' (the checked status or null when Host-Caster stopped) or 'groove' (the raw
+       *  message). Returns a function that unsubscribes. */
+      subscribe: function (fn) {
+        if (typeof fn !== 'function') return function () {};
+        radioSubs.push(fn);
+        return function () { radioSubs = radioSubs.filter(function (f) { return f !== fn; }); };
+      },
+      want: want
+    },
     _prefs: function () { return Object.assign({}, prefs); }
   };
 })();

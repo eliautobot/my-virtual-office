@@ -107,6 +107,7 @@ function install() {
         a.x = a.targetX = s.x; a.y = a.targetY = s.y; a._walkFace = s.view || 'down'; a._pvx = s.x; a._pvy = s.y;
         if (s.sit === 'desk') { a.desk = { x: item.x, y: item.y }; a.isSitting = true; a.state = 'working'; a.task = 'Volumes'; }
         else if (s.sit === 'meeting') { a.state = 'meeting'; a.meetingId = 'm1'; }
+        else if (s.sit === 'studio') { a.desk = { x: s.x, y: s.y }; a.isSitting = true; a.state = 'working'; a.task = 'On air'; }  // v0.16: a host at the Radio Studio
         else if (s.sit) { a.isSitting = true; a.idleAction = 'couch'; }
         if (s.carry) a.carryItem = 'coffee';
       }
@@ -191,7 +192,7 @@ function install() {
     add('right', { x: Math.round(u.x1 + 6), y: my, view: 'left' }, low ? 'P' : 'any');
     if (seats.length) {
       const s = seats[0], desk = base === 'desk' || base === 'bossDesk';
-      add('seated', desk ? { x: item.x, y: item.y, sit: 'desk' } : s.kind === 'meeting' ? { x: s.x, y: s.y, sit: 'meeting' } : { x: s.hx, y: s.hy, sit: 'couch' }, /lounge|breakArea/.test(type) ? 'any' : 'P');  // (legacy lounge: generic pose, no seat)
+      add('seated', desk ? { x: item.x, y: item.y, sit: 'desk' } : s.kind === 'meeting' ? { x: s.x, y: s.y, sit: 'meeting' } : s.kind === 'studio' ? { x: s.x, y: s.y, sit: 'studio' } : { x: s.hx, y: s.hy, sit: 'couch' }, /lounge|breakArea/.test(type) ? 'any' : 'P');  // (legacy lounge: generic pose, no seat)
     }
     if (stand.length) add('stand spot', { x: stand[0].x, y: stand[0].y }, 'P');
     add('pet front', { x: cx, y: Math.round(u.y1 + 6), pet: true }, 'P');

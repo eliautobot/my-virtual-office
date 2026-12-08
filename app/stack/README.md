@@ -28,8 +28,8 @@ Files:
 | `stack-overlay.js` | the classic world-space extras (desk items, paper planes, RPS, darts, pong, Office life props and decor) re-anchored onto the diorama as upright billboards; gathering floor decals; the once-a-second layout housekeeping |
 | `stack-legacy.js` | fallback: any piece without a model is rebuilt from its manifest 3D parts + the classic art of each view |
 | `stack-walls.js` | back wall, partitions, the diorama base |
-| `stack-chars.js` | people and pets |
-| `models/*.js` | hand-built furniture models (`models-variants.js`: the desk / boss desk variants, registered as `desk~<id>` / `bossDesk~<id>`; the scene looks up the variant's own def first) |
+| `stack-chars.js` | people and pets; dancers (v0.16) are drawn from bones: a capsule per limb segment at one of 13 quantised elevations, shared by colour (`boneMesh`, `pushDancer`), posed by `app/radio/radio-moves.js` |
+| `models/*.js` | hand-built furniture models (`models-variants.js`: the desk / boss desk variants, registered as `desk~<id>` / `bossDesk~<id>`; the scene looks up the variant's own def first; `models-studio.js`: the Radio Studio, its moving parts as extra stacks of the same item through a chained `S.extraFor`) |
 | `gallery.html` | any model at several turns: `/stack/gallery.html?type=desk&turns=0,45,90,180` |
 
 ## Model conventions

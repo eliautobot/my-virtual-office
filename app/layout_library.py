@@ -317,6 +317,16 @@ ROOM_TEMPLATES = [
         "furniture": [("receptionDesk", 100, 56), ("tallPlant", 10, 22), ("tallPlant", 168, 22), ("engLounge", 16, 120)],
     },
     {
+        # v0.16 modules: the Radio Studio as a room (one per office: the layout is refused where there is one already)
+        "id": "room-radio-studio", "name": "Radio studio",
+        "description": "The Radio Studio module in a room of its own, open at the back, with a door at the front. "
+                       "Host-Caster's hosts sit at its desk while the station is on air. One per office.",
+        "bounds": (280, 240),
+        # the studio's backdrop is the room's back (no wall behind it); the hosts reach their seats round the desk ends
+        "furniture": [("radioStudio", 40, 72), ("plant", 6, 196), ("tallPlant", 248, 166)],
+        "walls": [(0, 1, 0, 6), (7, 1, 7, 6), (0, 6, 3, 6), (4, 6, 7, 6)],
+    },
+    {
         "id": "room-game-corner", "name": "Game corner",
         "description": "Ping pong, darts and a vending machine for breaks.",
         "bounds": (240, 120),

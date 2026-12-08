@@ -535,3 +535,13 @@ body.vo-studio-peek .ui-panel-scrim { opacity: 0 !important; pointer-events: non
 @media (prefers-reduced-motion: reduce) {
   .st-desk-ring { animation: none; }
 }
+
+/* v0.16 radio hosts in Agent Studio: their own group in the list, a read-only identity */
+.agent-card-group { margin: 10px 4px 4px; font-size: var(--vo-text-xs, 12px); font-weight: var(--vo-weight-bold, 700); color: var(--vo-text-3, #9aa3ad); text-transform: uppercase; letter-spacing: .04em; }
+.agent-card-dot { display: inline-block; width: 14px; height: 14px; border-radius: 50%; box-shadow: 0 0 0 2px rgba(0,0,0,.35) inset; }
+.st-identity--host .st-id-row { align-items: center; gap: 10px; }
+.st-host-dot { width: 18px; height: 18px; border-radius: 50%; flex: 0 0 auto; box-shadow: 0 0 0 2px rgba(0,0,0,.35) inset; }
+.st-host-who { display: flex; flex-direction: column; min-width: 0; }
+.st-host-sub { font-size: var(--vo-text-xs, 12px); color: var(--vo-text-3, #9aa3ad); }
+.st-host-note { margin: 6px 0; font-size: var(--vo-text-xs, 12px); line-height: 1.4; color: var(--vo-text-2, #c9d1d9); }
+.st-dance-fav { margin-right: 8px; }

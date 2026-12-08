@@ -592,3 +592,8 @@ body.vo-editor-dragging-item, body.vo-editor-dragging-item * { cursor: grabbing 
 @media (max-width: 900px) and (prefers-reduced-motion: reduce) {
   body.ui-office-editing .furniture-catalog { transition: none; }
 }
+
+/* v0.16 Modules: a whole space for one use (the Radio Studio); one of each per office */
+.furniture-catalog .catalog-note { margin: 0 4px 6px; font-size: var(--vo-text-xs); line-height: 1.35; color: var(--vo-text-3); }
+.furniture-catalog .catalog-unique { font-size: 11px; line-height: 1.2; color: var(--vo-text-3); }
+.furniture-catalog .catalog-item--unique.is-placed .catalog-unique { color: var(--vo-accent); font-weight: var(--vo-weight-medium); }

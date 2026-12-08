@@ -10,12 +10,12 @@
 // game.js reads window.VOStack.on() (stack-scene.js), which follows VOGraphics.resolved().
 (function () {
     'use strict';
-    var VERSION = '0.15.1';
+    var VERSION = '0.16.0-radio';
     var FILES = [
         'stack/stack-core.js', 'stack/stack-gl.js', 'stack/stack-scene.js', 'stack/stack-overlay.js',
         'stack/stack-legacy.js', 'stack/stack-walls.js', 'stack/stack-people.js',
         'stack/models/models-desks.js', 'stack/models/models-lounge.js', 'stack/models/models-kitchen.js',
-        'stack/models/models-misc.js', 'stack/models/models-variants.js', 'stack/stack-chars.js'
+        'stack/models/models-misc.js', 'stack/models/models-variants.js', 'stack/models/models-studio.js', 'stack/stack-chars.js'
     ];
     var PREFS = 'vo-display-prefs';
 

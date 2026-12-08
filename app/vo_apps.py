@@ -27,6 +27,14 @@ Routes (server.py hands every /apps/ and /api/apps path to ``handle``):
     *      /api/apps/hostcaster/relay?url=                  home network addresses only             Full access
     GET    /api/apps/hostcaster/update[?now=1]
     POST   /api/apps/hostcaster/update/install                                                      Full access
+    GET    /api/apps/hostcaster/hosts                       the radio hosts' looks in this office (v0.16)
+    PUT    /api/apps/hostcaster/hosts/<host id>             {appearance, gender, dance}             a person
+    DELETE /api/apps/hostcaster/hosts/<host id>             back to the look made from its colour   a person
+
+The radio hosts (v0.16): Host-Caster's hosts appear in the office as characters of their own in the browser where that
+person's Host-Caster runs (radio/radio-office.js). Their look is made from each host's colour; a look changed in Agent
+Studio is kept here, in the office's data (apps/hostcaster/hosts.json), by the host's id only (no name, no account).
+Like the rest of the apps, people only: agents' tokens get 403.
 """
 
 import base64
@@ -170,6 +178,92 @@ def settings():
 def _save_settings(data):
     with _lock:
         _json_write(_settings_path(), {"shown": bool(data.get("shown", True)), "folders": data.get("folders", [])})
+
+
+# ── the radio hosts' looks (apps/hostcaster/hosts.json, v0.16) ─────────────────────────────────────────────────────
+HOSTS_MAX = 200                  # hosts kept (the oldest change goes first)
+HOST_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,79}$")
+LOOK_KEY = re.compile(r"^[A-Za-z][A-Za-z0-9]{0,31}$")
+LOOK_KEYS_MAX = 48
+DANCE_PRESETS = {"auto", "shy", "chill", "groovy", "party", "showoff"}
+MOVE_ID = re.compile(r"^[a-z][a-z0-9]{0,23}$")
+
+
+def _hosts_path():
+    return os.path.join(_app_dir(), "hosts.json")
+
+
+def _clean_look(appearance):
+    """A look as Agent Studio writes it: up to LOOK_KEYS_MAX keys, each a short name with a short text, a number, a
+    yes/no or nothing (colours, styles, ids). Nested values are dropped, except the dance personality."""
+    if not isinstance(appearance, dict):
+        raise AppError(400, "invalid_look", "The look must be an object.")
+    out = {}
+    for key, value in appearance.items():
+        if len(out) >= LOOK_KEYS_MAX:
+            break
+        if not isinstance(key, str) or not LOOK_KEY.match(key):
+            continue
+        if key == "dance":
+            dance = _clean_dance(value)
+            if dance:
+                out["dance"] = dance
+            continue
+        if value is None or isinstance(value, bool):
+            out[key] = value
+        elif isinstance(value, (int, float)) and value == value and abs(value) < 1e9:
+            out[key] = value
+        elif isinstance(value, str):
+            out[key] = value[:64]
+    return out
+
+
+def _clean_dance(dance):
+    if not isinstance(dance, dict):
+        return None
+    preset = dance.get("personality")
+    favorite = dance.get("favorite")
+    out = {"personality": preset if preset in DANCE_PRESETS else "auto",
+           "favorite": favorite if isinstance(favorite, str) and (favorite == "auto" or MOVE_ID.match(favorite)) else "auto"}
+    return out
+
+
+def hosts_looks():
+    data = _json_read(_hosts_path(), {})
+    hosts = data.get("hosts") if isinstance(data.get("hosts"), dict) else {}
+    return {k: v for k, v in hosts.items() if isinstance(k, str) and HOST_ID.match(k) and isinstance(v, dict)}
+
+
+def save_host_look(host_id, body):
+    if not isinstance(host_id, str) or not HOST_ID.match(host_id):
+        raise AppError(400, "invalid_host", "That is not a host id.")
+    record = {
+        "appearance": _clean_look(body.get("appearance") or {}),
+        "gender": "F" if body.get("gender") == "F" else "M",
+        "updatedAt": int(time.time() * 1000),
+    }
+    dance = _clean_dance(body.get("dance"))
+    if dance:
+        record["dance"] = dance
+    with _lock:
+        hosts = hosts_looks()
+        hosts[host_id] = record
+        if len(hosts) > HOSTS_MAX:
+            for old in sorted(hosts, key=lambda k: hosts[k].get("updatedAt") or 0)[:len(hosts) - HOSTS_MAX]:
+                hosts.pop(old, None)
+        _json_write(_hosts_path(), {"hosts": hosts})
+    return record
+
+
+def reset_host_look(host_id):
+    if not isinstance(host_id, str) or not HOST_ID.match(host_id):
+        raise AppError(400, "invalid_host", "That is not a host id.")
+    with _lock:
+        hosts = hosts_looks()
+        found = hosts.pop(host_id, None) is not None
+        if found:
+            _json_write(_hosts_path(), {"hosts": hosts})
+    return found
 
 
 # ── the app's files: the bundled copy or a newer one from host-caster.com ───────────────────────────────────────────
@@ -906,6 +1000,16 @@ def handle(handler):
         if sub == "update/install" and method == "POST":
             _require_manage(access)
             return _send(handler, install_update())
+        if sub == "hosts" and method in ("GET", "HEAD"):
+            return _send(handler, {"hosts": hosts_looks()})
+        if sub.startswith("hosts/") and method in ("PUT", "POST"):
+            host_id = urllib.parse.unquote(sub[len("hosts/"):])
+            return _send(handler, {"host": save_host_look(host_id, _json_body(handler, 32 * 1024))})
+        if sub.startswith("hosts/") and method == "DELETE":
+            host_id = urllib.parse.unquote(sub[len("hosts/"):])
+            if not reset_host_look(host_id):
+                raise AppError(404, "not_found", "That host has no saved look.")
+            return _send(handler, {"ok": True})
         raise AppError(404, "not_found", "Not found.")
     except AppError as exc:
         if getattr(handler, "_vo_committed", False):

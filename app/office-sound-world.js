@@ -87,8 +87,8 @@ const cycles=new WeakMap();
 function owner(target){return (officeConfig.furniture||[]).find(f=>f.id!=null&&f.id===target.furnitureId)||target}
 const api={
  step(){if(!A.active()||editMode){if(running){states=new WeakMap();walkers=new WeakMap();sleepDue=new WeakMap();nextRoomBreath=0;running=false}return}running=true;
- const stack=_stackOn(),still=_rxStill();for(const a of agents)foot(a,stack,still);for(const a of _lifeExtras)foot(a,stack,still);
- if(_weatherTick%4)return;for(const a of agents)actor(a,false);for(const a of _lifeExtras)actor(a,false);for(const a of officePets)actor(a,true)},
+ const stack=_stackOn(),still=_rxStill();for(const a of agents)foot(a,stack,still);for(const a of _lifeExtras)foot(a,stack,still);for(const a of (typeof _radioHosts!=='undefined'?_radioHosts:[]))foot(a,stack,still);
+ if(_weatherTick%4)return;for(const a of agents)actor(a,false);for(const a of _lifeExtras)actor(a,false);for(const a of (typeof _radioHosts!=='undefined'?_radioHosts:[]))actor(a,false);for(const a of officePets)actor(a,true)},
  begin(a,e){const f=owner(e.target),type=e.target.furnitureType||f.type,n=machineStart[type];if(!n)return;
  const c={a,f,type,x:f.x,y:f.y};cycles.set(f,c);e.soundCycle=c;
  cue(n,f,'physical',()=>cycles.get(f)===c&&f.x===c.x&&f.y===c.y&&(!e.target.furnitureId||officeConfig.furniture.includes(f)))},

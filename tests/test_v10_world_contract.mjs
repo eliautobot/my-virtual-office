@@ -159,7 +159,8 @@ function typeContract(args) {
   if (typeof _clrSideHit === 'function') {
     const sideHit = (s) => { const h = _clrSideHit(s.x, s.y, CLR.bodyW, officeConfig.furniture); return h ? ` beside ${h.item.type} [${[h.box.x, h.box.y, h.box.w, h.box.d].map(Math.round)}]` : ''; };
     stands.forEach(s => { const h = sideHit(s); ok(!h, `stand ${s.id} (${s.x},${s.y}): the body clear of the art${h}`); });
-    seats.filter(s => s.kind !== 'meeting').forEach(s => { const h = sideHit(s); ok(!h, `seat ${s.id} floor (${s.x},${s.y}): the body clear of the art${h}`); });
+    // (v0.16: the Radio Studio's seats are the meeting chairs' model, drawn seated where the walk stops)
+    seats.filter(s => s.kind !== 'meeting' && s.kind !== 'studio').forEach(s => { const h = sideHit(s); ok(!h, `seat ${s.id} floor (${s.x},${s.y}): the body clear of the art${h}`); });
   }
   // 4. per-turn seat values: the hips stand on the turned chair (VO 3/4 camera: the chair's turned plan front edge
   //    is 13 px under the hips, the hips within 6 px of its centre line)

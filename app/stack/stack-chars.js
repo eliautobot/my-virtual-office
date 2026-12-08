@@ -1029,6 +1029,33 @@
         for (var i = 0; i < list.length; i++) if (Math.abs(list[i].sx - x) <= 3 && Math.abs(list[i].sy - y) <= 3) return list[i];
         return null;
     }
+    // v0.16 the Radio Studio's chairs: one per seat (radio-studio.js), tucked to the desk's real plan like the meeting
+    // table's (behind the desk at 0, in front of it at 180, beside it in profile), keyed by the seat's stop point.
+    var studioMemo = { key: '', chairs: [] };
+    function studioChairs() {
+        var g = G(), RS = g.VORadioStudio;
+        if (!RS) return [];
+        var seats = RS.seatsNow(), key = seats.map(function (s) { return s.x + ',' + s.y + ',' + s.kind; }).join(';');
+        if (key === studioMemo.key) return studioMemo.chairs;
+        var out = [];
+        seats.forEach(function (s) {
+            var t = RS.deskT(s.item), X0 = t.x, Y0 = t.y + 22, Wp = t.w, Dp = t.h - 18;
+            var c = { key: 'r' + s.i + '|' + s.item.x + ',' + s.item.y, sx: s.x, sy: s.y, x: 0, y: 0, view: 'down', item: s.item };
+            if (s.kind === 'top') { c.x = s.hx; c.y = Y0 - 9; c.view = 'down'; }
+            else if (s.kind === 'near') { c.x = s.hx; c.y = Y0 + Dp + 9; c.view = 'up'; }
+            else if (s.kind === 'left') { c.x = X0 - 9; c.y = s.hy + 14; c.view = 'right'; }
+            else { c.x = X0 + Wp + 9; c.y = s.hy + 14; c.view = 'left'; }
+            c.turn = U.VIEW_TURN[c.view];
+            out.push(c);
+        });
+        studioMemo.key = key; studioMemo.chairs = out;
+        return out;
+    }
+    function studioChairAt(x, y) {
+        var list = studioChairs();
+        for (var i = 0; i < list.length; i++) if (Math.abs(list[i].sx - x) <= 3 && Math.abs(list[i].sy - y) <= 3) return list[i];
+        return null;
+    }
     // The furniture a standing person uses (a stand spot within 3 px): face its middle.
     function spotTarget(a, st) {
         var key = Math.round(a.x) + ',' + Math.round(a.y);
@@ -1080,6 +1107,10 @@
             } else if (kind === 'meeting') {
                 var mc = meetingChairAt(a.x, a.y);
                 if (mc) { R.x = mc.x; R.y = mc.y; R.view = mc.view; R.sit = true; R.chair = mc.key; }
+                else { R.sit = true; R.view = seat.view; }
+            } else if (kind === 'studio') {
+                var sc = studioChairAt(a.x, a.y);
+                if (sc) { R.x = sc.x; R.y = sc.y; R.view = sc.view; R.sit = true; R.chair = sc.key; R.studio = sc; }
                 else { R.sit = true; R.view = seat.view; }
             } else {
                 var v = seat.view || 'down', fv = U.VIEW_VEC[v] || [0, 1], cn = 0;
@@ -1203,6 +1234,23 @@
         R.expr = expr;
         R.closed = (a.blinkTimer > 0) || sleepy;
         R.mouth = a.talkTimer > 0 ? (Math.floor((a.tick || 0) / 3) % 2 === 0 ? 'talk' : 'talkShut') : null;
+        // v0.16 radio: a speaking host leans to its mic and holds a headphone cup; dancing (radio-moves rigs)
+        if (a._radioSpeak && R.studio && !moving) {
+            R.head = [R.head[0], R.head[1] + 2, R.head[2] - 1]; R.up = [R.up[0], R.up[1] + 1, R.up[2]];
+            R.arms = 'scratch/' + (R.arms.indexOf('/') >= 0 ? R.arms.split('/')[1] : 'lap');
+            R.mouth = Math.floor(Date.now() / 140) % 2 ? 'talk' : 'talkShut';
+        }
+        var dn = null;
+        try { dn = g.VORadioOffice ? g.VORadioOffice.danceNow(a, moving) : null; } catch (e) { dn = null; }
+        if (dn && dn.rig) {
+            var hd = dn.rig.head, ch = dn.rig.chest;
+            if (dn.work || (dn.rig.keepArms && dn.rig.keepLegs && !dn.seated)) R.head = [R.head[0] + hd[0] - ch[0], R.head[1] + hd[1] - ch[1], R.head[2] + Math.round(hd[2] - ch[2])];
+            else {
+                R.dance = dn; R.expr = dn.rig.face || 'happy';
+                if (a._danceFace && !R.sit) R.turn = U.faceTurn(a._danceFace.x - a.x, a._danceFace.y - a.y);   // a dance circle: facing its middle
+                else if (dn.view && !R.sit) { R.view = dn.view; R.turn = U.VIEW_TURN[dn.view]; }
+            }
+        }
         return R;
     }
     // Which way a standing person faces (smoothly turned toward it).
@@ -1296,6 +1344,115 @@
         });
     }
 
+    // ---------- dancing (v0.16): the rig as bones ----------
+    // A dance moves arms and legs through any angle, so a dancer is drawn from small shared pieces instead of whole
+    // posed limbs: each upper arm, forearm (with its hand), thigh and shin is a short capsule built pointing forward at
+    // one of 13 elevations (15 degree steps) and turned on the spot to its heading; shoes (flat, on the toes, toes up),
+    // the hips, the torso and the head ride at the rig's offsets. A piece is shared by everyone with the same colours,
+    // so 25 dancers stay inside the pose space (no per-frame posed meshes).
+    var ELEV = 15 * PI / 180;
+    function quantE(e) { return Math.max(-6, Math.min(6, Math.round(e / ELEV))); }
+    function boneMesh(col, r, L, ei, cap) {
+        var key = 'pb|' + col + '|' + r + '|' + L + '|' + ei + '|' + (cap ? cap.kind + cap.col + cap.s : '');
+        return mesh(key, function () {
+            var e = ei * ELEV, ce = Math.cos(e), se = Math.sin(e);
+            var ex = 0, ey = L * ce, ez = L * se, pad = r + 4;
+            var m = S.model(-pad, Math.min(0, ey) - pad, pad, Math.max(0, ey) + pad, Math.max(0, ez) + pad, Math.min(0, ez) - pad);
+            m.line([0, 0, 0], [ex, ey, ez], r, col, MAT.SOFT);
+            if (cap) {
+                var hs = cap.s, hx = Math.round(ex - hs / 2), hy = Math.round(ey - hs / 2), hz = Math.round(ez - hs / 2);
+                if (cap.kind === 'point') {
+                    m.rbox(hx, hy, hz, hs, hs, hs, 1, cap.col);
+                    m.line([ex, ey, ez], [ex, ey + 3.2 * ce, ez + 3.2 * se], 0.8, cap.col);
+                } else if (cap.kind === 'open' || cap.kind === 'flat') {
+                    m.rbox(hx, hy, hz, hs, hs, hs + 1, 1, cap.col);
+                    m.line([ex, ey, ez], [ex, ey + 2.4 * ce, ez + 2.4 * se], cap.kind === 'flat' ? 1.5 : 1.2, cap.col);
+                } else if (cap.kind === 'horns') {
+                    m.rbox(hx, hy, hz, hs, hs, hs, 1, cap.col);
+                    m.line([ex - 1, ey, ez + 1], [ex - 1, ey, ez + 4], 0.6, cap.col); m.line([ex + 1, ey, ez + 1], [ex + 1, ey, ez + 4], 0.6, cap.col);
+                } else if (cap.kind === 'palm') {
+                    m.box(hx - 1, hy, hz + 1, hs + 2, hs, 2, cap.col);
+                } else m.rbox(hx, hy, hz, hs, hs, hs, 1, cap.col);
+                if (cap.prop) m.line([ex, ey, ez], [ex, ey + 6 * ce, ez + 6 * se], 0.7, cap.prop);
+            }
+            return m;
+        });
+    }
+    function shoeMesh(col, lw, toe) {
+        return mesh('ps|' + col + '|' + lw + '|' + toe, function () {
+            var m = S.model(-lw, -8, lw, 10, 8, -1), Sl = tone(col, 1.25), Sd = tone(col, 0.8), w = lw + 2;
+            for (var y = -4; y < 6; y++) {
+                var lift = toe < 0 ? Math.max(0, Math.round((1 - y) * 0.45)) : toe > 0 ? Math.max(0, Math.round((y - 1) * 0.45)) : 0;
+                m.rbox(-Math.round(w / 2), y, lift, w, 1, 3, 0, y >= 4 ? Sl : col);
+                m.box(-Math.round(w / 2), y, lift, w, 1, 1, Sd);
+            }
+            return m;
+        });
+    }
+    function hipsMesh(col, isF) {
+        return mesh('phip|' + col + '|' + (isF ? 'F' : 'M'), function () {
+            var hw = isF ? 8 : 9, m = S.model(-12, -6, 12, 6, 17, 7);
+            m.rbox(-hw, -4, 9, 2 * hw, 8, 6, 1, function (xx, yy, zz) { return (xx === -1 || xx === 0) && yy === 3 && zz < 12 ? tone(col, 0.86) : col; }, MAT.SOFT);
+            return m;
+        });
+    }
+    // one bone from joint A to joint B (person-local, z up), as a sprite turned by the figure's turn t
+    function pushBone(out, R, t, id, A, B, col, r, L, zLift, cap, alpha) {
+        var dx = B[0] - A[0], dy = B[1] - A[1], dz = B[2] - A[2], hl = Math.sqrt(dx * dx + dy * dy);
+        var ei = quantE(Math.atan2(dz, hl)), hd = hl > 0.05 ? U.faceTurn(dx, dy) : 0;
+        var m = boneMesh(col, r, L, ei, cap);
+        if (!m || !m.alive) return;
+        var o = U.rot2(A[0], A[1], t);
+        var sp = { mesh: m, x: R.x + o[0], y: R.y + o[1], z: A[2] + zLift, turn: t + hd, id: id };
+        if (alpha < 1) sp.alpha = alpha;
+        out.push(sp);
+    }
+    function pushDancer(a, R, M, out, id, st, alpha) {
+        var dn = R.dance, rig = dn.rig, app = P.lookOf(a), isF = P.fem(a);
+        var tc = P.topColors(app, a.color), skin = P.safeHex(app.skinTone, '#ffcc80'), lc = P.legColors(a, app);
+        var t0 = st.turn, t = t0 + (R.sit ? 0 : rig.turn * 2 * PI);
+        var ro = R.sit ? [0, 0, 0] : rig.root, rr = U.rot2(ro[0], ro[1], t0);
+        var D = { x: R.x + rr[0], y: R.y + rr[1] };
+        var U0 = R.sit ? R.sz - 10 : 0, dyU = R.sit ? -1 : 0, lift = R.sit ? 0 : ro[2];
+        var spr = function (mesh, ox, oy, oz, turn) {
+            if (!mesh || !mesh.alive) return;
+            var o = U.rot2(ox, oy, t);
+            var sp = { mesh: mesh, x: D.x + o[0], y: D.y + o[1], z: oz, turn: turn == null ? t : turn, id: id };
+            if (alpha < 1) sp.alpha = alpha;
+            out.push(sp);
+        };
+        // legs: seated = the seated legs; standing = hips + thigh + shin + shoe per leg
+        if (R.sit || !rig.legs) spr(M.legs, 0, 0, 0);
+        else {
+            var pel = rig.pelvis;
+            spr(hipsMesh(lc.pants, isF), pel[0], pel[1], lift + pel[2]);
+            var lr = isF ? 3 : 3.5, lw = isF ? 6 : 7;
+            rig.legs.forEach(function (L) {
+                pushBone(out, D, t, id, L.hip, L.k, lc.pants, lr, 5.5, lift, null, alpha);
+                pushBone(out, D, t, id, L.k, [L.f[0], L.f[1], L.f[2] + 1.5], tone(lc.pants, 0.92), lr - 0.3, 5, lift, null, alpha);
+                spr(shoeMesh(lc.shoes, lw, L.toe || 0), L.f[0], L.f[1] + 1, lift + L.f[2]);
+            });
+        }
+        // the upper body: torso at the chest, twisted; the head on it
+        var ch = rig.chest, tw = t + (rig.twist || 0) * 2 * PI;
+        spr(M.torso, ch[0], ch[1] + dyU, lift + U0 + ch[2], tw);
+        var hd = rig.head;
+        spr(M.head, hd[0], hd[1] + dyU, lift + U0 + hd[2], tw);
+        if (rig.keepArms || !rig.arms.length) spr(M.arms, ch[0], ch[1] + dyU, lift + U0 + ch[2], tw);
+        else {
+            var ar = isF ? 1.5 : 2, hs = isF ? 3 : 4, prop = rig.props && rig.props.length ? (rig.props[0] === 'pens' ? '#1e66c8' : '#d7b27a') : null;
+            rig.arms.forEach(function (A) {
+                var sh = [A.s[0], A.s[1] + dyU, A.s[2] + U0], el = [A.e[0], A.e[1] + dyU, A.e[2] + U0], hn = [A.h[0], A.h[1] + dyU, A.h[2] + U0];
+                var al = Math.round((A.len || 6.5) * 2) / 2;   // a raised arm is longer (radio-moves armLen), in half px
+                pushBone(out, D, t, id, sh, el, tc.sleeve, ar, al, lift, null, alpha);
+                pushBone(out, D, t, id, el, hn, tc.sleeve, ar, al, lift, { kind: A.hand || 'fist', col: tc.hand || skin, s: hs, prop: prop }, alpha);
+            });
+        }
+        var top = (M.head && M.head.alive ? M.head.oz + M.head.n : 48) + lift + U0 + hd[2];
+        drawn.set(a, { x: D.x, y: D.y, z: 0, turn: t, top: top, sit: R.sit });
+        return top;
+    }
+
     // ---------- one person ----------
     function pushPerson(a, out, id, now, dt, sitters, kind) {
         var st = a._stk || (a._stk = { px: a.x, py: a.y, turn: null, walkTurn: null, stopAt: 0 });
@@ -1311,6 +1468,11 @@
         var t = st.turn, alpha = a._lifeAlpha != null ? Math.max(0, Math.min(1, a._lifeAlpha)) : 1;
         if (alpha <= 0.02) { drawn.delete(a); return; }
         var desat = a.state === 'offline' ? 1 : 0;
+        if (R.dance) {   // v0.16: dancing, drawn from bones (pushDancer)
+            pushDancer(a, R, M, out, id, st, alpha);
+            if (R.chair) sitters.set(R.chair, t);
+            return;
+        }
         var U0 = R.sit ? R.sz - 10 : 0, dyU = R.sit ? -1 : 0;
         if (R.deep) dyU = -1;
         var base = function (mesh, ox, oy, oz) {
@@ -1340,7 +1502,7 @@
             }
         }
         // the desk item on the agent's own desk (wherever the agent is)
-        if (kind !== 'extra' && typeof a._myDeskItem === 'function') {
+        if (kind === 'agent' && typeof a._myDeskItem === 'function') {
             var di = null;
             try { di = a._myDeskItem(); } catch (e) { di = null; }
             if (di) {
@@ -1446,6 +1608,10 @@
             var t = g._meetMemo && g._meetMemo.table;
             meetingChairs().forEach(function (c) { n = pushChair(out, idFor, 'chair:meeting', c.key, c.x, c.y, c.turn, sitters, dt, t, n, editing); });
         }
+        if (S.defs['chair:studio'] || S.defs['chair:desk']) {
+            var ct = S.defs['chair:studio'] ? 'chair:studio' : 'chair:desk';
+            studioChairs().forEach(function (c) { n = pushChair(out, idFor, ct, c.key, c.x, c.y, c.turn, sitters, dt, c.item, n, editing); });
+        }
     }
     function pushChair(out, idFor, type, key, x, y, rest, sitters, dt, item, n, editing) {
         var want = sitters.has(key) ? sitters.get(key) : rest, cur = chairTurn.get(key);
@@ -1490,6 +1656,14 @@
             if (runLegacy && typeof p.draw === 'function') runLegacy(p);
             try { pushPet(p, out, idFor('pet', i, p), now, dt); } catch (e) { warnOnce('pet', e); }
         }
+        // v0.16 the radio hosts (radio-office.js): people of their own, drawn like the agents
+        var rh = g._radioHosts || [];
+        for (i = 0; i < rh.length; i++) {
+            var h = rh[i];
+            if (!h || !isFinite(h.x) || !isFinite(h.y)) continue;
+            if (runLegacy && typeof h.draw === 'function') runLegacy(h);
+            try { pushPerson(h, out, idFor('host', i, h), now, dt, sitters, 'host'); } catch (e) { warnOnce('host', e); }
+        }
         var ex = typeof g._lifeExtras !== 'undefined' ? g._lifeExtras || [] : [];
         for (i = 0; i < ex.length; i++) {
             var x = ex[i];
@@ -1504,6 +1678,8 @@
     function warnOnce(k, e) { if (warned[k]) return; warned[k] = true; console.warn('[stack] ' + k + ' figure failed', e); }
 
     CH.poseOf = poseOf;
+    CH.studioChairs = studioChairs;
+    CH.boneMesh = boneMesh;
     CH.deskSeat = deskSeat;
     CH.meetingChairs = meetingChairs;
 })();

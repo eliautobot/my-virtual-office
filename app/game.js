@@ -146,6 +146,7 @@ function saveOfficeConfig() {
     if (mtPos) { LOCATIONS.meeting.x = mtPos.x; LOCATIONS.meeting.y = mtPos.y; }
     if (typeof _invalidateStaticLayer === 'function') _invalidateStaticLayer();
     if (typeof buildCollisionGrid === 'function') buildCollisionGrid();
+    if (typeof _updateCatalogSelection === 'function') _updateCatalogSelection();  // v0.16: a module's 'Placed' state
     var currentJson = JSON.stringify(officeConfig);
     // A gesture that changed nothing (plain click) leaves no undo step behind.
     if (typeof _undoStack !== 'undefined' && _undoStack.length && _undoStack[_undoStack.length - 1] === currentJson) {
@@ -999,6 +1000,26 @@ var FURNITURE_MANIFEST = {
     fridge:        { bounds: { w: 36, h: 57, ox: 0, oy: -0.1579 }, footprint: [[0, 52, 36, 14]],  // v0.10: two-door fridge
         projection: { class: 'tall', parts: [{ name: 'body', plan: [0, 38, 36, 28], z: 0, h: 50, cap: 7 }] },  // 1.8 m
         stand: [{ id: 'front', x: 18, y: 84, action: 'fridge', extra: true }] },
+    // v0.16 modules: the Radio Studio (radio/radio-studio.js draws it, radio/radio-office.js brings it to life). One per
+    // office (unique). (x, y) = the plan's top-left at rotation 0, like the meeting table; the hosts face south.
+    // A backdrop of acoustic foam (2 m) with an ON AIR light on top, a floor speaker at each end, a console desk
+    // 156 x 26 at z 21 with the DJ mixer, two turntables and four boom mics; four seats behind the desk, laid out like
+    // the meeting table's far side (RADIO_STUDIO.seatX), reached round the desk's ends. Turned: redrawn per view; the
+    // hosts sit in profile (90 / 270) or with their backs to the room (180).
+    radioStudio:   { bounds: { w: 200, h: 130, ox: 0, oy: 0 },  // derived from projection: 0,-59 to 200,71
+        module: 'radio', unique: true, solid: true, rotatable: true, flat: true, action: 'radio',
+        footprint: [[8, 0, 184, 6], [0, 8, 16, 12], [184, 8, 16, 12], [22, 45, 156, 26]],
+        projection: { class: 'low', views: { 0: 'front', 90: 'side', 180: 'back', 270: 'side' }, parts: [
+            // a low desk with upright pieces behind it: the backdrop is a thin panel (a screen's front elevation, its 6 px
+            // top inside the sign's box), the ON AIR sign stands on it; floor speakers of 1.1 m (31 px)
+            { name: 'backdrop', plan: [8, 0, 184, 6], z: 0, h: 54, upright: true }, { name: 'sign', plan: [80, 1, 40, 4], z: 54, h: 10, upright: true },
+            { name: 'spkL', plan: [0, 8, 16, 12], z: 0, h: 31 }, { name: 'spkR', plan: [184, 8, 16, 12], z: 0, h: 31 },
+            { name: 'top', plan: [22, 45, 156, 26], z: 16, h: 5 }, { name: 'front', plan: [22, 45, 156, 26], z: 0, h: 16, open: true },
+            { name: 'mics', plan: [47, 48, 123, 3], z: 21, h: 16, upright: true }] },
+        // coversSitters: the backdrop and the speakers never hold a seat, so they cover the hosts like any piece (a studio
+        // turned 180: the set's back panel stands between the room and them); the desk is the seats' piece
+        parts: [{ name: 'back', proj: ['backdrop', 'sign'], base: -1, coversSitters: true }, { name: 'spkL', proj: ['spkL'], base: -1, coversSitters: true },
+            { name: 'spkR', proj: ['spkR'], base: -1, coversSitters: true }, { name: 'desk', proj: ['top', 'front', 'mics'], base: -1 }] },
     // Any type the app does not know (drawUnknownItem: a 3/4 wooden crate in the 40x40 box).
     _unknown:      { bounds: { w: 40, h: 40, ox: 0, oy: 0 }, footprint: [[4, 18, 32, 22]], shadow: 'none',  // a debug crate: no shadow outside its box
         projection: { class: 'low', parts: [{ name: 'crate', plan: [4, 18, 32, 22], z: 0, h: 18 }], pad: [[0, 0, 40, 40]] } },
@@ -1250,7 +1271,7 @@ function _worldSeats() {
             return;
         }
         _itemSeatsWorld(it).forEach(function(s) {  // hx, hy, facing: the seated volume (volumes)
-            if (s.kind === 'meeting') out.push({ x: s.x, y: s.y, fx: s.x, fy: s.y, item: it, kind: 'meeting', hx: s.hx, hy: s.hy, facing: s.facing });
+            if (s.kind === 'meeting' || s.kind === 'studio') out.push({ x: s.x, y: s.y, fx: s.x, fy: s.y, item: it, kind: s.kind, hx: s.hx, hy: s.hy, facing: s.facing });
             else out.push({ x: s.hx, y: s.hy, fx: s.x, fy: s.y, item: it, kind: s.kind, hx: s.hx, hy: s.hy, facing: s.facing });
         });
     });
@@ -1401,8 +1422,17 @@ function _deskPeople(items) {
 }
 // In the office at all (tests park people far outside it).
 function _worldInside(p) { return p && p.x >= 0 && p.y >= 0 && p.x <= W && p.y <= H; }
+// Everyone who walks and steers round each other (agents and the radio hosts), one list per simulation step.
+var _steerMemo = { step: -1, n: -1, list: null };
+function _steerPeople() {
+    if (!_radioHosts.length) return agents;
+    var m = _steerMemo;
+    if (m.step !== _voStats.simSteps || m.n !== agents.length + _radioHosts.length) { m.step = _voStats.simSteps; m.n = agents.length + _radioHosts.length; m.list = agents.concat(_radioHosts); }
+    return m.list;
+}
 function _worldPeople() {
     var out = agents.slice();
+    for (var h = 0; h < _radioHosts.length; h++) out.push(_radioHosts[h]);
     for (var i = 0; i < _lifeExtras.length; i++) if (_lifeExtras[i] instanceof Agent) out.push(_lifeExtras[i]);
     for (var j = 0; j < _probePeople.length; j++) if (!_probePeople[j]._ghost) out.push(_probePeople[j]);
     return out;
@@ -1703,6 +1733,9 @@ function _clrArtBoxes(it) {
 // a meeting chair's stop point (drawn seated there) only on the point.
 function _clrSpotSkip(sp, b, x, y) {
     if (!sp) return false;
+    // a held seat (drawn seated exactly where its walk stops: the meeting chairs, the Radio Studio's) skips every band
+    // only on its point (v0.16: a studio turned 180 has its tall backdrop's 'behind' band over the seats)
+    if (sp.held && b.kind !== 'body') return Math.abs(sp.x - x) <= 1 && Math.abs(sp.y - y) <= 1;
     if (b.kind !== 'body') return true;
     // a meeting chair's stop point (drawn seated within 3 px): its body band only on the point (probe sweep: beside
     // it a standing body's shoes and arms met the chair art)
@@ -2092,6 +2125,11 @@ const FURNITURE_BOUNDS = (function() {  // view of FURNITURE_MANIFEST[type].boun
 })();
 
 const CATALOG_CATEGORIES = [
+    // v0.16: a module is a space for one use, placed whole (one of each per office)
+    { name: 'Modules', note: 'A module is a whole space for one use. One of each per office.', items: [
+        { type: 'radioStudio', label: 'Radio Studio', icon: '📻', unique: true,
+          hint: 'A radio host desk for up to four Host-Caster hosts: mics, DJ headphones and console, ON AIR light, speakers. Click it to open Host-Caster.' },
+    ]},
     { name: 'Office', items: [
         { type: 'desk',          label: 'Desk',           icon: '🖥️' },
         { type: 'bossDesk',      label: 'Boss Desk',      icon: '💼' },
@@ -4804,6 +4842,9 @@ function _meetingSeatAt(x, y) {
     return null;
 }
 
+// v0.16: a seat of the Radio Studio (radio/radio-studio.js: the meeting table's far-side seat model per turn).
+function _studioSeatAt(x, y) { return window.VORadioStudio ? window.VORadioStudio.seatAt(x, y) : null; }
+
 // Couch and sofa seats (v0.10.1): the seated pose follows the seat's real
 // facing at every rotation (review 11-05): front view, profile, or the back
 // when the seat faces away; then the hips sit at the back of the cushion and
@@ -5301,6 +5342,9 @@ function _itemSeatsWorld(item) {
         if (s) out.push({ id: (m.seats && m.seats[0] && m.seats[0].id) || 'chair', kind: item.type, x: item.x + s.floor[0], y: item.y + s.floor[1], hx: item.x + s.hx, hy: item.y + s.hy, facing: s.view || 'down', tuck: !!(m.seats[0].at[item.rotation || 0] || {}).tuck });
     } else if (item.type === 'meetingTable') {
         _meetingSeats(item).forEach(function(s, i) { if (s.kind) out.push({ id: 'm' + i, kind: 'meeting', x: s.x, y: s.y, hx: s.hx, hy: s.hy, facing: s.kind === 'top' ? 'down' : s.kind === 'near' ? 'up' : s.kind === 'left' ? 'right' : 'left' }); });
+    } else if (item.type === 'radioStudio' && window.VORadioStudio) {
+        // v0.16: the studio's host seats, the meeting table's seat model (the walk ends at the stop behind the chair)
+        window.VORadioStudio.seats(item).forEach(function(s) { out.push({ id: 'r' + s.i, kind: 'studio', x: s.x, y: s.y, hx: s.hx, hy: s.hy, facing: s.kind === 'top' ? 'down' : s.kind === 'near' ? 'up' : s.kind === 'left' ? 'right' : 'left' }); });
     } else {
         var rot = _manifestRot(item);
         (m.seats || []).forEach(function(se) {
@@ -6081,6 +6125,7 @@ function _agentExpression(a) {
     if (a.state === 'offline' || a._statusState === 'offline' || a._lifePose === 'snooze') return 'sleepy';
     var t = Date.now(), fl = a._exprFlash;
     if (fl && t < fl.until) return fl.name;
+    if (a._danceExpr) return a._danceExpr;  // v0.16: dancing (radio-moves: happy, focused), set by Agent.draw
     var C = window.VOLifeCelebrate, won = C && C.wonAt ? C.wonAt(a) : 0;
     if (won && t - won < EXPRESSION_WIN_MS) return 'happy';
     var M = window.VOLifeMoods, m = M && M.face ? M.face(a) : '';
@@ -6776,9 +6821,9 @@ class Agent {
             let moveY = (dy / dist) * this.speed;
             // --- COLLISION: steer around nearby agents while walking ---
             if (COLLISION_ENABLED) {
-                const plainX = moveX, plainY = moveY;
-                for (let i = 0; i < agents.length; i++) {
-                    const other = agents[i];
+                const plainX = moveX, plainY = moveY, _ppl = _steerPeople();
+                for (let i = 0; i < _ppl.length; i++) {
+                    const other = _ppl[i];
                     if (other.id === this.id) continue;
                     const ox = this.x - other.x, oy = this.y - other.y;
                     const oDist = Math.sqrt(ox * ox + oy * oy);
@@ -6918,8 +6963,9 @@ class Agent {
 
         // --- COLLISION: static separation (push apart when standing too close) ---
         if (COLLISION_ENABLED && !this.isSitting) {
-            for (let i = 0; i < agents.length; i++) {
-                const other = agents[i];
+            const _ppl = _steerPeople();
+            for (let i = 0; i < _ppl.length; i++) {
+                const other = _ppl[i];
                 if (other.id === this.id || other.isSitting) continue;
                 const ox = this.x - other.x, oy = this.y - other.y;
                 const oDist = Math.sqrt(ox * ox + oy * oy);
@@ -7083,13 +7129,14 @@ class Agent {
 
         // --- Social proximity: face nearby agents in social areas ---
         const isMovingNow = Math.abs(this.targetX - this.x) > this.speed || Math.abs(this.targetY - this.y) > this.speed;
-        const _socialActions = ['couch', 'lounge', 'watch_tv', 'break_browse', 'wander', 'visit', 'gathering', 'darts'];
+        const _socialActions = ['couch', 'lounge', 'watch_tv', 'break_browse', 'wander', 'visit', 'gathering', 'darts', 'dance'];
         const _inSocialArea = !isMovingNow && this.idleAction && _socialActions.includes(this.idleAction);
         const _idleAtDesk = !isMovingNow && this.state === 'idle' && !this.idleAction && this.isSitting;
         if ((_inSocialArea || _idleAtDesk) && !this._lifeHold) {
             let closest = null, closestDist = 60; // within 60px
-            for (let oi = 0; oi < agents.length; oi++) {
-                const other = agents[oi];
+            const _ppl = _steerPeople();
+            for (let oi = 0; oi < _ppl.length; oi++) {
+                const other = _ppl[oi];
                 if (other.id === this.id || other._lifeHold) continue;
                 // Other agent must be in social area, visiting, or idle at desk
                 const otherSocial = other.idleAction && _socialActions.includes(other.idleAction);
@@ -7136,6 +7183,8 @@ class Agent {
     }
 
     startIdleAction() {
+        // v0.16: while Host-Caster plays, an idle person may go and dance (radio/radio-office.js decides)
+        if (window.VORadioOffice && window.VORadioOffice.idleAction(this)) return;
         const roll = Math.random();
         const inter = LOCATIONS.interactions;
         this.interactTimer = 0;
@@ -7361,7 +7410,7 @@ class Agent {
             // Check if spot is occupied by someone who got there first — redirect
             // (not in a machine's line: there everyone has a place of their own, and two people arriving together
             // must not send the first one home, review 11-10)
-            if (COLLISION_ENABLED && this.idleAction && !this.objectQueueKey && this.idleAction !== 'wander' && this.idleAction !== 'visit' && this.idleAction !== 'stretch') {
+            if (COLLISION_ENABLED && this.idleAction && !this.objectQueueKey && this.idleAction !== 'wander' && this.idleAction !== 'visit' && this.idleAction !== 'stretch' && this.idleAction !== 'dance') {
                 if (isSpotOccupied(this.x, this.y, this.id)) {
                     // Someone beat us here — go back or find alternative
                     releaseObjectServiceQueueForAgent(this, 'spot-taken');
@@ -7871,9 +7920,10 @@ class Agent {
         // greyed with an offline sitter, _drawOffline draws it).
         const _sn = _sigNow(this, isMoving); // v0.12 moves: a signature move playing (before the seat: a chair spin turns it)
         const _rw = _sn ? null : _waveNow(this, isMoving); // v0.12 moves: a wave after a click (_reactAgent)
+        const _dn = !_sn && !_rw && window.VORadioOffice ? window.VORadioOffice.danceNow(this, isMoving) : null; // v0.16: dancing to Host-Caster
         this._waveTurn = !!(_rw && _rw.kind === 'turn' && !_rw.still); // the desk chair turns to you (_deskFacing)
         const _seat = this._seatPose(isMoving);
-        const _dif = _seat && this._dif; // idle-at-desk animation frame (_deskIdleFrame)
+        const _dif = _seat && !(_dn && !_dn.work) && this._dif; // idle-at-desk animation frame (_deskIdleFrame); none while chair dancing
         if (_seat && !this._offlinePass) this._drawSeatBack(_seat, true);
         this._seatT = _seat ? Math.min(1, (this._seatT || 0) + 0.15) : 0;
         if (!_seat) this._seatFrom = null;
@@ -7884,11 +7934,19 @@ class Agent {
         const _sitting = (this.isSitting || !!_seat) && !_stand;
         const sitOffset = _stand ? _seatDy : _sitting ? 8 + _seatDy : 0;
         const _sg = _sn ? _sigFrame(_sn.id, _sn.p, _sitting, _sn.still) : _rw ? _waveFrame(_rw) : null;
+        // v0.16 dancing: the move's classic frame for the dancer's view (radio-moves frame2d): the whole body (a jump, the
+        // moonwalk's glide), the hips and legs, the upper body, the head and the arms; seated: the upper body only. The
+        // working nod is the head alone.
+        const _dWalk = this._walkView(isMoving);
+        const _dView0 = this._forceView || (_seat && _seat.view) || (_dn && !_seat && _dn.view) || _dWalk;
+        const _dg = _dn ? window.VORadioOffice.dance2d(this, _dn, _dView0) : null;
+        const _dgo = _dg && !_seat ? _dg : null; // standing: the body moves too
+        this._danceExpr = _dg && !_dn.work ? (_dg.face || 'happy') : null;
 
         // Shadow (a seated agent's chair already shades the floor)
         if (!_seat || _stand) {
             ctx.fillStyle = 'rgba(0,0,0,0.2)';
-            ctx.beginPath(); ctx.ellipse(_stand ? _seatDx : 0, _stand ? sitOffset + 4 : 4, 12, 5, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.beginPath(); ctx.ellipse((_stand ? _seatDx : 0) + (_dgo ? _dgo.jx : 0), _stand ? sitOffset + 4 : 4, 12, 5, 0, 0, Math.PI * 2); ctx.fill();
         }
         // Hover / focus ring (U3): shows the character reacts to a click
         // (seated: around the chair base, behind the legs).
@@ -7937,14 +7995,14 @@ class Agent {
 
         // v0.12 moves: the work animation in the desk chair (WORK_ANIMS), from what the agent is really doing;
         // seen from behind (back), in profile at a turned desk (side) or from the front behind a desk turned 180.
-        const _wv = _seat && !_dif && !_sg && !isMoving && (_seat.kind === 'desk' || _seat.kind === 'bossDesk') && (!this._forceView || this._forceView === (_seat.view || 'down'))
+        const _wv = _seat && !_dif && !_sg && !(_dg && !_dn.work && !_dg.keepArms) && !isMoving && (_seat.kind === 'desk' || _seat.kind === 'bossDesk') && (!this._forceView || this._forceView === (_seat.view || 'down'))
             ? (_seat.legs === 'hidden' ? 'front' : _seat.legs === 'side' || (_stand && (_seat.view === 'left' || _seat.view === 'right')) ? 'side' : (_seat.legs === 'rear' || _stand) && _seat.view === 'up' ? 'back' : null) : null;
         const _slp = _sleepPose(this, _seat, isMoving, _sg, breathe); // v0.13: asleep in a seat, leaning over, hands off the desk
         const _wa = _wv && !(_slp && _slp.arms) ? _workAnim(this) : null, _wk = _wa && _wa !== 'type' ? _workFrame(_wa, this.tick, _rxStill()) : null;
         this._workNow = _wa; this._wkLast = _wk; // what the desk shows (tests, sheets)
         if (_wk && _wk.anim === 'papers' && _seat.papers) _drawWorkPapers(_seat.papers[0], _seat.papers[1], _wv === 'side', _wk.flip);
 
-        ctx.translate(_seatDx + (_sg ? _sg.jx : 0), -walkBob + sitOffset + (_sg ? _sg.jy : 0));
+        ctx.translate(_seatDx + (_sg ? _sg.jx : 0) + (_dgo ? _dgo.jx : 0), -walkBob + sitOffset + (_sg ? _sg.jy : 0) + (_dgo ? _dgo.jy : 0));
 
         // --- RIM LIGHT via canvas shadow (physics-based, follows exact shape) ---
         var _rim = getRimLight(this);
@@ -7959,10 +8017,10 @@ class Agent {
 
         // Facing (v0.10, A5): front, back or side view while walking; looking
         // out of a window shows the back. _forceView is for previews (C4).
-        const _walk = this._walkView(isMoving);
-        const _view0 = this._forceView || (_seat && _seat.view) || _walk;
+        const _walk = _dWalk;
+        const _view0 = _dView0;
         const _view = _sg && _sg.spin && !_seat ? DESK_VIEWS[(DESK_VIEWS.indexOf(_view0) + _sg.spin) % 4] // a standing spin turns
-            : _rw && _rw.kind === 'wave' && !_seat && !isMoving && !this._forceView ? 'down' : _view0;       // a wave: turns to you
+            : _rw && _rw.kind === 'wave' && !_seat && !isMoving && !this._forceView ? 'down' : _dgo ? _dgo.view : _view0; // a wave: turns to you; a dance turns
         this._drawView = _view; // read by overlays drawn on the body (Office life headphones follow the head)
         const _vdir = _view === 'left' ? -1 : 1, _side = _view === 'left' || _view === 'right';
 
@@ -7981,7 +8039,9 @@ class Agent {
         // v0.10.1: full legs in every pose (hips, knees, shins, shoes on the
         // floor); seated, the pose follows the seat's facing (_seatPose).
         const _feet = _seat && _seat.feet != null ? _seat.feet : 5;
-        if (_side && !_sitting) {
+        if (_dgo && _dgo.legs && !_sitting) {
+            _drawLegsDance(_pants, _shoes, _dgo, this.gender === 'F'); // v0.16: a dance's feet and knees
+        } else if (_side && !_sitting) {
             _drawLegsSide(_pants, _shoes, _vdir, Math.round(legOffset * 0.8), this.gender === 'F');
         } else if (!_sitting && !(_stand && _seat.legs === 'hidden')) {   // standing behind a desk turned 180: the desk hides the legs
             _drawLegsStand(_pants, _shoes, _view === 'up', Math.round(legOffset * 0.5), this.gender === 'F');
@@ -7997,15 +8057,16 @@ class Agent {
         this._lastSeat = _seat;
         this._sortDy = _seat ? sitOffset + _feetY - 5 : 0;
         const _mouseHand = _seat && _view === 'up' && (_seat.kind === 'desk' || _seat.kind === 'bossDesk') ? 6 : 0; // back view: the right hand reaches out to the mouse
-        this._bodyBox = { x: this.x + _seatDx - 17, y: this.y + sitOffset - walkBob - 52, w: 34 + _mouseHand, h: 52 + Math.max(_feetY, 5) + 5 };
+        this._bodyBox = { x: this.x + _seatDx - 17 + (_dgo ? _dgo.jx : 0), y: this.y + sitOffset - walkBob - 52 + (_dgo ? Math.min(0, _dgo.jy) : 0), w: 34 + _mouseHand, h: 52 + Math.max(_feetY, 5) + 5 };
 
         // Office life 'type' pose (focused): torso and head lean 2 px in over the keys.
         const _leanIn = this._lifePose === 'type' && this.isSitting && !isMoving && this.state === 'working' ? 2 : 0;
         const _rise = _dif ? _dif.up : _wk ? _wk.rise : 0; // leaning back / stretching in the chair
         const _lean = Math.max(_leanIn, _wk ? _wk.lean : 0);
         const _wkx = _wk && _wv === 'side' ? (_wk.anim === 'scroll' ? _vdir : _wk.anim === 'ponder' ? -2 * _vdir : 0) : 0; // in profile the upper body leans in or back
-        const _ux = _wkx + (_sg ? _sg.ux : 0) + (_slp ? _slp.ux : 0), _uy = (_sg ? _sg.uy : 0) + (_slp ? _slp.uy : 0); // the upper body sways, bows or bounces in a move; asleep: slumps
+        const _ux = _wkx + (_sg ? _sg.ux : 0) + (_slp ? _slp.ux : 0) + (_dg ? _dg.ux : 0), _uy = (_sg ? _sg.uy : 0) + (_slp ? _slp.uy : 0) + (_dg ? _dg.uy : 0); // the upper body sways, bows or bounces in a move; asleep: slumps; dancing
         ctx.translate(_ux, breathe + _lean - _rise + _uy);
+        if (_dg && !_dg.keepArms) _drawDanceArms(_dg, _view, this.gender === 'F', _topColors(this.getAppearance(), this.color), this.getAppearance().skinTone || '#ffcc80', 'behind'); // v0.16: an arm behind the body
         if (_wk && _seat.papers) _wk.pc = [_seat.papers[0] - _seatDx - _wkx, _seat.papers[1] + walkBob - sitOffset - breathe - _lean + _rise]; // the papers in body space
 
         // Body
@@ -8044,7 +8105,9 @@ class Agent {
         const _sUp = _stand && _seat.lift || 0;  // v0.13 standing reach: the work hands up onto a standing desk's keys (_standLift)
         // Check if sip animation is controlling the right arm
         const _sipActive = _lifeSipping(this, isMoving);
-        if (_sg && _drawSigArms(_sg, _view, _vdir, isFemale, armW, _sleeve, _handSkin)) {
+        if (_dg && !_dg.keepArms && _drawDanceArms(_dg, _view, isFemale, _tc, _handSkin, 'body')) {
+            // Dancing (v0.16): the move's arms (the ones in front of the face after the head).
+        } else if (_sg && _drawSigArms(_sg, _view, _vdir, isFemale, armW, _sleeve, _handSkin)) {
             // A signature move (v0.12 moves): its own arms over whatever the agent is doing.
         } else if (_slp && _slp.arms && _drawSleepArms(_view, _vdir, armW, isFemale, _sleeve, _tc.fore, _handSkin)) {
             // Asleep (v0.13): the hands off the keys and the mouse, the arms down or folded.
@@ -8081,7 +8144,7 @@ class Agent {
             ctx.fillStyle = _sleeve; ctx.fillRect(_lx, -20, armW, 8); ctx.fillRect(9, -20, armW, 8);
             ctx.fillRect(_lx + 2, -13, 4, 10 + _tapL - _u); ctx.fillRect(11 - armW, -13, 4, 10 + _tapR - _u);
             ctx.fillStyle = _handSkin; ctx.fillRect(_lx + 2, -3 + _tapL - _u, 4, 2); ctx.fillRect(11 - armW, -3 + _tapR - _u, 4, 2);
-        } else if (_seat && this.isSitting && !_side && (this.state === 'working' || (this.state === 'idle' && !this.idleAction))) {
+        } else if (_seat && _seat.kind !== 'studio' && this.isSitting && !_side && (this.state === 'working' || (this.state === 'idle' && !this.idleAction))) {
             // On the desk chair facing us (v0.10.1): upper arms down the sides,
             // forearms on the lap (swivelled to the room); a studio preview of
             // the typing pose seen from the front taps a slim keyboard on the lap
@@ -8272,8 +8335,9 @@ class Agent {
             ctx.fillStyle = _sleeve; ctx.fillRect(-2, -21, 4, 9);
             _armOut(_vdir > 0 ? -1 : 1, -13 - _tap, 10 + _tap, 3, _vdir);
         } else if (_cut) {
-            // Far side: upper arms down the sides to the table edge, hands on it (below)
-            ctx.fillStyle = _sleeve; ctx.fillRect(isFemale ? -11 : -12, -20, 3, 14); ctx.fillRect(9, -20, 3, 14);
+            // Far side: upper arms down the sides to the table edge, hands on it (below); a speaking radio host's left
+            // hand is up on its headphones (v0.16, after the head)
+            ctx.fillStyle = _sleeve; if (!this._radioSpeak) ctx.fillRect(isFemale ? -11 : -12, -20, 3, 14); ctx.fillRect(9, -20, 3, 14);
         } else if (_seat && _seat.lap && _side) {
             // Near side of the table: upper arm down, forearm resting on the lap
             ctx.fillStyle = _sleeve; ctx.fillRect(-2, -21, 4, 11);
@@ -8294,11 +8358,16 @@ class Agent {
         if (_cut) {
             ctx.restore();
             ctx.translate(_ux, breathe + _lean - _rise + _uy);
-            if (!_side) { // forearms on the table, hands folded in front of the body
+            if (!_side && !(_seat && _seat.kind === 'studio')) { // forearms on the table, hands folded in front of the body
                 ctx.fillStyle = _sleeve; ctx.fillRect(-11, _cutY - breathe, 7, 3); ctx.fillRect(4, _cutY - breathe, 7, 3);
                 ctx.fillStyle = _tc.edge; ctx.fillRect(-11, _cutY - breathe + 2, 7, 1); ctx.fillRect(4, _cutY - breathe + 2, 7, 1);
                 ctx.fillStyle = _handSkin; ctx.fillRect(-4, _cutY - breathe + 1, 8, 2);
                 ctx.fillStyle = 'rgba(0,0,0,0.15)'; ctx.fillRect(0, _cutY - breathe + 1, 1, 2);
+            } else if (!_side && !(_dg && !_dg.keepArms)) { // v0.16 a radio host: forearms on the desk, hands apart on the console
+                var _sp = !!this._radioSpeak;
+                ctx.fillStyle = _sleeve; if (!_sp) ctx.fillRect(-13, _cutY - breathe, 7, 3); ctx.fillRect(6, _cutY - breathe, 7, 3);
+                ctx.fillStyle = _tc.edge; if (!_sp) ctx.fillRect(-13, _cutY - breathe + 2, 7, 1); ctx.fillRect(6, _cutY - breathe + 2, 7, 1);
+                ctx.fillStyle = _handSkin; if (!_sp) ctx.fillRect(-7, _cutY - breathe + 1, 3, 2); ctx.fillRect(4, _cutY - breathe + 1, 3, 2);
             }
         }
 
@@ -8308,8 +8377,9 @@ class Agent {
         if (_snooze) ctx.translate(0, 2);
         const _expr = _agentExpression(this); // v0.12 faces: from real state only
         // looking down at a phone; at work (v0.12 moves): turned to the papers, scanning, nodding, tilted back
-        const _hdy = (_dif ? _dif.headDy : _wk ? _wk.hy + (_wv === 'side' && _wk.anim === 'scan' ? Math.abs(_wk.hx) : 0) : _sg ? _sg.hy : 0) + (_slp ? _slp.hy : 0),
-            _hdx = (_wk && _wv !== 'side' ? _wk.hx : _sg ? (_side ? _vdir * _sg.hx : 0) : 0) + (_slp ? _slp.hx : 0); // asleep: the head lolls over
+        const _rlean = this._radioSpeak && _seat && _seat.kind === 'studio' && !isMoving ? (_side ? [_vdir * 2, 1] : _view === 'up' ? [0, -1] : [2, 1]) : null; // v0.16: the speaking host leans to the mic
+        const _hdy = (_dif ? _dif.headDy : _wk ? _wk.hy + (_wv === 'side' && _wk.anim === 'scan' ? Math.abs(_wk.hx) : 0) : _sg ? _sg.hy : 0) + (_slp ? _slp.hy : 0) + (_dg ? _dg.hy : 0) + (_rlean ? _rlean[1] : 0),
+            _hdx = (_wk && _wv !== 'side' ? _wk.hx : _sg ? (_side ? _vdir * _sg.hx : 0) : 0) + (_slp ? _slp.hx : 0) + (_dg ? _dg.hx : 0) + (_rlean ? _rlean[0] : 0); // asleep: the head lolls over
         this._drawHeadOff = _hdx || _hdy ? [_hdx, _hdy] : null; // the head's shift this frame (for overlays on the head)
         this._drawHeadDy = (_snooze ? 2 : 0) + (_hdy || 0); this._drawHeadDx = _hdx || 0; // where the head is now (overlays: Office life headphones)
         if (_hdy || _hdx) ctx.translate(_hdx, _hdy);
@@ -8352,6 +8422,11 @@ class Agent {
         if (_dif && _side) _drawDeskIdleHeld(_dif, _vdir, _sleeve, _handSkin); // a mug or a phone in front of the face
         if (_wk) _drawWorkAfterHead(_wk, _wv, _vdir, _sleeve, _handSkin); // a hand on the chin, hands behind the head
         if (_sg) _drawSigAfterHead(_sg, _view, _vdir, _sleeve, _handSkin); // the saluting hand at the brow
+        if (_dg && !_dg.keepArms) _drawDanceArms(_dg, _view, isFemale, _tc, _handSkin, 'front'); // v0.16: hands in front of the face
+        if (_rlean && !_side && _view !== 'up') { // v0.16: the speaking host holds a headphone cup
+            ctx.fillStyle = _sleeve; ctx.fillRect(-16, -30 + _hdy, 4, 9);
+            ctx.fillStyle = _handSkin; ctx.fillRect(-17 + _hdx, -35 + _hdy, 4, 4);
+        }
 
         // Clear rim light shadow — only body parts (legs, body, arms, head, hair) get the glow
         ctx.shadowColor = 'transparent';
@@ -8595,6 +8670,7 @@ class Agent {
     // sitter: it is furniture.
     _drawSeatFront(seat) {
         if (seat.over === 'monitor') _drawDeskMonitorOver(this, seat);
+        else if (seat.over === 'studioMic' && window.VORadioStudio) window.VORadioStudio.drawSeatFront(this, seat); // v0.16: the mic in front of the host
         var ch = seat.chair;
         if (!ch) return;
         var x = Math.round(this.x) + ch.x, y = Math.round(this.y) + ch.y;
@@ -8729,7 +8805,8 @@ class Agent {
 
     _seatPose(isMoving) {
         if (isMoving) return null;
-        return this.isSitting ? (this._deskSeatInfo(false) || _couchSeatAt(this.x, this.y) || _meetingSeatAt(this.x, this.y)) : _meetingSeatAt(this.x, this.y);
+        return this.isSitting ? (this._deskSeatInfo(false) || _couchSeatAt(this.x, this.y) || _meetingSeatAt(this.x, this.y) || _studioSeatAt(this.x, this.y))
+            : (_meetingSeatAt(this.x, this.y) || _studioSeatAt(this.x, this.y));
     }
 
     // Seat contract for the frame sort (v0.10.1): null when not seated, else
@@ -8801,7 +8878,7 @@ class Agent {
         var fv = this._forceView;
         if (fv) return fv === P.work.view ? 'work' : fv === P.idle.view || !P.mid ? 'idle' : 'mid';
         if (this._waveTurn) return P.mid && !P.work.stand ? 'mid' : 'idle'; // v0.12 moves: turns in the chair to wave at you, then back (v0.13: standing, all the way round)
-        return this.carryItem || this._lifeCarry || (this._lifePose && this._lifePose !== 'type' && this._lifePose !== 'snooze') ? 'idle' : 'work'; // v0.13: dozing off faces the desk
+        return this.carryItem || this._lifeCarry || this._danceSeat || (this._lifePose && this._lifePose !== 'type' && this._lifePose !== 'snooze') ? 'idle' : 'work'; // v0.13: dozing off faces the desk (v0.16: chair dancing faces the room)
     }
     _deskSwivel(P, item) {
         var want = this._deskFacing(P), to = P.path.indexOf(want), now = performance.now(), sw = this._swv;
@@ -9277,6 +9354,113 @@ function _drawLegsSeatSide(p, sh, dir, feet) {
     ctx.fillStyle = darken(p, 0.14); R(5, -2, 4, sl);                                   // near shin
     ctx.fillStyle = sh; R(4, feet + 1, 8, 2); R(5, feet, 5, 1);                         // shoe
     ctx.fillStyle = _lightenColor(sh, 18); R(9, feet + 1, 3, 1);                        // toe
+}
+
+// --- DANCING (v0.16) ---
+// A dance frame's legs (radio-moves frame2d: hip joint, knee and foot of each leg in body px, the pelvis offset px/py,
+// toe -1 on the toes / +1 toes up). Front and back view: the hips under the torso, each leg as rows of its own width
+// from the hip through the knee to the foot (a lifted foot = a shorter leg, a kick = a slanted one), a crotch gap and
+// the shade on the right as the standing legs; the shoe at the foot. In profile: the far leg a shade darker behind the
+// near one, each a thick line hip -> knee -> foot (a knee lift shows the thigh forward), the shoe with its toe cap
+// forward, tipped up or down by `toe`.
+function _drawLegsDance(p, sh, f, slim) {
+    var w = slim ? 8 : 9, lw = w - 1, pd = darken(p, 0.16), px = f.px || 0, py = f.py || 0;
+    if (f.side) {
+        var dir = f.dir, R = function(x, y, ww, hh) { ctx.fillRect(dir > 0 ? x : -x - ww, y, ww, hh); };
+        ctx.fillStyle = p; ctx.fillRect(px - 5, -10 + py, 10, 6);                                  // hips
+        f.legs.forEach(function(L) {
+            var col = L.far ? darken(p, 0.12) : p, scol = L.far ? darken(sh, 0.15) : sh;
+            var seg = function(a, b) {   // a thick line, lw wide across the leg (screen x is along the facing)
+                var n = Math.max(1, Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
+                for (var i = 0; i <= n; i++) {
+                    var x = Math.round(a[0] + (b[0] - a[0]) * i / n), y = Math.round(a[1] + (b[1] - a[1]) * i / n);
+                    ctx.fillStyle = col; ctx.fillRect(x - (lw >> 1), y, lw, 2);
+                    ctx.fillStyle = darken(col, 0.16); ctx.fillRect(dir > 0 ? x - (lw >> 1) : x + (lw >> 1) - 1 + (lw & 1), y, 1, 2); // the back of the leg
+                }
+            };
+            seg(L.hip, L.k); seg(L.k, L.f);
+            var fx = L.f[0], fy = L.f[1], tipToe = L.toe < 0 ? 1 : 0, tipHeel = L.toe > 0 ? 1 : 0;
+            var x0 = dir > 0 ? fx - (lw >> 1) - 1 : fx - (lw >> 1) - 1;
+            // the shoe: heel half and toe half (toward the facing), one of them lifted a pixel on tiptoe / heel
+            var heelW = (lw + 2) >> 1, toeW = lw + 2 - heelW;
+            var hx = dir > 0 ? x0 : x0 + toeW, tx = dir > 0 ? x0 + heelW : x0;
+            ctx.fillStyle = scol; ctx.fillRect(hx, fy - tipToe, heelW, 2); ctx.fillRect(tx, fy - tipHeel, toeW, 2);
+            ctx.fillStyle = _lightenColor(scol, 18); ctx.fillRect(dir > 0 ? tx + toeW - 3 : tx, fy - tipHeel, 3, 1);      // toe cap
+            ctx.fillStyle = darken(scol, 0.25); ctx.fillRect(dir > 0 ? hx : hx + heelW - 1, fy + 1 - tipToe, 1, 1);      // heel
+        });
+        return;
+    }
+    ctx.fillStyle = p; ctx.fillRect(-w + px, -10 + py, w * 2, 6);                                   // hips
+    ctx.fillStyle = pd; ctx.fillRect(-1 + px, -6 + py, 2, 2);                                       // crotch seam
+    f.legs.forEach(function(L) {
+        var off = L.side < 0 ? -1.5 : 0.5;
+        var pts = [L.hip, L.k, L.f];
+        for (var s = 0; s < 2; s++) {
+            var a = pts[s], b = pts[s + 1], y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
+            for (var y = y0; y <= y1; y++) {
+                var k = y1 === y0 ? 1 : (y - a[1]) / (b[1] - a[1]), cx = a[0] + (b[0] - a[0]) * Math.max(0, Math.min(1, k)) + off;
+                var xl = Math.round(cx - lw / 2);
+                ctx.fillStyle = p; ctx.fillRect(xl, y, lw, 1);
+                ctx.fillStyle = pd; ctx.fillRect(xl + lw - 1, y, 1, 1);                              // shade right
+            }
+        }
+        var fx = Math.round(L.f[0] + off - lw / 2), fy = L.f[1];
+        var sx = L.side < 0 ? fx - 1 : fx;
+        ctx.fillStyle = f.back ? darken(sh, 0.25) : sh;
+        if (L.toe < 0) { ctx.fillRect(sx + 1, fy, lw - 1, 3); }                                     // on the toes: the shoe's front, upright
+        else { ctx.fillRect(sx, fy, lw + 1, 2); }
+        if (!f.back) { ctx.fillStyle = _lightenColor(sh, 18); ctx.fillRect(sx + 1, fy, 3, 1); }     // toe cap
+        if (L.toe > 0 && !f.back) { ctx.fillStyle = darken(sh, 0.35); ctx.fillRect(sx, fy + 1, lw + 1, 1); } // the sole, toes up
+    });
+}
+// A dance frame's arms for one pass: 'behind' (an arm behind the body: before the torso, a shade darker), 'body' (after
+// the torso, before the head) or 'front' (a hand in front of the face: after the head). Each arm: the upper arm
+// shoulder -> elbow, the forearm elbow -> hand, the hand (a fist, an open hand with its fingers up when raised, a
+// pointing finger along the forearm, a snap's spark); the far arm in profile darker. Props: drumsticks, pens. True =
+// the arms are the dance's (whatever the pass drew).
+function _drawDanceArms(f, view, fem, tc, skin, pass) {
+    var arms = f.arms;
+    if (!arms || !arms.length) return false;
+    var side = view === 'left' || view === 'right', back = view === 'up', dir = view === 'left' ? -1 : 1;
+    for (var i = 0; i < arms.length; i++) {
+        var a = arms[i];
+        // after the head: a hand in front of the face, or an arm raised beside the head (as the classic stretch);
+        // from behind only the raised arms (a hand at the face is behind the head there); in profile the near arm only
+        var raised = Math.min(a.h[1], a.e[1]) < -25;
+        var face = !a.behind && (side ? !a.far && (raised || (dir * a.h[0] > 1 && a.h[1] < -21 && a.h[1] > -42))
+            : back ? raised : raised || (Math.abs(a.h[0]) < 13 && a.h[1] < -20 && a.h[1] > -42));
+        if ((a.behind ? 'behind' : face ? 'front' : 'body') !== pass) continue;
+        var dim = a.far || (a.behind && !back);
+        var sl = dim ? darken(tc.sleeve, 0.22) : tc.sleeve, fo = dim ? darken(tc.fore || tc.sleeve, 0.22) : (tc.fore || tc.sleeve), sk = dim ? darken(skin, 0.15) : skin;
+        _workArm(a.s[0], a.s[1], a.e[0], a.e[1], sl, sl);
+        _workArm(a.e[0], a.e[1], a.h[0], a.h[1], fo, sk);
+        var hx = a.h[0], hy = a.h[1], ux = a.h[0] - a.e[0], uy = a.h[1] - a.e[1], ul = Math.max(1, Math.sqrt(ux * ux + uy * uy));
+        ctx.fillStyle = sk;
+        if (a.hand === 'fist') ctx.fillRect(hx - 2, hy - 2, 4, 4);
+        else if (a.hand === 'open' && hy < a.e[1] - 2) {   // raised: palm and fingers up
+            ctx.fillRect(hx - 2, hy - 2, 4, 4); ctx.fillRect(hx - 2, hy - 4, 1, 2); ctx.fillRect(hx, hy - 5, 1, 3); ctx.fillRect(hx + 2, hy - 4, 1, 2);
+        } else if (a.hand === 'point') {
+            ctx.fillRect(hx - 1, hy - 1, 3, 3);
+            for (var k = 2; k <= 4; k++) ctx.fillRect(Math.round(hx + ux / ul * k), Math.round(hy + uy / ul * k), 1, 1);   // the index finger
+        } else if (a.hand === 'snap') {
+            ctx.fillRect(hx - 2, hy - 2, 4, 3);
+            ctx.fillStyle = '#ffffff'; ctx.fillRect(hx + 2, hy - 4, 1, 1); ctx.fillRect(hx + 3, hy - 3, 1, 1); ctx.fillRect(hx - 3, hy - 4, 1, 1);
+        } else if (a.hand === 'flat') {   // a stiff flat hand (the robot): the fingers straight on along the forearm
+            ctx.fillRect(hx - 1, hy - 1, 3, 3);
+            for (var kf = 2; kf <= 3; kf++) ctx.fillRect(Math.round(hx + ux / ul * kf) - 1, Math.round(hy + uy / ul * kf), 3, 1);
+        } else if (a.hand === 'horns') {  // the rock horns: a fist, index and little finger up
+            ctx.fillRect(hx - 2, hy - 1, 4, 3); ctx.fillRect(hx - 2, hy - 4, 1, 3); ctx.fillRect(hx + 1, hy - 4, 1, 3);
+        } else if (a.hand === 'palm') {   // palms up, pushing the ceiling
+            ctx.fillRect(hx - 3, hy - 2, 6, 2); ctx.fillStyle = darken(sk, 0.18); ctx.fillRect(hx - 3, hy, 6, 1);
+        }
+        if (f.props && f.props.length) {
+            var prop = f.props[0], len = prop === 'pens' ? 4 : 6;
+            ctx.fillStyle = prop === 'pens' ? '#1e66c8' : '#d7b27a';
+            var px0 = hx, py0 = hy, dx = ux / ul, dy = uy / ul;
+            for (var q = 1; q <= len; q++) ctx.fillRect(Math.round(px0 + dx * q), Math.round(py0 + dy * q), 1, 1);
+        }
+    }
+    return true;
 }
 
 // --- OFFICE LIFE POSES (v0.9) ---
@@ -13951,6 +14135,7 @@ function _drawFurnitureArt(item, staticOnly) {
         case 'receptionDesk': drawReceptionDesk(item.x, item.y, item.rotation || 0); break;
         case 'noticeBoard':   drawNoticeBoard(item.x, item.y);   break;
         case 'fridge':        drawFridge(item.x, item.y);        break;
+        case 'radioStudio':   if (window.VORadioStudio) window.VORadioStudio.draw(item, staticOnly); else drawUnknownItem(item); break;
         case 'wall': case 'door': break; // drawn by the wall pass
         default:              drawUnknownItem(item);             break;
     }
@@ -13959,7 +14144,7 @@ function _drawFurnitureArt(item, staticOnly) {
 
 // Furniture whose drawing changes over time (people using it, TV, weather
 // windows). Everything else is drawn once into the static layer (CV-13).
-var DYNAMIC_FURNITURE_TYPES = { lounge: true, breakArea: true, waterCooler: true, microwave: true, tv: true, interactiveWindow: true };
+var DYNAMIC_FURNITURE_TYPES = { lounge: true, breakArea: true, waterCooler: true, microwave: true, tv: true, interactiveWindow: true, radioStudio: true };
 function _isDynamicFurniture(item) { return !!(item && (DYNAMIC_FURNITURE_TYPES[item.type] || (_rxMovingCount && _rxIsMoving(item)))); }
 
 // --- CLICK REACTIONS (v0.12) ---
@@ -14109,14 +14294,14 @@ function _depthParts(item) {
         var D = A && A.depth[p.name], n1 = out.length;
         if (D) {  // a turned camera piece: the turned parts' box and plan front
             bands({ x: item.x + D.r[0], y: item.y + D.r[1], w: D.r[2], h: D.r[3] }, item.y + D.base);
-            for (var k1 = n1; k1 < out.length; k1++) out[k1].part = p.name;
+            for (var k1 = n1; k1 < out.length; k1++) { out[k1].part = p.name; if (p.coversSitters) out[k1].coversSitters = true; }
             return;
         }
         var r = p.rect !== 'art' ? _rotatedLocalRect(item, p.rect[0], p.rect[1], p.rect[2], p.rect[3]) :
             p.art0 && !rot ? { x: item.x + p.art0[0], y: item.y + p.art0[1], w: p.art0[2], h: p.art0[3] } : _furnitureRect(item);
         var b = p.baseRect ? _rotatedLocalRect(item, p.baseRect[0], p.baseRect[1], p.baseRect[2], p.baseRect[3]) : r, n0 = out.length;
         bands(r, b.y + b.h + p.base);
-        for (var k = n0; k < out.length; k++) out[k].part = p.name;
+        for (var k = n0; k < out.length; k++) { out[k].part = p.name; if (p.coversSitters) out[k].coversSitters = true; }
     });
     if (parts.length > 1) many = true;
     if (many || out.length > 1) out.forEach(function(p) { p.clip = true; });
@@ -14532,7 +14717,7 @@ function _volSort(list) {
         for (j = 0; j < near.length; j++) {
             var q = near[j];
             if (q._vf !== fid) continue;  // not in this frame's list
-            if (e._depthSeat && e._depthSeat === q._tallItem) continue;  // the seat hole: the sitter's own piece
+            if (e._depthSeat && e._depthSeat === q._tallItem && !q.coversSitters) continue;  // the seat hole: the sitter's own piece (v0.16: but for parts that hold no seat)
             if (z.vin && z.vin === q._tallItem) continue;  // standing inside it (never in the world: W2): its base line
             var v = dec.get(q);
             if (v === undefined) {
@@ -14602,7 +14787,7 @@ function _drawSortedGroup(list, byNear) {
         for (var i = 0; i < near.length; i++) {
             var e = near[i];
             if (e._drawnIn !== group) continue;
-            if (e._depthSeat === item) { (own || (own = [])).push(e); continue; } // never over the people sitting on it
+            if (e._depthSeat === item && !entity.coversSitters) { (own || (own = [])).push(e); continue; } // never over the people sitting on it
             if (_rectsOverlap(e._depthBox, r)) { (hits || (hits = [])).push(e._depthBox); (who || (who = [])).push(e); }
         }
         if (!hits) return; // nobody behind it: the static copy is already right
@@ -14811,6 +14996,8 @@ var _voStats = { draws: 0, staticBuilds: 0, simSteps: 0, skipped: 0, tallRedraws
 // Office life (v0.9): y-sorted extras (interns, couriers, props), a short
 // "keep drawing at full rate" window and mini-map markers. See VOLifeHost.
 var _lifeExtras = [];
+// v0.16: Host-Caster's hosts in the office (radio/radio-office.js): characters of their own, never in `agents`
+var _radioHosts = window._radioHosts || (window._radioHosts = []);
 var _lifeBusyUntil = 0;
 var _lifeMapMarkers = {};
 window.__voStats = _voStats;
@@ -15100,6 +15287,9 @@ function _simulationStep() {
         if (_lifeExtras[_le] && typeof _lifeExtras[_le].update === 'function') _lifeExtras[_le].update();
     }
     for (var _pp = 0; _pp < _probePeople.length; _pp++) _probePeople[_pp].update();
+    // v0.16: the radio hosts walk and live like the agents; the radio director (hosts, dancing, the studio)
+    for (var _rh = 0; _rh < _radioHosts.length; _rh++) _radioHosts[_rh].update();
+    if (window.VORadioOffice) window.VORadioOffice.step();
     if (window.VOLife && typeof window.VOLife.update === 'function') window.VOLife.update();
     updatePets();
     _worldStep();
@@ -15162,6 +15352,7 @@ function _sceneIsBusy() {
         if (x && (x.busy || (x.targetX !== undefined && (Math.abs(x.targetX - x.x) > 0.5 || Math.abs(x.targetY - x.y) > 0.5)))) return true;
     }
     for (var q = 0; q < _probePeople.length; q++) if (_probePeople[q].x !== _probePeople[q].targetX || _probePeople[q].y !== _probePeople[q].targetY) return true;
+    if (window.VORadioOffice && window.VORadioOffice.busy()) return true;  // v0.16: dancers, hosts walking, a host on air
     if ((_tagVoices.size && !_rxStill()) || _lifeBusyUntil > performance.now() || _rxMovingCount) return true;
     if (window.VOLife && typeof window.VOLife.isBusy === 'function' && window.VOLife.isBusy()) return true;
     for (var key in chatTypewriterState) {
@@ -17284,6 +17475,9 @@ function handleCanvasClick(clientX, clientY, opts) {
             _toggleAgentLauncher(agentHit);
             return true;
         }
+        // v0.16: a radio host opens Host-Caster at that host
+        var hostHit = (touch || min === 0) && window.VORadioOffice ? window.VORadioOffice.hostAt(cx, cy, min) : null;
+        if (hostHit) return window.VORadioOffice.clickHost(hostHit);
         // v0.12 pets: a click or tap on the pet plays a trick (touch: the 44 px box).
         if ((touch || min === 0) && _petClick(cx, cy, min)) return true;
         // The physical desk monitor opens that agent's PC.
@@ -17299,6 +17493,9 @@ function handleCanvasClick(clientX, clientY, opts) {
     if (_closeAgentMenu()) return true;
     // v0.12: last of all, a piece of furniture that reacts to a click (the main button or a tap only).
     if (opts && opts.button) return false;
+    // v0.16: the Radio Studio opens Host-Caster (its station)
+    var studioHit = window.VORadioOffice ? window.VORadioOffice.studioAt(cx, cy, touch) : null;
+    if (studioHit) return window.VORadioOffice.clickStudio(studioHit);
     var rxItem = _reactItemAt(cx, cy, touch);
     return rxItem ? _reactFurniture(rxItem) : false;
 }
@@ -17356,7 +17553,8 @@ canvas.addEventListener('mousemove', function(e) {
     var agent = overBubble ? null : ctlHover ? ctlHover.agent : _agentAtWorld(world.x, world.y, 0);
     if (!agent && !overBubble) { ctlHover = _agentControlAtCanvas(cp.x, cp.y, 32); agent = ctlHover ? ctlHover.agent : null; }
     var lifeHover = !overBubble && window.VOLife && typeof window.VOLife.hover === 'function' ? !!window.VOLife.hover(cp.x, cp.y) : false;
-    var clickable = !!(overBubble || agent || lifeHover || _getAgentPreviewScreenHit(world.x, world.y) || _reactItemAt(world.x, world.y, false));
+    var clickable = !!(overBubble || agent || lifeHover || _getAgentPreviewScreenHit(world.x, world.y) || _reactItemAt(world.x, world.y, false) ||
+        (window.VORadioOffice && (window.VORadioOffice.hostAt(world.x, world.y, 0) || window.VORadioOffice.studioAt(world.x, world.y, false))));
     if (agent !== _hoverAgent) { _hoverAgent = agent; _markSceneDirty(); }
     var cursor = clickable ? 'pointer' : '';
     if (canvas.style.cursor !== cursor && !canvas.style.cursor.match(/crosshair|resize/)) canvas.style.cursor = cursor;
@@ -23040,6 +23238,7 @@ function _renderStackFrame(now) {
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     _perfStart('chatBubbles'); drawAgentActivityChips();
     if (window.VOLife && typeof window.VOLife.drawScreen === 'function') window.VOLife.drawScreen(ctx);
+    if (window.VORadioOffice) window.VORadioOffice.drawScreen();  // v0.16: the hosts' tags, the speaking glow and line
     drawChatBubbles(); _perfEnd('chatBubbles');
     _drawMiniMap();
     if (_chatTooltip) {
@@ -23145,6 +23344,7 @@ function _renderFrame(now) {
     var _view = _cullView();
     _drawOrphanDeskProps(_view);
     _drawMeetingNearChairs(_view);
+    if (window.VORadioStudio) window.VORadioStudio.drawNearChairs(_view);  // v0.16: a studio turned 180
     _perfEnd('deskItems');
     // Night: screens glow in their place, before the people in front of them.
     drawNightScreens();
@@ -23155,7 +23355,7 @@ function _renderFrame(now) {
     // in one y-sort by base line. Everything is already in the static layer
     // in that order; a part is drawn again only over someone behind it.
     var _sorted = [], _stamp = ++_depthStamp;
-    agents.concat(officePets, _lifeExtras, _probePeople).forEach(function(e) {
+    agents.concat(officePets, _lifeExtras, _probePeople, _radioHosts).forEach(function(e) {
         if (_cullEntity(e, _view)) return;
         var z = _depthPrepare(e);
         e._drawnIn = 0;
@@ -23190,6 +23390,7 @@ function _renderFrame(now) {
     _perfStart('chatBubbles'); drawAgentActivityChips();
     // Office life signs and labels: screen space, after the chips, under the bubbles.
     if (window.VOLife && typeof window.VOLife.drawScreen === 'function') window.VOLife.drawScreen(ctx);
+    if (window.VORadioOffice) window.VORadioOffice.drawScreen();  // v0.16: the hosts' tags, the speaking glow and line
     drawChatBubbles(); _perfEnd('chatBubbles');
     _drawMiniMap();
     // Project work tooltip (screen space, under the bubble's indicator)
@@ -24432,6 +24633,8 @@ function _placementOthers(excludeIds, extra) {
 // that blocked them (OE-09, OE-18, W3).
 function _placementProblem(type, x, y, rotation, excludeIds, tol, extra) {
     _placementHit = null;
+    var unique = _uniqueProblem(type, excludeIds, extra);
+    if (unique) return unique;
     var item = { type: type, x: x, y: y, rotation: rotation || 0 };
     var r = _getItemWorldRect(item);
     var wallH = (officeConfig.walls && officeConfig.walls.height) || 70;
@@ -24474,6 +24677,28 @@ function _placementProblem(type, x, y, rotation, excludeIds, tol, extra) {
     if ((FURNITURE_BOUNDS[type] || {}).noCollision) return '';
     // v0.12: after the floor rules (they name what blocks a spot), the pet's bed / bowl must be reachable for it
     return _floorProblem(item, _placementOthers(excludeIds, extra), tol || 0) || _petSpotProblem(item);
+}
+
+// v0.16 modules: a type the manifest marks unique (the Radio Studio) is in an office at most once. The reason, or ''
+// (excludeIds: the pieces being moved; extra: pieces placed with this one, a paste or a layout).
+function _uniqueProblem(type, excludeIds, extra) {
+    var m = FURNITURE_MANIFEST[_mkSplit(type).type] || FURNITURE_MANIFEST[type];
+    if (!m || !m.unique) return '';
+    var base = _mkSplit(type).type, list = (officeConfig.furniture || []).concat(extra || []);
+    for (var i = 0; i < list.length; i++) {
+        var f = list[i];
+        if (f && f.type === base && !(excludeIds && f.id != null && excludeIds.indexOf(f.id) >= 0)) {
+            _placementHit = f.id != null ? _getItemWorldRect(f) : null;
+            return 'One ' + _furnitureLabel(base) + ' per office';
+        }
+    }
+    return '';
+}
+/** The office's piece of a unique type (a module), or null. */
+function _uniqueItemOf(type) {
+    var list = (officeConfig && officeConfig.furniture) || [];
+    for (var i = 0; i < list.length; i++) if (list[i] && list[i].type === type) return list[i];
+    return null;
 }
 
 // Layout templates (office-layouts.js): the first reason one of `items` (the
@@ -24741,6 +24966,8 @@ function handleEditClick(worldX, worldY, screenX, screenY, event) {
         getInteractionSpots();
         saveOfficeConfig();
         try { window.dispatchEvent(new CustomEvent('vo:editor-placed', { detail: { id: newItem.id, type: newItem.type } })); } catch (e) {}
+        // v0.16 modules: one per office: placed, the placement ends and the new piece is selected
+        if (FURNITURE_MANIFEST[newItem.type] && FURNITURE_MANIFEST[newItem.type].unique) { _cancelPlacement(); _selectEditGroup([newItem.id], []); }
         return true;
     }
 
@@ -26076,6 +26303,46 @@ function _acpRefreshList() {
         card.onclick = function() { _acpSelectAgent(agent.id); };
         container.appendChild(card);
     });
+    // v0.16: Host-Caster's hosts in this browser (radio/radio-office.js): their looks and dancing, saved in the office
+    var hosts = window.VORadioOffice ? window.VORadioOffice.studioList() : [];
+    if (!hosts.length) return;
+    var head = document.createElement('div');
+    head.className = 'agent-card-group';
+    head.textContent = 'Radio hosts (Host-Caster)';
+    container.appendChild(head);
+    hosts.forEach(function(h) {
+        var card = document.createElement('div');
+        card.className = 'agent-card agent-card--host' + (h.id === _agentPanelSelectedId ? ' selected' : '');
+        card.dataset.hostId = h.hostId;
+        card.innerHTML =
+            '<span class="agent-card-emoji agent-card-dot" style="background:' + escAttr(h.color) + '"></span>' +
+            '<span class="agent-card-info">' +
+                '<span class="agent-card-name">' + escText(h.name) + '</span>' +
+                '<span class="agent-card-role">Host-Caster host' + (h.saved ? ' \u00b7 own look' : '') + '</span>' +
+            '</span>';
+        card.onclick = function() { _acpSelectHost(h.id); };
+        container.appendChild(card);
+    });
+}
+// v0.16: the host character (Agent Studio edits it like an agent; it is never in `agents`).
+function _acpHostChar(id) {
+    var list = window.VORadioOffice ? window.VORadioOffice.hosts() : [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === id && !list[i]._radioLeaving) return list[i];
+    return null;
+}
+// The person an Agent Studio id names: an agent or a radio host.
+function _acpSubject(id) { return agents.find(function(a) { return a.id === id; }) || _acpHostChar(id); }
+function _acpSelectHost(id) {
+    var h = _acpHostChar(id);
+    if (!h) return;
+    _agentPanelSelectedId = id;
+    _acpRefreshList();
+    _agentPanelEditState = JSON.parse(JSON.stringify({
+        id: h.id, name: h.name, role: 'Host-Caster host', emoji: '', color: h.color, gender: h.gender, branch: 'UNASSIGNED',
+        statusKey: '', deskId: null, appearance: h.appearance || {}, _host: { hostId: h._radioHost.id, color: h._radioHost.color }
+    }));
+    _acpUnsaved = false;
+    _acpBuildEditor(h);
 }
 
 function _acpSelectAgent(agentId) {
@@ -26175,6 +26442,23 @@ function _acpSave() {
     return p;
 }
 function _acpSaveNow(es) {
+    if (es && es._host) {   // v0.16: a radio host
+        _acpSetSaving(true);
+        var look = JSON.parse(JSON.stringify(es.appearance || {}));
+        if (es.color && es.color !== es._host.color) look.shirtColor = es.color; else delete look.shirtColor;
+        return window.VORadioOffice.saveLook(es._host.hostId, { appearance: look, gender: es.gender, dance: look.dance || null }).then(function() {
+            _acpUnsaved = false;
+            if (!_acpSavesWaiting) _acpSetSaving(false);
+            _acpRefreshList();
+            _acpShowToast('Host look saved in this office', 'success');
+            return true;
+        }, function(e) {
+            _acpUnsaved = true;
+            if (!_acpSavesWaiting) _acpSetSaving(false);
+            _acpShowToast('Not saved: ' + ((e && e.message) || 'the office did not answer') + '. Your changes are still here; try Save again.', 'error');
+            return false;
+        });
+    }
 
     // Ensure agents array in officeConfig
     if (!officeConfig.agents) officeConfig.agents = [];
@@ -26288,6 +26572,7 @@ function _acpAutoSave(coalesceKey) {
     var es = _agentPanelEditState;
     if (!es) return;
 
+    if (es._host) return _acpHostEdit(es, coalesceKey);  // v0.16: a radio host
     // Push undo state before applying
     var agent = agents.find(function(a){ return a.id === es.id; });
     if (agent) {
@@ -26335,6 +26620,25 @@ function _acpAutoSave(coalesceKey) {
     // Don't auto-save to localStorage — user must click Save
 }
 
+// v0.16: an edit of a radio host's look: undo history, shown on the character at once, saved with Save.
+function _acpHostEdit(es, coalesceKey) {
+    var h = _acpHostChar(es.id);
+    if (!h) return;
+    var now = Date.now(), last = _acpLastPush;
+    var sameStep = !!(coalesceKey && last && last.agentId === h.id && last.key === coalesceKey && now - last.t < _ACP_COALESCE_MS);
+    if (!sameStep) {
+        var undoStack = _acpUndoStackFor(h.id);
+        undoStack.push(_acpSnapshot(h));
+        if (undoStack.length > 50) undoStack.shift();
+    }
+    _acpLastPush = { agentId: h.id, key: coalesceKey || null, t: now };
+    _acpRedoStackFor(h.id).length = 0;
+    h.color = es.color; h.gender = es.gender;
+    window.VORadioOffice.previewLook(es._host.hostId, { appearance: JSON.parse(JSON.stringify(es.appearance)), gender: es.gender });
+    _acpUnsaved = true;
+    _acpSyncHistoryButtons();
+    _acpUpdatePreview();
+}
 function _acpSyncHistoryButtons() {
     var id = _agentPanelSelectedId;
     var undoBtn = document.getElementById('acp-undo-btn');
@@ -26346,6 +26650,12 @@ function _acpSyncHistoryButtons() {
 
 // Put an undo/redo snapshot back on the live agent and its saved config entry.
 function _acpApplySnapshot(agent, snap) {
+    if (agent && agent._radioHost) {   // v0.16: a radio host: its character only
+        var hl = JSON.parse(JSON.stringify(snap.appearance || {}));
+        agent.color = snap.color || agent.color; agent.gender = snap.gender || agent.gender;
+        window.VORadioOffice.previewLook(agent._radioHost.id, { appearance: hl, gender: agent.gender });
+        return;
+    }
     var desks = snap.desks;
     delete snap.desks;
     delete snap.agentId;
@@ -26363,7 +26673,7 @@ function _acpApplySnapshot(agent, snap) {
 }
 
 function _acpStepHistory(from, to, emptyMsg) {
-    var agent = agents.find(function(a) { return a.id === _agentPanelSelectedId; });
+    var agent = _acpSubject(_agentPanelSelectedId);
     if (!agent) return false;
     if (!from.length) { _acpShowToast(emptyMsg, 'info'); return false; }
     var snap = JSON.parse(from.pop());
@@ -26375,7 +26685,7 @@ function _acpStepHistory(from, to, emptyMsg) {
     if (agent.name && oldName !== agent.name) _deskFollowRename(agent, oldName, agent.name);
     _acpLastPush = null;
     _acpUnsaved = true;
-    _acpSelectAgent(agent.id);
+    if (agent._radioHost) { _acpSelectHost(agent.id); _acpUnsaved = true; } else _acpSelectAgent(agent.id);
     _acpSyncHistoryButtons();
     return true;
 }
@@ -27346,6 +27656,11 @@ function copyEditSelection() {
 // the offset, then the next free spot to the right / below, one tile at a time.
 // Returns the new ids (selected afterwards) or null when nothing fits.
 function _pasteGroup(group, dx, dy) {
+    // v0.16 modules: a copy of a one-per-office piece is never made
+    for (var u = 0; u < group.items.length; u++) {
+        var uw = _uniqueProblem(_mk(group.items[u]), null, group.items.slice(0, u));
+        if (uw) { _editFlash(uw + ': it is not copied'); return null; }
+    }
     var tries = [[dx, dy]];
     for (var n = 1; n <= 12; n++) { tries.push([dx + n * TILE, dy]); tries.push([dx, dy + n * TILE]); tries.push([dx + n * TILE, dy + n * TILE]); }
     for (var t = 0; t < tries.length; t++) {
@@ -27604,6 +27919,7 @@ function setMarqueeMode(on) {
 
 // Editor state for the DOM bits (status bar, toolbar): sent on every change.
 function _notifyEditorState() {
+    _updateCatalogSelection();  // (v0.16: a module's 'Placed' state follows the layout)
     try {
         window.dispatchEvent(new CustomEvent('vo:editor-state', { detail: {
             placing: placingType, wallPhase: wallPlacingPhase, rotation: _placingRotation, snap: editSnapMode,
@@ -27664,14 +27980,22 @@ function _createCatalogPanel() {
             arrow.classList.toggle('is-collapsed', !collapsed);
         });
         section.appendChild(catHeader);
+        if (cat.note) {   // v0.16 Modules: what a module is, one per office
+            var note = document.createElement('p');
+            note.className = 'catalog-note';
+            note.textContent = cat.note;
+            section.appendChild(note);
+            section.classList.add('catalog-section--modules');
+        }
 
         var itemsDiv = document.createElement('div');
         itemsDiv.className = 'catalog-items';
 
         cat.items.forEach(function(item) {
             var btn = document.createElement('div');
-            btn.className = 'catalog-item';
+            btn.className = 'catalog-item' + (item.unique ? ' catalog-item--unique' : '');
             btn.dataset.type = item.type;
+            if (item.hint) btn.title = item.hint;
 
             var iconSpan = document.createElement('span');
             iconSpan.className = 'catalog-icon';
@@ -27684,6 +28008,12 @@ function _createCatalogPanel() {
 
             btn.appendChild(iconSpan);
             btn.appendChild(labelSpan);
+            if (item.unique) {   // v0.16: 'One per office', 'Placed' once it is in the office (_updateCatalogSelection)
+                var badge = document.createElement('span');
+                badge.className = 'catalog-unique';
+                badge.textContent = 'One per office';
+                btn.appendChild(badge);
+            }
             btn.addEventListener('click', function() { _selectCatalogItem(item.type); });
             itemsDiv.appendChild(btn);
             var variants = _catalogVariantUi(btn, item, itemsDiv);   // v0.13: count badge + the variants under the tile
@@ -28226,6 +28556,15 @@ function _showVariantMenu(focus) {
 }
 
 function _selectCatalogItem(type) {
+    // v0.16 modules: one per office; when it is placed already, the tile selects it (and says why)
+    var _um = FURNITURE_MANIFEST[type], _have = _um && _um.unique ? _uniqueItemOf(type) : null;
+    if (_have) {
+        _cancelPlacement();
+        _selectEditGroup([_have.id], []);
+        var _hr = _getItemWorldRect(_have);
+        _editFlash('One ' + _furnitureLabel(type) + ' per office: this is it. Move it or turn it.', _hr);
+        return;
+    }
     placingType = type;
     _placingRotation = 0;
     wallPlacingPhase = 0;
@@ -28457,6 +28796,12 @@ function _updateCatalogSelection() {
             el.classList.add('selected');
         } else {
             el.classList.remove('selected');
+        }
+        // v0.16 modules: a one-per-office piece that is placed says so
+        if (el.classList.contains('catalog-item--unique')) {
+            var placed = !!_uniqueItemOf(el.dataset.type), badge = el.querySelector('.catalog-unique');
+            el.classList.toggle('is-placed', placed);
+            if (badge) badge.textContent = placed ? 'Placed · one per office' : 'One per office';
         }
     });
 }
@@ -30178,6 +30523,11 @@ function _drawMiniMap() {
         }
         ctx.fillStyle = a.color || '#ffd600';
         ctx.beginPath(); ctx.arc(L.x + a.x * L.k, L.y + a.y * L.k, displayW < 520 ? 2.5 : 3, 0, Math.PI * 2); ctx.fill();
+    });
+    // v0.16: the radio hosts (a dark ring round their colour)
+    if (window.VORadioOffice) window.VORadioOffice.miniDots().forEach(function(d) {
+        ctx.fillStyle = d.color; ctx.strokeStyle = 'rgba(0,0,0,0.65)'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(L.x + d.x * L.k, L.y + d.y * L.k, displayW < 520 ? 2.5 : 3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     });
     ctx.strokeStyle = '#ffd600';
     ctx.lineWidth = 1.5;

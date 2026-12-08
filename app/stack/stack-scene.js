@@ -262,7 +262,7 @@
     S.mesh = meshFor;
 
     // ---------- the office state -> stacks ----------
-    var ID = { furniture: 1, wall: 20000, slab: 30000, agent: 100000, pet: 150000, extra: 160000, chair: 200000 };
+    var ID = { furniture: 1, wall: 20000, slab: 30000, agent: 100000, pet: 150000, extra: 160000, host: 170000, chair: 200000 };
     function idFor(kind, idx, ref) {
         var id = ID[kind] + idx;
         st.ids[id] = { kind: kind, ref: ref };

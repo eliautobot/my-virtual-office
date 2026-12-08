@@ -353,6 +353,7 @@
         // v0.12 moves: a signature move at progress sigP (0..1), or its still pose (sigStill)
         var sm = opts.sigMove && typeof _sigMoveSpec === 'function' ? _sigMoveSpec(opts.sigMove) : null;
         if (sm) a._sigMove = { id: sm.id, at: performance.now() - Math.max(0, Math.min(0.999, opts.sigP || 0)) * sm.ms, ms: sm.ms, still: !!opts.sigStill, until: Infinity, preview: true };
+        if (opts.dance && !sm) a._dancePreview = { move: opts.dance.move, t: opts.dance.t, still: !!opts.dance.still };  // v0.16 dancing
         // The office name tag is not part of a look preview. While Agent.draw still
         // paints it, mark the preview like an Office life extra (they skip it); once
         // the tag has its own pass (_agentTagPill) the preview stays a normal agent,
@@ -519,7 +520,8 @@
             // Fit = the largest whole device-pixel scale; 4x-6x = CSS px per art px.
             pose: S.pose, facing: currentFacing(), scale: S.zoom || undefined, view: view,
             time: t, color: s.color, gender: s.gender, name: s.name, emoji: s.emoji, nameTag: true, expression: S.expression,
-            sigMove: sigStage(now), sigP: S.sig ? (now - S.sig.at) / S.sig.ms : 0, sigStill: reducedMotion()
+            sigMove: sigStage(now), sigP: S.sig ? (now - S.sig.at) / S.sig.ms : 0, sigStill: reducedMotion(),
+            dance: danceStage(now)
         });
         if (r && S.stage) S.stage.dataset.scale = String(r.scale);
     }
@@ -1429,7 +1431,34 @@
     }
 
     // Identity: a strip above the stage on desktop, the Details category on a phone.
+    function isHost() { return !!(S.agent && S.agent._radioHost); }
+    // v0.16: a radio host's identity is Host-Caster's (its name, voice, energy and humour): shown, not edited here
+    function hostIdentityBlock() {
+        var s = es(), h = S.agent._radioHost;
+        var box = el('div', 'st-identity st-identity--host');
+        var row = el('div', 'st-id-row');
+        var dot = el('span', 'st-host-dot');
+        dot.style.background = h.color;
+        row.appendChild(dot);
+        var who = el('div', 'st-host-who');
+        who.appendChild(el('strong', '', s.name || 'Host'));
+        who.appendChild(el('span', 'st-host-sub', 'Host-Caster host \u00b7 energy ' + (h.energy || 3) + ' of 5, humour ' + (h.humor || 3) + ' of 5'));
+        row.appendChild(who);
+        box.appendChild(row);
+        box.appendChild(el('p', 'st-host-note', 'Name, voice and station come from Host-Caster. The look and the dancing are kept in this office for everyone who sees this host.'));
+        var reset = button('vo-btn--ghost st-host-reset', 'Back to the colour look', 'sparkle', 'The look made from the host\u2019s colour in Host-Caster');
+        reset.addEventListener('click', function () {
+            if (!window.VORadioOffice) return;
+            window.VORadioOffice.resetLook(h.id).then(function () {
+                call('_acpSelectHost', S.agent.id);
+                call('_acpShowToast', 'Back to the look made from the host\u2019s colour', 'success');
+            }).catch(function (e) { call('_acpShowToast', 'Not reset: ' + (e && e.message ? e.message : e), 'error'); });
+        });
+        box.appendChild(reset);
+        return box;
+    }
     function identityBlock() {
+        if (isHost()) return hostIdentityBlock();
         var s = es();
         var agent = S.agent;
         var box = el('div', 'st-identity');
@@ -1643,7 +1672,77 @@
         b.addEventListener('click', playSig);
         return b;
     }
+    // v0.16 dancing (radio/radio-moves.js, radio-core.js): how this person dances while Host-Caster plays. The music
+    // picks the style; the personality says how much and how silly; a favourite move comes up more often when it fits.
+    var DANCE = window.VORadioCore ? window.VORadioCore.PERSONALITIES : [];
+    var DMOVES = window.VORadioMoves ? window.VORadioMoves.pickable() : [];
+    function danceVal() { var d = A() && A().dance; return d && typeof d === 'object' ? d : {}; }
+    function setDance(key, v) { edit('dance:' + key, function (st, a) { var d = Object.assign({ personality: 'auto', favorite: 'auto' }, a.dance || {}); d[key] = v; a.dance = d; }); }
+    function danceResolved() {
+        var who = S.agent || {};
+        if (!window.VORadioCore) return null;
+        var host = who._radioHost ? { energy: who._radioHost.energy, humor: who._radioHost.humor } : null;
+        return window.VORadioCore.personality(host ? who._radioHost.id : who.id, danceVal(), host, DMOVES.map(function (m) { return m.id; }));
+    }
+    function playDance() {
+        var fav = danceVal().favorite, r = danceResolved();
+        var id = fav && fav !== 'auto' ? fav : (r && (r.fav || r.autoFav)) || 'bounce';
+        var m = window.VORadioMoves && window.VORadioMoves.spec(id);
+        if (!m) return;
+        if (m.seated === 'only' && S.pose !== 'type' && S.pose !== 'idle') setPose('type');
+        else if (m.seated === 'no' && S.pose !== 'stand') setPose('stand');
+        S.dance = { id: id, at: performance.now(), beats: Math.max(8, m.beats * 2), bpm: 118 };
+        var tick = function (now) {
+            if (!S.dance || !S.stageCanvas || !S.stageCanvas.isConnected) { drawStage(performance.now()); return; }
+            if (!(S.playing && !reducedMotion())) drawStage(now);
+            requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+    }
+    function danceStage(now) {
+        if (!S.dance) return null;
+        var t = (now - S.dance.at) / (60000 / S.dance.bpm);
+        if (t >= S.dance.beats) { S.dance = null; return null; }
+        return { move: S.dance.id, t: t, still: reducedMotion() };
+    }
+    function panelDance(p) {
+        var who = isHost() ? 'this host' : 'this agent';
+        p.appendChild(tileGroup({
+            key: 'dancePersonality', title: 'Dancing', view: 'body', tileCls: 'st-tiles--body',
+            hint: 'While Host-Caster plays in this browser, ' + who + ' may dance when free: the music sets the style (mellow, groove, dance, rock, latin) and how big; the personality how much and how silly. Working agents only nod; nobody dances in a meeting.',
+            options: ['auto'].concat(DANCE.map(function (d) { return d.id; })),
+            value: function () { var v = danceVal().personality; return DANCE.some(function (d) { return d.id === v; }) ? v : 'auto'; },
+            label: function (id) {
+                if (id === 'auto') { var r = danceResolved(); return 'Auto' + (r ? ': energy ' + r.energy + ', silly ' + r.silly : ''); }
+                var d = DANCE.filter(function (x) { return x.id === id; })[0];
+                return d ? d.label : id;
+            },
+            // each tile shows a typical move of that personality, caught on the beat
+            state: function (id) {
+                var rep = { shy: 'headnod', chill: 'sway', groovy: 'bounce', party: 'ravehands', showoff: 'sprinkler' }[id];
+                if (!rep) { var r = danceResolved(); rep = (r && (r.fav || r.autoFav)) || 'bounce'; }
+                var m = window.VORadioMoves && window.VORadioMoves.spec(rep);
+                if (m && m.seated === 'only') rep = 'snaps';
+                return { dance: { move: rep, t: rep === 'ravehands' ? 0.5 : rep === 'sprinkler' ? 1.05 : 0.02, still: false } };
+            },
+            pick: function (id) { setDance('personality', id); playDance(); }
+        }));
+        var f = field('Favourite move', { hint: 'Comes up more often when it fits the music.' });
+        var sel = el('select', 'st-select st-dance-fav');
+        var o0 = el('option', '', 'Auto (picked for ' + who + ')'); o0.value = 'auto'; sel.appendChild(o0);
+        DMOVES.forEach(function (m) { var o = el('option', '', m.label + (m.silly ? ' (silly)' : '')); o.value = m.id; sel.appendChild(o); });
+        sel.value = danceVal().favorite && DMOVES.some(function (m) { return m.id === danceVal().favorite; }) ? danceVal().favorite : 'auto';
+        sel.addEventListener('change', function () { setDance('favorite', sel.value); playDance(); });
+        f.appendChild(sel);
+        var play = button('vo-btn--ghost st-danceplay', 'Dance', 'st-play', 'Play the favourite move on a beat');
+        play.addEventListener('click', playDance);
+        f.appendChild(play);
+        p.appendChild(f);
+        S.syncers.push(function () { if (document.activeElement !== sel) sel.value = danceVal().favorite && DMOVES.some(function (m) { return m.id === danceVal().favorite; }) ? danceVal().favorite : 'auto'; });
+    }
     function panelMoves(p) {
+        if (isHost()) { panelDance(p); return; }   // a host has no signature move (those are for agents' wins)
+        panelDance(p);
         p.appendChild(tileGroup({
             key: 'signatureMove', title: 'Signature move', view: 'body', tileCls: 'st-tiles--body',
             hint: 'Played in the office on a real win: a task or a project finished, or back on track (Office life celebrations).',
@@ -1796,8 +1895,9 @@
         b.title = n ? 'Randomize keeps ' + n + ' part' + (n === 1 ? '' : 's') : 'Choose what Randomize keeps';
     }
 
+    var HOST_HIDDEN = { voice: 1, details: 1, advanced: 1 };
     function showCat(id) {
-        var cats = CATS.filter(function (c) { return !c.phoneOnly || S.phone; });
+        var cats = CATS.filter(function (c) { return (!c.phoneOnly || S.phone) && !(isHost() && HOST_HIDDEN[c.id]); });
         if (!cats.some(function (c) { return c.id === id; })) id = 'looks';
         S.cat = id;
         var tabs = S.col.querySelectorAll('.st-cat');
@@ -1834,6 +1934,7 @@
         CATS.forEach(function (c) {
             if (c.phoneOnly && !S.phone) return;
             if (c.id === 'advanced' && !S.phone) return; // desktop: footer link
+            if (isHost() && HOST_HIDDEN[c.id]) return;   // v0.16: Host-Caster keeps a host's voice and details
             var t = el('button', 'st-cat');
             t.type = 'button';
             t.id = 'st-cat-' + c.id;
@@ -1861,7 +1962,7 @@
 
     function buildFooter() {
         var bar = el('div', 'st-footer');
-        if (!S.phone) {
+        if (!S.phone && !isHost()) {
             var adv = button('vo-btn--ghost st-adv-link', 'Advanced', 'gear', 'Runtime link, ids and delete');
             adv.setAttribute('aria-pressed', 'false');
             adv.addEventListener('click', function () { showCat(S.cat === 'advanced' ? 'looks' : 'advanced'); });

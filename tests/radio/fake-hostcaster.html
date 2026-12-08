@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Host-Caster (test double)</title>
+<style>body { margin: 0; font: 13px system-ui, sans-serif; background: #15161c; color: #e0e0e0; } #v { padding: 12px; }</style>
+</head>
+<body>
+<div id="v">Host-Caster test double</div>
+<script>
+// A stand-in for Host-Caster's office copy, for the office's tests (tests/radio). It talks the office protocol exactly
+// as docs/APPS.md and the radio studio contract say (postMessage to the parent, source 'hostcaster', protocol 1):
+//   status  { playing, talking, title, artist, version, caps: { hosts: 1, groove: 1 }, account, station, phase, onAir,
+//             hosts: [ { id, name, color, energy, humor, lead } ], speaking: { hostId, text } | null, genre }
+//           on every change and once a second;
+//   groove  { at, bpm, period, lastBeat, energy, bass, brightness, section, style, locked, confidence } ~10 a second
+//           while music plays; one { bpm: null, energy: 0 } when it stops.
+// The test drives it through window.__hc: set(statusFields), old() (an older copy: no caps, no new fields),
+// groove(opts) / grooveOff(), inbox (what the office sent: hello, open, duck).
+(function () {
+  'use strict';
+  var st = { playing: false, talking: false, title: '', artist: '', version: '9.9.9-test' };
+  var modern = true, tick = null, gtimer = null, G = null, t0 = Date.now();
+  var inbox = [];
+  function post(msg) { window.parent.postMessage(Object.assign({ source: 'hostcaster', protocol: 1 }, msg), location.origin); }
+  function status() {
+    var m = { type: 'status', playing: !!st.playing, talking: !!st.talking, title: st.title || '', artist: st.artist || '', version: st.version };
+    if (modern) {
+      m.caps = { hosts: 1, groove: 1 };
+      m.account = st.account || 'none';
+      m.station = st.station || null;
+      m.phase = st.phase || 'off';
+      m.onAir = !!st.onAir;
+      m.hosts = m.account === 'ok' ? (st.hosts || []) : [];
+      m.speaking = st.speaking || null;
+      if (st.genre) m.genre = st.genre;
+    }
+    post(m);
+    document.getElementById('v').textContent = JSON.stringify(m);
+  }
+  function grooveMsg() {
+    if (!G) return;
+    var now = Date.now(), period = 60000 / G.bpm;
+    var k = Math.floor((now - G.start) / period), lastBeat = G.start + k * period + (G.jitter ? (Math.random() - 0.5) * G.jitter : 0);
+    var e = typeof G.energy === 'function' ? G.energy(now) : G.energy;
+    post({ type: 'groove', at: now, bpm: G.bpm, period: period, lastBeat: Math.round(lastBeat), energy: e, bass: G.bass != null ? G.bass : e,
+      brightness: G.brightness != null ? G.brightness : 0.5, section: G.section || 'steady', style: G.style || 'groove', locked: G.locked !== false,
+      confidence: G.confidence != null ? G.confidence : 0.9 });
+  }
+  window.addEventListener('message', function (e) {
+    if (e.source !== window.parent || !e.data || e.data.source !== 'vo') return;
+    inbox.push(e.data);
+  });
+  window.__hc = {
+    set: function (fields) { Object.assign(st, fields || {}); status(); },
+    old: function () { modern = false; status(); },
+    modern: function () { modern = true; status(); },
+    groove: function (opts) {
+      opts = opts || {};
+      G = Object.assign({ bpm: 120, style: 'groove', energy: 0.7, section: 'steady', locked: true, start: opts.start || Date.now() }, opts);
+      if (!gtimer) gtimer = setInterval(grooveMsg, 100);
+      grooveMsg();
+    },
+    section: function (name) { if (G) { G.section = name; grooveMsg(); } },
+    grooveOff: function () {
+      if (gtimer) { clearInterval(gtimer); gtimer = null; }
+      G = null;
+      post({ type: 'groove', at: Date.now(), bpm: null, period: null, lastBeat: null, energy: 0, bass: 0, brightness: 0, section: 'calm', style: 'other', locked: false, confidence: 0 });
+    },
+    inbox: inbox,
+    state: function () { return { st: st, modern: modern, groove: G }; }
+  };
+  post({ type: 'ready', version: st.version });
+  status();
+  tick = setInterval(status, 1000);
+})();
+</script>
+</body>
+</html>

@@ -12,9 +12,25 @@ The app stores personal layouts in `${VO_STATUS_DIR}/layouts`. In Docker's defau
 
 ## Room templates
 
-The Layouts tab also offers eight read-only room templates, listed after your own layouts with a drawn preview: **4-desk pod**, **Desk row**, **Meeting room** (with walls), **Meeting corner**, **Kitchenette**, **Lounge**, **Reception** and **Game corner**. Placing one works like placing any layout. When a room does not fit the office, **Expand office to fit** grows the office first.
+The Layouts tab also offers nine read-only room templates, listed after your own layouts with a drawn preview: **4-desk pod**, **Desk row**, **Meeting room** (with walls), **Meeting corner**, **Kitchenette**, **Lounge**, **Reception**, **Game corner** and **Radio studio** (the Radio Studio module in a room of its own). Placing one works like placing any layout. When a room does not fit the office, **Expand office to fit** grows the office first.
 
 Templates are defined in `app/layout_library.py` (`ROOM_TEMPLATES`). Their ids start with `room-`; they are served as `"source": "template"`, `"readOnly": true` assets and cannot be overwritten or deleted. Wall-mounted items are left out of templates so they can go anywhere on the floor.
+
+## Modules
+
+A module is a whole space for one use, placed as a single piece from **Edit office > Modules**, the first group in
+the furniture palette. The first is the **Radio Studio**, Host-Caster's desk for its hosts (see
+[APPS.md](APPS.md#the-radio-studio-the-hosts-and-dancing-016)). Modules are ordinary furniture items in the layout:
+they are saved and loaded with it, turned with the rotation buttons, and included in layouts and templates. Each
+module is one per office:
+
+- the palette marks it *One per office*, or *Placed · one per office* once it is in the office; choosing it again
+  selects and flashes the one already placed;
+- placing, pasting or adding a layout that would make a second one is refused, with a message saying why;
+- a layout from elsewhere that already has one is refused in the same way (`placementCheck` code `unique`).
+
+In `FURNITURE_MANIFEST` (game.js) a module has `module: '<name>'` and `unique: true`. The check is
+`_uniqueProblem(type)` in game.js, with `uniqueProblem(asset)` in `office-layouts.js` for layouts.
 
 ## Format
 
