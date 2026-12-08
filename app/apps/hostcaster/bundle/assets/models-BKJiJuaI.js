@@ -1,0 +1,1 @@
+import{U as e}from"./components-Vz04Dkgv.js";import{r as t,t as n}from"./status-CkncJVmd.js";import{n as r}from"./modelShare-PndTK__D.js";var i=()=>Object.fromEntries(n().map(e=>[`${e.kind}:${e.id}`,e.status])),a=e(()=>({statuses:i(),share:r.state}));t(()=>a.setState({statuses:i()})),r.on(e=>a.setState({share:e}));export{a as t};

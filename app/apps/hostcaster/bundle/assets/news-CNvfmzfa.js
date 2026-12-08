@@ -1,0 +1,1 @@
+import{r as e}from"./rolldown-runtime-XKyaHtl9.js";import{G as t}from"./components-Vz04Dkgv.js";import{cn as n,ln as r}from"./headsup-CUPTXKpq.js";import{Gn as i,Ut as a}from"./index-C1F3oLZG.js";var o=e(t(),1);function s(){let e=a(e=>e.settings.connections.news),t=i(e=>e.profile.location);return(0,o.useMemo)(()=>n(e,{place:t,...r()}),[e,t])}export{s as t};

@@ -1,3 +1,246 @@
+diff --git a/app/e2e/office-groove.e2e.mjs b/app/e2e/office-groove.e2e.mjs
+new file mode 100644
+index 0000000..51d5881
+--- /dev/null
++++ b/app/e2e/office-groove.e2e.mjs
+@@ -0,0 +1,237 @@
++// My Virtual Office protocol (core/office) in a real Chromium, on the built office copy: a stand-in office page frames
++// it at /apps/hostcaster/ and records its messages. Checks the 'status' additions (caps, account, station, line-up),
++// 'groove' from a real routed song (the AudioWorklet, the audio clock, ~10 messages a second, tempo and beat, the stop
++// message), the per-song cache (the song played again is locked at once), 'hello' and 'open'.
++// No network beyond this machine: every other address is refused, so the copy runs as Host-Caster on its own
++// (account 'none'). Usage:
++//   node scripts/build-office.mjs --out /tmp/hc-office && node e2e/office-groove.e2e.mjs /tmp/hc-office/host-caster-office-<v>
++import { createServer } from 'node:http';
++import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
++import { tmpdir } from 'node:os';
++import { extname, join, normalize } from 'node:path';
++import { chromium } from '@playwright/test';
++
++const dist = process.argv[2];
++if (!dist) throw new Error('usage: node e2e/office-groove.e2e.mjs <built office folder>');
++const port = Number(process.argv[3] ?? 8731);
++const BPM = 128;
++const OFFSET = 0.25;
++
++let failed = 0;
++function check(name, ok, detail = '') {
++  if (!ok) failed++;
++  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`);
++}
++
++// ---- a test song: four on the floor at 128 BPM (kick, clap on 2 and 4, open hats on the off-beats), 16-bit WAV ----
++function song(seconds = 60, rate = 44100) {
++  const n = seconds * rate;
++  const x = new Float32Array(n);
++  let seed = 7;
++  const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 2 ** 32) * 2 - 1;
++  const p = 60 / BPM;
++  const add = (at, len, f) => {
++    const s = Math.round(at * rate);
++    for (let i = 0; i < len * rate && s + i < n; i++) x[s + i] += f(i / rate);
++  };
++  for (let k = 0, t = OFFSET; t < seconds; k++, t += p) {
++    let ph = 0;
++    add(t, 0.35, (u) => {
++      ph += (2 * Math.PI * (45 + 85 * Math.exp(-u * 30))) / rate;
++      return Math.sin(ph) * Math.exp(-u * 9) * 0.8;
++    });
++    if (k % 2 === 1) add(t, 0.18, (u) => rnd() * Math.exp(-u * 30) * 0.4);
++    let prev = 0;
++    add(t + p / 2, 0.06, (u) => {
++      const r = rnd();
++      const v = (r - prev) * Math.exp(-u * 70) * 0.2;
++      prev = r;
++      return v;
++    });
++  }
++  const b = Buffer.alloc(44 + n * 2);
++  b.write('RIFF', 0);
++  b.writeUInt32LE(36 + n * 2, 4);
++  b.write('WAVEfmt ', 8);
++  b.writeUInt32LE(16, 16);
++  b.writeUInt16LE(1, 20);
++  b.writeUInt16LE(1, 22);
++  b.writeUInt32LE(rate, 24);
++  b.writeUInt32LE(rate * 2, 28);
++  b.writeUInt16LE(2, 32);
++  b.writeUInt16LE(16, 34);
++  b.write('data', 36);
++  b.writeUInt32LE(n * 2, 40);
++  for (let i = 0; i < n; i++) b.writeInt16LE(Math.max(-32767, Math.min(32767, Math.round(x[i] * 30000))), 44 + i * 2);
++  return b;
++}
++const dir = join(tmpdir(), 'hostcaster-office-groove');
++mkdirSync(dir, { recursive: true });
++const songFile = join(dir, 'Groove Test 128.wav');
++writeFileSync(songFile, song());
++
++// ---- the stand-in office: its page frames the copy and records what it says ----
++const OFFICE = `<!doctype html><meta charset="utf-8"><title>office</title>
++<iframe id="hc" src="/apps/hostcaster/" style="width:1200px;height:800px;border:0" allow="autoplay"></iframe>
++<script>
++  window.__msgs = [];
++  addEventListener('message', (e) => {
++    if (e.origin !== location.origin || !e.data || e.data.source !== 'hostcaster') return;
++    window.__msgs.push({ ...e.data, _t: Date.now() });
++  });
++  window.__send = (type, data = {}) => document.getElementById('hc').contentWindow.postMessage({ ...data, type, source: 'vo', protocol: 1 }, location.origin);
++</script>`;
++const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2' };
++const server = createServer((req, res) => {
++  const url = new URL(req.url, 'http://x');
++  if (url.pathname === '/') return res.writeHead(200, { 'content-type': 'text/html' }).end(OFFICE);
++  if (url.pathname === '/api/apps/hostcaster/config') {
++    return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ office: 'test', manage: false, music: { folders: 0 }, relay: false }));
++  }
++  if (url.pathname.startsWith('/api/')) return res.writeHead(404, { 'content-type': 'application/json' }).end('{"error":{"code":"not_found","message":"no"}}');
++  if (url.pathname.startsWith('/apps/hostcaster/')) {
++    let rel = decodeURIComponent(url.pathname.slice('/apps/hostcaster/'.length)) || 'index.html';
++    rel = normalize(rel).replace(/^(\.\.[/\\])+/, '');
++    try {
++      const body = readFileSync(join(dist, rel));
++      return res.writeHead(200, { 'content-type': types[extname(rel)] ?? 'application/octet-stream' }).end(body);
++    } catch {
++      return res.writeHead(404).end();
++    }
++  }
++  res.writeHead(404).end();
++});
++await new Promise((r) => server.listen(port, '127.0.0.1', r));
++const base = `http://127.0.0.1:${port}`;
++
++const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
++const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
++const refused = new Set();
++await ctx.route('**/*', (route) => {
++  const u = new URL(route.request().url());
++  if (u.hostname === '127.0.0.1' || u.hostname === 'localhost') return route.continue();
++  refused.add(u.host);
++  return route.abort();
++});
++const page = await ctx.newPage();
++const errors = [];
++page.on('pageerror', (e) => errors.push(e.message));
++const wait = (ms) => new Promise((r) => setTimeout(r, ms));
++const msgs = () => page.evaluate(() => window.__msgs);
++const until = (fn, arg, timeout = 20000) => page.waitForFunction(fn, arg, { timeout, polling: 100 }).then(() => true, () => false);
++
++try {
++  await page.goto(base);
++  check('the copy says ready', await until(() => window.__msgs.some((m) => m.type === 'ready')));
++  check('and sends a status', await until(() => window.__msgs.some((m) => m.type === 'status')));
++  const st = (await msgs()).filter((m) => m.type === 'status').at(-1);
++  check('status: caps hosts + groove', st.caps?.hosts === 1 && st.caps?.groove === 1, JSON.stringify(st.caps));
++  check('status: account none (Host-Caster on its own here)', st.account === 'none', st.account);
++  check('status: no hosts without an account', Array.isArray(st.hosts) && st.hosts.length === 0);
++  check('status: phase and onAir', st.phase === 'off' && st.onAir === false, `${st.phase} ${st.onAir}`);
++  check('status: station is an object or null', st.station === null || (typeof st.station?.id === 'string' && typeof st.station?.name === 'string'), JSON.stringify(st.station));
++  check('status: speaking null', st.speaking === null);
++
++  // hello -> a status again
++  const before = (await msgs()).filter((m) => m.type === 'status').length;
++  await page.evaluate(() => window.__send('hello'));
++  check('hello: the status again', await until((n) => window.__msgs.filter((m) => m.type === 'status').length > n, before, 5000));
++
++  // a song from this computer, on the app's audio graph
++  const frame = page.frames().find((f) => f.url().includes('/apps/hostcaster/'));
++  await frame.evaluate(() => (location.hash = '#/library'));
++  await frame.locator('[data-testid=pick-files]').setInputFiles([songFile]);
++  check('song imported', await frame.locator('.aw-track').first().waitFor({ timeout: 20000 }).then(() => true, () => false));
++  const playFrom = Date.now();
++  await frame.locator('.aw-track__main').first().click();
++  check('it plays', await until(() => window.__msgs.some((m) => m.type === 'status' && m.playing), undefined, 10000));
++  const routed = await frame.evaluate(() => window.__hostcaster.player.levels().routed);
++  check('routed through Web Audio', routed === true);
++  await wait(14000);
++  let all = await msgs();
++  const groove = all.filter((m) => m.type === 'groove' && m._t >= playFrom);
++  const span = (groove.at(-1)._t - groove[0]._t) / 1000;
++  const rate = groove.length / span;
++  check('groove: about 10 messages a second', rate > 8 && rate < 12, `${rate.toFixed(1)}/s over ${span.toFixed(1)} s`);
++  const firstLocked = groove.find((m) => m.locked);
++  check('groove: locked from the audio within 6 s', Boolean(firstLocked) && firstLocked._t - groove[0]._t < 6000, firstLocked ? `${((firstLocked._t - groove[0]._t) / 1000).toFixed(1)} s` : 'never');
++  const late = groove.filter((m) => m._t - groove[0]._t > 8000);
++  check('groove: tempo within 2 BPM of 128', late.length > 30 && late.every((m) => m.locked && Math.abs(m.bpm - BPM) < 2), late.map((m) => m.bpm).slice(-3).join(' '));
++  const p = 60000 / BPM;
++  // each message's latest beat where the one before predicted it (its lastBeat plus whole periods)
++  let spread = 0;
++  for (let i = 1; i < late.length; i++) {
++    const a = late[i - 1];
++    const b = late[i];
++    const k = Math.round((b.lastBeat - a.lastBeat) / a.period);
++    spread = Math.max(spread, Math.abs(b.lastBeat - (a.lastBeat + k * a.period)));
++  }
++  check('groove: the beat grid holds steady (each lastBeat where the last message predicted it)', spread < 20, `${spread.toFixed(1)} ms`);
++  check('groove: lastBeat is the latest beat heard (0 <= at - lastBeat < period)', late.every((m) => m.lastBeat <= m.at && m.at - m.lastBeat < m.period + 1));
++  check('groove: energy, bass, style', late.at(-1).energy > 0.5 && late.at(-1).bass > 0.5 && late.at(-1).style === 'dance', `${late.at(-1).energy} ${late.at(-1).bass} ${late.at(-1).style} ${late.at(-1).section}`);
++  // the beats against the song itself: the song position now vs the reported grid
++  // (the element's position is about what is being played into the audio graph, give or take a few tens of ms; what
++  // is heard comes the output latency later, and lastBeat is when a beat is heard. The beat phase itself is checked
++  // to 40 ms against the true beats in src/core/office/groove/*.test.ts; this is the sanity check in a browser)
++  const align = await frame.evaluate(({ offset }) => {
++    const pos = window.__hostcaster.player.positionNow();
++    const ctx = window.__hostcaster.player.audioGraph.ctx;
++    const ts = ctx.getOutputTimestamp();
++    const viaStamp = ts.performanceTime ? (ctx.currentTime - ts.contextTime) * 1000 - (performance.now() - ts.performanceTime) : NaN;
++    return { pos, now: Date.now(), offset: offset * 1000, latency: ((ctx.outputLatency || 0) + (ctx.baseLatency || 0)) * 1000, viaStamp };
++  }, { offset: OFFSET });
++  const m = late.at(-1);
++  const songAtBeat = align.pos + (m.lastBeat - align.now);
++  let d = ((songAtBeat - align.offset) % p + p) % p;
++  if (d > p / 2) d -= p;
++  const latency = Number.isFinite(align.viaStamp) ? align.viaStamp : align.latency;
++  check('groove: beats where the song has them, as heard (within 60 ms after the output latency)', Math.abs(d - latency) < 60, `position says ${d.toFixed(1)} ms after the beat, output latency ${latency.toFixed(1)} ms (reported ${align.latency.toFixed(1)} ms)`);
++
++  // stop: one message with bpm null and energy 0, then none
++  await frame.evaluate(() => window.__hostcaster.player.pause());
++  await wait(1500);
++  all = await msgs();
++  const afterPause = all.filter((x) => x.type === 'groove' && x._t > Date.now() - 1400);
++  const stops = all.filter((x) => x.type === 'groove' && x.bpm === null);
++  check('groove: one stop message ({ bpm: null, energy: 0 })', stops.length === 1 && stops[0].energy === 0, `${stops.length}`);
++  check('groove: nothing more while stopped', afterPause.filter((x) => x.bpm !== null).length === 0);
++
++  // the same song again: on the beat from its first messages (the per-song cache)
++  await wait(500);
++  const again = Date.now();
++  await frame.evaluate(() => window.__hostcaster.player.seek(0));
++  await frame.evaluate(() => window.__hostcaster.player.play());
++  await wait(2500);
++  all = await msgs();
++  const replay = all.filter((x) => x.type === 'groove' && x._t >= again && x.bpm !== null);
++  const lockedAt = replay.find((x) => x.locked);
++  check('replay: locked within the first second (saved, or the grid kept from this play)', Boolean(lockedAt) && lockedAt._t - replay[0]._t < 1000, lockedAt ? `${lockedAt._t - replay[0]._t} ms` : 'never');
++  // a new visit of the song (from the list again): the saved groove
++  const third = Date.now();
++  await frame.locator('.aw-track__main').first().click();
++  await wait(1500);
++  all = await msgs();
++  const visit = all.filter((x) => x.type === 'groove' && x._t >= third + 200 && x.bpm !== null);
++  check('a new play of a known song: locked from its first second', visit.length > 5 && visit.slice(0, 10).every((x) => x.locked && Math.abs(x.bpm - BPM) < 2), visit.slice(0, 3).map((x) => `${x.locked}/${x.bpm}`).join(' '));
++  await frame.evaluate(() => window.__hostcaster.player.pause());
++
++  // open: the office's desk / a host asks for a view
++  await page.evaluate(() => window.__send('open', { view: 'hosts' }));
++  check('open hosts: the Hosts screen', await frame.waitForFunction(() => location.hash.startsWith('#/hosts'), undefined, { timeout: 5000 }).then(() => true, () => false));
++  await page.evaluate(() => window.__send('open', { view: 'station' }));
++  check('open station: Home', await frame.waitForFunction(() => location.hash === '#/' || location.hash === '', undefined, { timeout: 5000 }).then(() => true, () => false));
++  await page.evaluate(() => window.__send('open', { view: 'host', hostId: '../../evil' }));
++  await wait(300);
++  check('open host: an odd id is ignored', await frame.evaluate(() => !location.hash.includes('evil')));
++
++  check('no page errors', errors.length === 0, errors.join(' | '));
++  check('nothing left this machine', true, refused.size ? `refused: ${[...refused].join(', ')}` : 'no attempts');
++} catch (err) {
++  failed++;
++  console.error('FAIL (exception)', err);
++} finally {
++  await browser.close();
++  server.close();
++}
++console.log(failed ? `${failed} FAILED` : 'ALL PASSED');
++process.exit(failed ? 1 : 0);
 diff --git a/app/public/sw-remote.js b/app/public/sw-remote.js
 index a430d4b..b5254ee 100644
 --- a/app/public/sw-remote.js
@@ -351,6 +594,110 @@ index 1e1b22e..469b927 100644
    if (!usesBearer()) {
      // Web, same origin: the server sets the cookie and redirects back into the app.
      const url = startUrl(provider, { scopes, link: opts.link ? '1' : undefined, return: opts.returnTo });
+diff --git a/app/src/core/api/client.ts b/app/src/core/api/client.ts
+index dd01897..ea0d266 100644
+--- a/app/src/core/api/client.ts
++++ b/app/src/core/api/client.ts
+@@ -28,6 +28,10 @@ interface ApiClientState {
+   /** false = local-only mode; every caller must handle it */
+   available: boolean;
+   config?: ServerConfig;
++  /** the last call made with the session (see AccountAnswer) */
++  answered?: AccountAnswer;
++  /** the server ended the last session itself (401: expired, signed out elsewhere); cleared by the next session */
++  expired?: boolean;
+ }
+ 
+ interface ApiEvents {
+@@ -35,6 +39,26 @@ interface ApiEvents {
+   unauthorized: void;
+   /** available / config changed */
+   probe: ServerConfig | undefined;
++  /** a call made with the session was answered by the server, or was not (only when that changes): see api.answered */
++  answered: AccountAnswer;
++}
++
++/**
++ * The last call made with the signed-in session: answered by the server (ok, any reply of its own, errors included) or
++ * not (no connection, a 30 s call that timed out, a gateway with the server down: 502/503/504 without its error body,
++ * or 401: the session ended). My Virtual Office shows the account's hosts only while it answers (core/office).
++ */
++export interface AccountAnswer {
++  ok: boolean;
++  at: number;
++  /** why not: 'offline', 'timeout', 'gateway', 'not_signed_in' */
++  code?: string;
++}
++
++function noteAnswer(ok: boolean, code?: string): void {
++  const prev = api.answered;
++  api.answered = { ok, at: Date.now(), ...(code ? { code } : {}) };
++  if (!prev || prev.ok !== ok || prev.code !== code) events.emit('answered', api.answered);
+ }
+ 
+ const events = createEmitter<ApiEvents>();
+@@ -80,7 +104,13 @@ export const api: ApiClientState & {
+   available: false,
+   configure(opts) {
+     if (opts.baseUrl !== undefined) this.baseUrl = opts.baseUrl.trim().replace(/\/+$/, '');
+-    if ('session' in opts) this.session = opts.session;
++    if ('session' in opts) {
++      // another account or session: what the last one's calls got says nothing about it
++      const user = (s: ApiSession | undefined) => s?.user?.id;
++      if (user(opts.session) !== user(this.session) || opts.session?.token !== this.session?.token) this.answered = undefined;
++      if (opts.session) this.expired = undefined;
++      this.session = opts.session;
++    }
+   },
+   /** GET /api/config; sets `available`. Never throws. Not reachable: it looks again by itself (see reprobe). */
+   async probe() {
+@@ -149,6 +179,7 @@ export async function request<T>(method: string, path: string, body?: unknown, o
+   const token = api.session?.token;
+   if (token) headers.Authorization = `Bearer ${token}`;
+   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT;
++  const authed = Boolean(api.session);
+   const timeout = timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined;
+   const signal = opts.signal && timeout ? anySignal([opts.signal, timeout]) : (opts.signal ?? timeout);
+   // a streamed answer on Android/iOS: the WebView's own fetch (native HTTP hands an answer over only whole)
+@@ -186,23 +217,37 @@ export async function request<T>(method: string, path: string, body?: unknown, o
+     // the caller stopped it (Next, a newer request): its own reason, unless that was its own time limit
+     if (opts.signal?.aborted && name !== 'TimeoutError') throw err;
+     if (name === 'TimeoutError' || timeout?.aborted) {
++      // a long call (an AI answer) that took too long says nothing about the account
++      if (authed && timeoutMs <= DEFAULT_TIMEOUT) noteAnswer(false, 'timeout');
+       throw new ApiError(0, 'timeout', 'The Host-Caster server took too long to answer');
+     }
++    if (authed) noteAnswer(false, 'offline');
+     throw new ApiError(0, 'offline', 'Could not reach the Host-Caster server');
+   }
+   if (!res.ok) {
+     let code = `http_${res.status}`;
+     let message = res.statusText || `HTTP ${res.status}`;
++    let own = false;
+     try {
+       const err = (await res.json()) as ApiErrorBody;
+       code = err.error.code;
+       message = err.error.message;
++      own = true;
+     } catch {
+       // not JSON
+     }
+-    if (res.status === 401 && api.session && code === 'not_signed_in') events.emit('unauthorized', undefined);
++    if (authed) {
++      if (res.status === 401 && code === 'not_signed_in') noteAnswer(false, 'not_signed_in');
++      else if (!own && [502, 503, 504].includes(res.status)) noteAnswer(false, 'gateway');
++      else noteAnswer(true);
++    }
++    if (res.status === 401 && api.session && code === 'not_signed_in') {
++      api.expired = true;
++      events.emit('unauthorized', undefined);
++    }
+     throw new ApiError(res.status, code, message);
+   }
++  if (authed) noteAnswer(true);
+   if (opts.raw) return res as T;
+   if (res.status === 204 || res.status === 202) return undefined as T;
+   return (await res.json()) as T;
 diff --git a/app/src/core/api/index.ts b/app/src/core/api/index.ts
 index 1a17097..21caf46 100644
 --- a/app/src/core/api/index.ts
@@ -1026,52 +1373,2986 @@ index 0000000..914e234
 +export function openOfficeSettings(): void {
 +  postToOffice('open-settings');
 +}
+diff --git a/app/src/core/office/account.test.ts b/app/src/core/office/account.test.ts
+new file mode 100644
+index 0000000..087730c
+--- /dev/null
++++ b/app/src/core/office/account.test.ts
+@@ -0,0 +1,248 @@
++// The account as the office sees it ('ok' only when signed in and answering), what the client records about the
++// session's calls, and how the state survives the app's restart after signing out.
++import { afterEach, describe, expect, it, vi } from 'vitest';
++import { api, request, type AccountAnswer } from '../api/client';
++import type { ApiSession } from '../types';
++import { ACCOUNT_END_KEY, accountState, AccountWatch, type AccountSource, type OfficeAccount } from './account';
++
++const session = (id = 'u1', token = 't1') => ({ user: { id, name: 'Test', email: 'test@example.invalid' }, kind: 'app', token }) as unknown as ApiSession;
++
++class MemoryStorage {
++  m = new Map<string, string>();
++  getItem = (k: string) => this.m.get(k) ?? null;
++  setItem = (k: string, v: string) => void this.m.set(k, v);
++  removeItem = (k: string) => void this.m.delete(k);
++}
++
++/** a fake client + auth: sessions, answers and the events the watch listens to */
++class FakeSource implements AccountSource {
++  s?: ApiSession;
++  up = true;
++  ans?: AccountAnswer;
++  exp = false;
++  asks = 0;
++  answerAsk: () => AccountAnswer | undefined = () => ({ ok: true, at: Date.now() });
++  private cbs = { session: new Set<(s: ApiSession | undefined) => void>(), unauth: new Set<() => void>(), answered: new Set<() => void>(), probe: new Set<() => void>() };
++  constructor(public storage = new MemoryStorage()) {}
++  session = () => this.s;
++  reachable = () => this.up;
++  answered = () => this.ans;
++  expired = () => this.exp;
++  onSession = (cb: (s: ApiSession | undefined) => void) => (this.cbs.session.add(cb), () => void this.cbs.session.delete(cb));
++  onUnauthorized = (cb: () => void) => (this.cbs.unauth.add(cb), () => void this.cbs.unauth.delete(cb));
++  onAnswered = (cb: () => void) => (this.cbs.answered.add(cb), () => void this.cbs.answered.delete(cb));
++  onProbe = (cb: () => void) => (this.cbs.probe.add(cb), () => void this.cbs.probe.delete(cb));
++  ask = async () => {
++    this.asks++;
++    this.answer(this.answerAsk());
++  };
++  signIn(s = session()) {
++    this.s = s;
++    this.ans = undefined;
++    this.exp = false;
++    for (const cb of this.cbs.session) cb(s);
++  }
++  signOut() {
++    this.s = undefined;
++    this.ans = undefined;
++    for (const cb of this.cbs.session) cb(undefined);
++  }
++  /** the server ended the session: 401, then the app drops it */
++  expire() {
++    this.exp = true;
++    this.ans = { ok: false, at: Date.now(), code: 'not_signed_in' };
++    for (const cb of this.cbs.unauth) cb();
++    this.signOut();
++  }
++  answer(a: AccountAnswer | undefined) {
++    this.ans = a;
++    for (const cb of this.cbs.answered) cb();
++  }
++  probe(up: boolean) {
++    this.up = up;
++    for (const cb of this.cbs.probe) cb();
++  }
++}
++
++function watch(src: FakeSource) {
++  const seen: OfficeAccount[] = [];
++  const w = new AccountWatch(src, (s) => seen.push(s));
++  const stop = w.start();
++  return { w, seen, stop };
++}
++
++afterEach(() => {
++  vi.useRealTimers();
++  vi.unstubAllGlobals();
++  api.configure({ baseUrl: '', session: undefined });
++  api.answered = undefined;
++  api.expired = undefined;
++});
++
++describe('office account: states', () => {
++  it('ok only when signed in, the server reachable and the last call answered', () => {
++    const s = session();
++    expect(accountState({ session: undefined, reachable: true, answered: undefined, ended: undefined })).toBe('none');
++    expect(accountState({ session: s, reachable: true, answered: { ok: true, at: 1 }, ended: undefined })).toBe('ok');
++    expect(accountState({ session: s, reachable: true, answered: undefined, ended: undefined })).toBe('error');
++    expect(accountState({ session: s, reachable: true, answered: { ok: false, at: 1, code: 'offline' }, ended: undefined })).toBe('error');
++    expect(accountState({ session: s, reachable: false, answered: { ok: true, at: 1 }, ended: undefined })).toBe('error');
++    expect(accountState({ session: undefined, reachable: true, answered: undefined, ended: 'expired' })).toBe('expired');
++    expect(accountState({ session: undefined, reachable: true, answered: undefined, ended: 'signed-out' })).toBe('signed-out');
++  });
++
++  it('never signed in -> sign in (error until it answers) -> ok -> the connection drops -> ok again -> sign out', async () => {
++    vi.useFakeTimers();
++    const src = new FakeSource();
++    const { w, seen, stop } = watch(src);
++    expect(w.state).toBe('none');
++    src.signIn();
++    expect(w.state).toBe('error');
++    // the watch asks the account itself (GET /api/me) when nothing else has
++    await vi.advanceTimersByTimeAsync(2_100);
++    expect(src.asks).toBe(1);
++    expect(w.state).toBe('ok');
++    src.answer({ ok: false, at: Date.now(), code: 'offline' });
++    expect(w.state).toBe('error');
++    // it asks again, and gets an answer once the network is back
++    src.answerAsk = () => ({ ok: true, at: Date.now() });
++    await vi.advanceTimersByTimeAsync(2_100);
++    expect(w.state).toBe('ok');
++    src.signOut();
++    expect(w.state).toBe('signed-out');
++    expect(src.storage.getItem(ACCOUNT_END_KEY)).toBe('signed-out');
++    expect(seen).toEqual(['none', 'error', 'ok', 'error', 'ok', 'signed-out']);
++    stop();
++  });
++
++  it('the server ends the session: expired, kept across the restart, until the next sign-in', () => {
++    const storage = new MemoryStorage();
++    const src = new FakeSource(storage);
++    const { w, stop } = watch(src);
++    src.signIn();
++    src.answer({ ok: true, at: Date.now() });
++    expect(w.state).toBe('ok');
++    src.expire();
++    expect(w.state).toBe('expired');
++    stop();
++    // the app restarts: still expired
++    const again = new FakeSource(storage);
++    const second = watch(again);
++    expect(second.w.state).toBe('expired');
++    again.signIn();
++    expect(second.w.state).toBe('error');
++    expect(storage.getItem(ACCOUNT_END_KEY)).toBeNull();
++    second.stop();
++  });
++
++  it('the watch started after a 401 at boot (it missed the event) still says expired', () => {
++    const src = new FakeSource();
++    src.exp = true;
++    const { w, stop } = watch(src);
++    expect(w.state).toBe('expired');
++    stop();
++  });
++
++  it('signed out before a restart: signed-out after it', () => {
++    const storage = new MemoryStorage();
++    const a = new FakeSource(storage);
++    const first = watch(a);
++    a.signIn();
++    a.signOut();
++    first.stop();
++    const second = watch(new FakeSource(storage));
++    expect(second.w.state).toBe('signed-out');
++    second.stop();
++  });
++
++  it('an unreachable server makes a signed-in account error, its probe coming back with an answer makes it ok', async () => {
++    vi.useFakeTimers();
++    const src = new FakeSource();
++    const { w, stop } = watch(src);
++    src.signIn();
++    src.answer({ ok: true, at: Date.now() });
++    src.probe(false);
++    expect(w.state).toBe('error');
++    src.probe(true);
++    expect(w.state).toBe('ok');
++    stop();
++  });
++
++  it('while ok, asks only when nothing was answered for 5 minutes', async () => {
++    vi.useFakeTimers();
++    const src = new FakeSource();
++    const { stop } = watch(src);
++    src.signIn();
++    src.answer({ ok: true, at: Date.now() });
++    // other calls keep answering (sync, the radio): no extra asks
++    for (let i = 0; i < 8; i++) {
++      await vi.advanceTimersByTimeAsync(60_000);
++      src.answer({ ok: true, at: Date.now() });
++    }
++    expect(src.asks).toBe(0);
++    // quiet for 5 minutes: one ask
++    await vi.advanceTimersByTimeAsync(5 * 60_000 + 1000);
++    expect(src.asks).toBe(1);
++    stop();
++  });
++});
++
++describe('client: what the session calls got (api.answered)', () => {
++  const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
++
++  it('records answers only for calls made with a session, and tells when that changes', async () => {
++    const changes: AccountAnswer[] = [];
++    const off = api.on('answered', (a) => changes.push(a));
++    let reply: () => Response | Promise<Response> = () => json(200, { ok: true });
++    vi.stubGlobal('fetch', async () => reply());
++    api.configure({ baseUrl: 'http://server.test', session: undefined });
++    await request('GET', '/api/config');
++    expect(api.answered).toBeUndefined();
++
++    api.configure({ session: session() });
++    await request('GET', '/api/me');
++    expect(api.answered).toMatchObject({ ok: true });
++    await request('GET', '/api/me');
++    expect(changes).toHaveLength(1);
++
++    // the server's own error (a plan limit, a bad request): it answered
++    reply = () => json(403, { error: { code: 'plan_limit', message: 'no' } });
++    await expect(request('GET', '/api/x')).rejects.toThrow();
++    expect(api.answered).toMatchObject({ ok: true });
++    // a gateway with the server down: not answered
++    reply = () => new Response('<html>Bad gateway</html>', { status: 502 });
++    await expect(request('GET', '/api/x')).rejects.toThrow();
++    expect(api.answered).toMatchObject({ ok: false, code: 'gateway' });
++    // no connection
++    reply = () => Promise.reject(new TypeError('Failed to fetch'));
++    await expect(request('GET', '/api/x')).rejects.toThrow();
++    expect(api.answered).toMatchObject({ ok: false, code: 'offline' });
++    // back
++    reply = () => json(200, {});
++    await request('GET', '/api/x');
++    expect(api.answered).toMatchObject({ ok: true });
++    expect(changes.map((c) => c.ok)).toEqual([true, false, false, true]);
++    off();
++  });
++
++  it('401 not_signed_in: the session ended (expired), cleared by the next session', async () => {
++    vi.stubGlobal('fetch', async () => json(401, { error: { code: 'not_signed_in', message: 'Sign in' } }));
++    api.configure({ baseUrl: 'http://server.test', session: session() });
++    await expect(request('GET', '/api/me')).rejects.toThrow();
++    expect(api.expired).toBe(true);
++    expect(api.answered).toMatchObject({ ok: false, code: 'not_signed_in' });
++    api.configure({ session: session('u2', 't2') });
++    expect(api.expired).toBeUndefined();
++    expect(api.answered).toBeUndefined();
++  });
++
++  it("another account's session starts without the last one's answer; the same session keeps it", async () => {
++    vi.stubGlobal('fetch', async () => json(200, {}));
++    api.configure({ baseUrl: 'http://server.test', session: session() });
++    await request('GET', '/api/me');
++    api.configure({ session: { ...session(), kind: 'app' } as ApiSession });
++    expect(api.answered).toMatchObject({ ok: true });
++    api.configure({ session: undefined });
++    expect(api.answered).toBeUndefined();
++  });
++});
+diff --git a/app/src/core/office/account.ts b/app/src/core/office/account.ts
+new file mode 100644
+index 0000000..eae5c11
+--- /dev/null
++++ b/app/src/core/office/account.ts
+@@ -0,0 +1,163 @@
++// The account as My Virtual Office is told it (core/office/status.ts): the office shows this window's hosts only while
++// the account is 'ok', signed in and answering.
++//   ok          signed in, and the last call made with the session was answered (core/api/client.ts api.answered)
++//   error       signed in, but the account does not answer (no connection, the server down) or has not answered yet
++//   expired     the server ended the session (it expired, or it was signed out elsewhere), until the next sign-in
++//   signed-out  the person signed out here (or deleted the account), until the next sign-in
++//   none        never signed in here: Host-Caster on this device alone
++// 'expired' and 'signed-out' are kept in this browser's storage: signing out restarts the app, and the office must
++// still see why there are no hosts. While it is 'error' the account is asked again (GET /api/me) now and then, and
++// while it is 'ok' at least every few minutes, so a dropped connection shows.
++import type { AccountAnswer } from '../api/client';
++import type { ApiSession } from '../types';
++
++export type OfficeAccount = 'ok' | 'none' | 'signed-out' | 'expired' | 'error';
++
++/** what ended the last session here (kept across restarts) */
++export const ACCOUNT_END_KEY = 'hostcaster:office:account-end';
++type Ended = 'signed-out' | 'expired';
++
++export interface AccountSignals {
++  session: ApiSession | undefined;
++  /** the Host-Caster server answered its last probe (core/api/client.ts api.available) */
++  reachable: boolean;
++  answered: AccountAnswer | undefined;
++  ended: Ended | undefined;
++}
++
++export function accountState(s: AccountSignals): OfficeAccount {
++  if (s.session) return s.reachable && s.answered?.ok ? 'ok' : 'error';
++  return s.ended ?? 'none';
++}
++
++/** The client and auth surface the watch needs (core/api in the app; fakes in the tests). */
++export interface AccountSource {
++  session(): ApiSession | undefined;
++  reachable(): boolean;
++  answered(): AccountAnswer | undefined;
++  /** the server ended the session (api.expired) */
++  expired(): boolean;
++  onSession(cb: (s: ApiSession | undefined) => void): () => void;
++  onUnauthorized(cb: () => void): () => void;
++  onAnswered(cb: () => void): () => void;
++  onProbe(cb: () => void): () => void;
++  /** a light call with the session (GET /api/me): its answer lands in answered() */
++  ask(): Promise<unknown>;
++  storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
++}
++
++/** ask again while not answering: after 2 s, then 15 s, 30 s, 1 min, then every 2 min */
++const RETRY_MS = [2_000, 15_000, 30_000, 60_000, 120_000];
++/** while answering: ask when nothing was asked for this long (sync and the radio call far more often) */
++const QUIET_MS = 5 * 60_000;
++
++export class AccountWatch {
++  private ended: Ended | undefined;
++  private timer?: ReturnType<typeof setTimeout>;
++  private tries = 0;
++  private asking = false;
++  private offs: (() => void)[] = [];
++  private last: OfficeAccount | undefined;
++
++  constructor(
++    private readonly src: AccountSource,
++    private readonly onChange: (state: OfficeAccount) => void,
++  ) {
++    const saved = this.read();
++    this.ended = src.session() ? undefined : src.expired() ? 'expired' : saved;
++    this.write(this.ended);
++  }
++
++  get state(): OfficeAccount {
++    return accountState({ session: this.src.session(), reachable: this.src.reachable(), answered: this.src.answered(), ended: this.ended });
++  }
++
++  start(): () => void {
++    this.offs.push(
++      this.src.onUnauthorized(() => {
++        this.ended = 'expired';
++        this.write('expired');
++        this.changed();
++      }),
++      this.src.onSession((s) => {
++        if (s) {
++          this.ended = undefined;
++          this.write(undefined);
++          this.tries = 0;
++        } else if (!this.ended) {
++          this.ended = this.src.expired() ? 'expired' : 'signed-out';
++          this.write(this.ended);
++        }
++        this.changed();
++      }),
++      this.src.onAnswered(() => this.changed()),
++      this.src.onProbe(() => this.changed()),
++    );
++    this.changed();
++    return () => this.stop();
++  }
++
++  stop(): void {
++    for (const off of this.offs.splice(0)) off();
++    clearTimeout(this.timer);
++    this.timer = undefined;
++  }
++
++  private changed(): void {
++    const state = this.state;
++    if (state === 'ok') this.tries = 0;
++    this.schedule(state);
++    if (state === this.last) return;
++    this.last = state;
++    this.onChange(state);
++  }
++
++  /** the next look at the account: soon while it does not answer, after a quiet while when it does */
++  private schedule(state: OfficeAccount): void {
++    clearTimeout(this.timer);
++    this.timer = undefined;
++    if (!this.src.session()) return;
++    let wait: number;
++    if (state === 'ok') {
++      const at = this.src.answered()?.at ?? Date.now();
++      wait = Math.max(5_000, at + QUIET_MS - Date.now());
++    } else wait = RETRY_MS[Math.min(this.tries, RETRY_MS.length - 1)]!;
++    this.timer = setTimeout(() => void this.ask(), wait);
++  }
++
++  private async ask(): Promise<void> {
++    this.timer = undefined;
++    if (this.asking || !this.src.session()) return;
++    // answering, and other calls (sync, the radio) were answered lately: nothing to ask
++    const answered = this.src.answered();
++    if (this.state === 'ok' && answered && Date.now() - answered.at < QUIET_MS) return this.schedule('ok');
++    this.asking = true;
++    if (this.state !== 'ok') this.tries++;
++    try {
++      await this.src.ask();
++    } catch {
++      // the answer (or none) is in answered(); a 401 ends the session through the app's own handling
++    } finally {
++      this.asking = false;
++      this.changed();
++    }
++  }
++
++  private read(): Ended | undefined {
++    try {
++      const v = this.src.storage?.getItem(ACCOUNT_END_KEY);
++      return v === 'signed-out' || v === 'expired' ? v : undefined;
++    } catch {
++      return undefined;
++    }
++  }
++
++  private write(v: Ended | undefined): void {
++    try {
++      if (v) this.src.storage?.setItem(ACCOUNT_END_KEY, v);
++      else this.src.storage?.removeItem(ACCOUNT_END_KEY);
++    } catch {
++      // storage blocked: the state still holds for this run
++    }
++  }
++}
+diff --git a/app/src/core/office/groove/bands.ts b/app/src/core/office/groove/bands.ts
+new file mode 100644
+index 0000000..1747cde
+--- /dev/null
++++ b/app/src/core/office/groove/bands.ts
+@@ -0,0 +1,132 @@
++// The groove analyser's front end (My Virtual Office, core/office/groove): the music, mixed to mono, split into four
++// bands by biquad filters (bass < 150 Hz, low mids ~150-600 Hz, mids ~600-3000 Hz, highs > 3.5 kHz) and measured
++// every hop (10 ms at 44.1 and 48 kHz) as the power of each band and of the whole signal. The power is smoothed by two
++// one-pole low-passes at 15 Hz before it is taken every 10 ms: notes a few tens of hertz apart beat against each other
++// (220 and 275 Hz: 55 Hz), and 100 frames a second would fold that into a fake rhythm (here: -28 dB at 55 Hz, -55 dB at
++// 110 Hz). About forty multiply-adds per sample: it runs on the audio thread (groove/worklet.ts) without touching
++// playback, and in the tests on synthetic audio. Everything else (onsets, tempo, beats, sections, style) works on these
++// frames (groove/tracker.ts).
++
++/** the audio worklet's processor name (groove/worklet.ts registers it, groove/tap.ts creates it) */
++export const GROOVE_PROCESSOR = 'hostcaster-groove';
++
++/** values per frame: bass, low mids, mids, highs, all (mean power) */
++export const FRAME_FIELDS = 5;
++export const BAND_BASS = 0;
++export const BAND_LOWMID = 1;
++export const BAND_MID = 2;
++export const BAND_HIGH = 3;
++export const BAND_ALL = 4;
++
++/** the power smoother's corner (two one-poles) and its delay: beat times are taken back by this much */
++const POWER_HZ = 15;
++export const POWER_DELAY_S = 2 / (2 * Math.PI * POWER_HZ);
++
++/** samples per frame: 10 ms (100 frames a second at 44.1 and 48 kHz) */
++export function hopFor(sampleRate: number): number {
++  return Math.max(16, Math.round(sampleRate / 100));
++}
++
++type Coefs = [number, number, number, number, number];
++
++/** RBJ cookbook biquads, normalised (b0, b1, b2, a1, a2) */
++function lowpass(fs: number, f: number, q: number): Coefs {
++  const w = (2 * Math.PI * f) / fs;
++  const cos = Math.cos(w);
++  const alpha = Math.sin(w) / (2 * q);
++  const a0 = 1 + alpha;
++  return [(1 - cos) / 2 / a0, (1 - cos) / a0, (1 - cos) / 2 / a0, (-2 * cos) / a0, (1 - alpha) / a0];
++}
++
++function highpass(fs: number, f: number, q: number): Coefs {
++  const w = (2 * Math.PI * f) / fs;
++  const cos = Math.cos(w);
++  const alpha = Math.sin(w) / (2 * q);
++  const a0 = 1 + alpha;
++  return [(1 + cos) / 2 / a0, -(1 + cos) / a0, (1 + cos) / 2 / a0, (-2 * cos) / a0, (1 - alpha) / a0];
++}
++
++/** band-pass with 0 dB peak gain between f1 and f2 */
++function bandpass(fs: number, f1: number, f2: number): Coefs {
++  const f = Math.sqrt(f1 * f2);
++  const octaves = Math.log2(f2 / f1);
++  const w = (2 * Math.PI * f) / fs;
++  const sin = Math.sin(w);
++  const alpha = sin * Math.sinh(((Math.LN2 / 2) * octaves * w) / sin);
++  const a0 = 1 + alpha;
++  return [alpha / a0, 0, -alpha / a0, (-2 * Math.cos(w)) / a0, (1 - alpha) / a0];
++}
++
++/** Splits mono samples into frames of band powers (the audio worklet bundles this file: no DOM, no app imports). */
++export class BandSplitter {
++  readonly hop: number;
++  readonly fps: number;
++  /** 4 filters x (b0 b1 b2 a1 a2) */
++  private c: Float64Array;
++  /** 4 filters x (x1 x2 y1 y2) */
++  private s: Float64Array;
++  /** the power smoothers: 5 signals x 2 one-poles */
++  private e: Float64Array;
++  private k: number;
++  private acc: Float64Array;
++  private n = 0;
++  /** frames made so far */
++  frames = 0;
++
++  constructor(readonly sampleRate: number) {
++    this.hop = hopFor(sampleRate);
++    this.fps = sampleRate / this.hop;
++    const nyq = sampleRate / 2;
++    const hi = Math.min(3500, nyq * 0.8);
++    this.c = Float64Array.from([
++      ...lowpass(sampleRate, 150, Math.SQRT1_2),
++      ...bandpass(sampleRate, 150, 600),
++      ...bandpass(sampleRate, 600, Math.min(3000, nyq * 0.7)),
++      ...highpass(sampleRate, hi, Math.SQRT1_2),
++    ]);
++    this.s = new Float64Array(16);
++    this.e = new Float64Array(10);
++    this.k = 1 - Math.exp((-2 * Math.PI * POWER_HZ) / sampleRate);
++    this.acc = new Float64Array(5);
++  }
++
++  /**
++   * Feeds samples (one or two channels; two are mixed to mono). `onFrame` gets every finished frame: its number and
++   * FRAME_FIELDS powers in a reused array (copy what you keep).
++   */
++  push(left: Float32Array, right: Float32Array | undefined, onFrame: (frame: number, values: Float64Array) => void): void {
++    const c = this.c;
++    const s = this.s;
++    const e = this.e;
++    const k = this.k;
++    const acc = this.acc;
++    const hop = this.hop;
++    const len = left.length;
++    for (let i = 0; i < len; i++) {
++      const x = right ? (left[i]! + right[i]!) * 0.5 : left[i]!;
++      for (let f = 0; f < 4; f++) {
++        const q = f * 5;
++        const t = f * 4;
++        const y = c[q]! * x + c[q + 1]! * s[t]! + c[q + 2]! * s[t + 1]! - c[q + 3]! * s[t + 2]! - c[q + 4]! * s[t + 3]!;
++        s[t + 1] = s[t]!;
++        s[t] = x;
++        s[t + 3] = s[t + 2]!;
++        // denormals: a filter left ringing in silence stays at zero
++        s[t + 2] = y > 1e-20 || y < -1e-20 ? y : 0;
++        const a = f * 2;
++        e[a] = e[a]! + (y * y - e[a]!) * k;
++        e[a + 1] = e[a + 1]! + (e[a]! - e[a + 1]!) * k;
++        acc[f] = acc[f]! + e[a + 1]!;
++      }
++      e[8] = e[8]! + (x * x - e[8]!) * k;
++      e[9] = e[9]! + (e[8]! - e[9]!) * k;
++      acc[4] = acc[4]! + e[9]!;
++      if (++this.n >= hop) {
++        for (let f = 0; f < 5; f++) acc[f] = acc[f]! / hop;
++        onFrame(this.frames++, acc);
++        acc.fill(0);
++        this.n = 0;
++      }
++    }
++  }
++}
+diff --git a/app/src/core/office/groove/beat.ts b/app/src/core/office/groove/beat.ts
+new file mode 100644
+index 0000000..c98c961
+--- /dev/null
++++ b/app/src/core/office/groove/beat.ts
+@@ -0,0 +1,193 @@
++// Tempo and beat phase from an onset envelope (groove/tracker.ts makes the envelope from the band frames). Pure
++// functions on plain arrays, run a few times a second on the last ~10 s of music:
++//   1. autocorrelation of the envelope, scored as a comb (the lag and its multiples) with a broad tempo prior;
++//   2. the beat level: of the octave candidates inside 60..180 BPM, the faster one is the beat only when its
++//      in-between pulses are about as strong as the others (else they are off-beats: hats, eighths);
++//   3. a fine fit of period and phase: the grid of beats that lands on the most onset over the window.
++
++export const MIN_BPM = 60;
++/** the strongest onset of a window must reach this (an onset of a few dB in one band) for a beat to be looked for */
++const MIN_ONSET = 0.25;
++export const MAX_BPM = 180;
++
++export interface BeatEstimate {
++  /** frames per beat (fractional) */
++  period: number;
++  /** index in the envelope of the latest beat of the grid (fractional, within the last period) */
++  last: number;
++  /** 0..1: how clearly the onsets follow this grid */
++  clarity: number;
++  /** mean envelope on the grid's beats, on the off-beats (half way) and on the sixteenths (quarter way), for style */
++  onBeat: number;
++  offBeat: number;
++  sixteenth: number;
++}
++
++/** linear interpolation into `a` (0 outside) */
++function at(a: ArrayLike<number>, x: number): number {
++  if (x < 0 || x > a.length - 1) return 0;
++  const i = Math.floor(x);
++  const f = x - i;
++  const v0 = a[i]!;
++  return f > 0 ? v0 + (a[i + 1]! - v0) * f : v0;
++}
++
++/** small Gaussian blur (sigma ~1 frame): beats a frame early or late still count */
++export function smoothEnvelope(env: ArrayLike<number>): Float32Array {
++  const n = env.length;
++  const out = new Float32Array(n);
++  const k = [0.06, 0.24, 0.4, 0.24, 0.06];
++  for (let i = 0; i < n; i++) {
++    let s = 0;
++    for (let j = -2; j <= 2; j++) {
++      const p = i + j;
++      if (p >= 0 && p < n) s += env[p]! * k[j + 2]!;
++    }
++    out[i] = s;
++  }
++  return out;
++}
++
++/** mean of `s` at the grid last, last - period, ... (positions inside the array), optionally shifted by `shift` periods */
++function gridMean(s: Float32Array, period: number, last: number, shift = 0): number {
++  let sum = 0;
++  let count = 0;
++  for (let p = last - shift * period; p >= 0; p -= period) {
++    sum += at(s, p);
++    count++;
++  }
++  return count ? sum / count : 0;
++}
++
++/** mean of every other pulse: [even pulses, odd pulses] counted back from `last` */
++function alternation(s: Float32Array, period: number, last: number): [number, number] {
++  const sums = [0, 0];
++  const counts = [0, 0];
++  let k = 0;
++  for (let p = last; p >= 0; p -= period, k++) {
++    sums[k & 1] += at(s, p);
++    counts[k & 1]++;
++  }
++  return [counts[0] ? sums[0]! / counts[0]! : 0, counts[1] ? sums[1]! / counts[1]! : 0];
++}
++
++/** best phase for a period: grid search over one period (step frames) */
++function bestPhase(s: Float32Array, period: number, step: number, from?: number, to?: number): { last: number; score: number } {
++  const end = s.length - 1;
++  const lo = from ?? end - period;
++  const hi = to ?? end;
++  let best = { last: end, score: -Infinity };
++  for (let last = hi; last >= lo; last -= step) {
++    if (last > end || last < 0) continue;
++    const score = gridMean(s, period, last);
++    if (score > best.score) best = { last, score };
++  }
++  return best;
++}
++
++/** fine fit of period (+-span) and phase on the smoothed envelope */
++export function fitGrid(s: Float32Array, period: number, span = 0.03): { period: number; last: number; score: number } {
++  let best = { period, last: s.length - 1, score: -Infinity };
++  const coarse = Math.max(0.05, period * 0.0025);
++  for (let p = period * (1 - span); p <= period * (1 + span); p += coarse) {
++    const ph = bestPhase(s, p, 1);
++    if (ph.score > best.score) best = { period: p, last: ph.last, score: ph.score };
++  }
++  const p0 = best.period;
++  const l0 = best.last;
++  for (let p = p0 - coarse; p <= p0 + coarse + 1e-9; p += coarse / 8) {
++    const ph = bestPhase(s, p, 0.1, l0 - 1.5, l0 + 1.5);
++    if (ph.score > best.score) best = { period: p, last: ph.last, score: ph.score };
++  }
++  // the latest beat of this grid inside the last period
++  let last = best.last;
++  while (last + best.period <= s.length - 1) last += best.period;
++  return { ...best, last };
++}
++
++const COMB = [1, 0.8, 0.6, 0.45];
++const ALTERNATION = 0.45;
++
++/**
++ * Period (frames per beat) and phase of the beat in an onset envelope sampled at `fps`, or null when there is too
++ * little (under 2.5 s) or no pulse at all.
++ */
++export function estimateBeat(env: ArrayLike<number>, fps: number): BeatEstimate | null {
++  const n = env.length;
++  if (n < fps * 2.5) return null;
++  // no onset worth the name (a held chord, silence): no beat
++  let peak = 0;
++  for (let i = 0; i < n; i++) peak = Math.max(peak, env[i]!);
++  if (peak < MIN_ONSET) return null;
++  const s = smoothEnvelope(env);
++  let mean = 0;
++  for (let i = 0; i < n; i++) mean += s[i]!;
++  mean /= n;
++  const x = new Float32Array(n);
++  for (let i = 0; i < n; i++) x[i] = s[i]! - mean;
++  const minL = (fps * 60) / 240;
++  const maxL = (fps * 60) / 40;
++  const maxLag = Math.min(n - 1, Math.ceil(Math.min(maxL * 4, n * 0.7)));
++  const ac = new Float32Array(maxLag + 2);
++  for (let lag = 0; lag <= maxLag; lag++) {
++    let sum = 0;
++    for (let i = 0; i + lag < n; i++) sum += x[i]! * x[i + lag]!;
++    ac[lag] = sum / (n - lag);
++  }
++  const zero = ac[0]!;
++  if (!(zero > 1e-12)) return null;
++  for (let lag = 0; lag <= maxLag; lag++) ac[lag] = ac[lag]! / zero;
++
++  let bestL = 0;
++  let best = 0;
++  for (let L = minL; L <= maxL; L += 0.5) {
++    let num = 0;
++    let den = 0;
++    for (let k = 1; k <= COMB.length; k++) {
++      const lag = k * L;
++      if (lag > maxLag) break;
++      num += COMB[k - 1]! * at(ac, lag);
++      den += COMB[k - 1]!;
++    }
++    if (!den) continue;
++    const bpm = (60 * fps) / L;
++    const prior = Math.exp(-0.5 * (Math.log2(bpm / 120) / 1.4) ** 2);
++    const score = Math.max(0, num / den) * prior;
++    if (score > best) {
++      best = score;
++      bestL = L;
++    }
++  }
++  if (!(best > 0.02)) return null;
++
++  // the beat level inside 60..180 BPM
++  const inRange = (L: number) => {
++    const bpm = (60 * fps) / L;
++    return bpm >= MIN_BPM - 0.5 && bpm <= MAX_BPM + 0.5;
++  };
++  const candidates = [bestL / 4, bestL / 2, bestL, bestL * 2, bestL * 4].filter(inRange);
++  if (!candidates.length) return null;
++  let period = candidates[0]!;
++  if (candidates.length > 1) {
++    // two octave candidates (fast = half the lag): the fast one is the beat unless every other pulse of it is weak
++    // (measured: kick against snare 0.55..0.8, beats against hats on the eighths ~0.2)
++    const fast = Math.min(...candidates);
++    const slow = Math.max(...candidates);
++    const g = fitGrid(s, fast, 0.02);
++    const [even, odd] = alternation(s, g.period, g.last);
++    const strong = Math.max(even, odd);
++    const weak = Math.min(even, odd);
++    period = strong > 0 && weak / strong >= ALTERNATION ? fast : slow;
++  }
++  const fit = fitGrid(s, period);
++  // clarity: how far the beats stand out of the envelope (z-score), mapped to 0..1
++  let varSum = 0;
++  for (let i = 0; i < n; i++) varSum += (s[i]! - mean) ** 2;
++  const std = Math.sqrt(varSum / n) || 1e-9;
++  const onBeat = fit.score;
++  const offBeat = gridMean(s, fit.period, fit.last, 0.5);
++  const sixteenth = (gridMean(s, fit.period, fit.last, 0.25) + gridMean(s, fit.period, fit.last, 0.75)) / 2;
++  const z = (onBeat - mean) / std;
++  const clarity = Math.max(0, Math.min(1, (z - 0.4) / 2.4));
++  return { period: fit.period, last: fit.last, clarity, onBeat, offBeat, sixteenth };
++}
+diff --git a/app/src/core/office/groove/cache.ts b/app/src/core/office/groove/cache.ts
+new file mode 100644
+index 0000000..f6a568b
+--- /dev/null
++++ b/app/src/core/office/groove/cache.ts
+@@ -0,0 +1,95 @@
++// What the groove analyser learned about each song (My Virtual Office): its tempo, where its beats fall (in song time),
++// its loudness range and style, so a song played before is on the beat from its first second. A small IndexedDB
++// database of its own (never synced, never part of the account's data: tempo and levels only), keyed by the track's
++// id; a second key by artist and title gives songs that play outside the app's audio (YouTube, Spotify) the tempo and
++// style measured when the same song played from a file. At most MAX_SONGS songs (the oldest played go first).
++import Dexie, { type Table } from 'dexie';
++import type { SongLevels } from './tracker';
++import type { GrooveStyle } from './style';
++
++export interface SongGroove {
++  /** 'id:<track id>' or 'tag:<artist>\u0001<title>' (lower case) */
++  key: string;
++  bpm: number;
++  /** ms per beat */
++  period: number;
++  /** song time (ms) of a beat, within one period (only for 'id:' keys: the same file) */
++  offset?: number;
++  confidence: number;
++  style: GrooveStyle;
++  levels?: SongLevels;
++  /** when it was saved (pruning) */
++  at: number;
++}
++
++export const GROOVE_DB = 'hostcaster-office-groove';
++const MAX_SONGS = 3000;
++
++class GrooveDB extends Dexie {
++  songs!: Table<SongGroove, string>;
++  constructor() {
++    super(GROOVE_DB);
++    this.version(1).stores({ songs: 'key, at' });
++  }
++}
++
++let db: GrooveDB | undefined;
++const open = (): GrooveDB | undefined => {
++  if (typeof indexedDB === 'undefined') return undefined;
++  return (db ??= new GrooveDB());
++};
++
++export const trackKey = (id: string): string => `id:${id}`;
++
++/** artist + title, lower case, without "(Remastered 2011)" and the like */
++export function tagKey(artist: string | undefined, title: string | undefined): string | undefined {
++  const clean = (s: string | undefined) =>
++    (s ?? '')
++      .toLowerCase()
++      .replace(/\s*[([][^)\]]*(remaster|version|edit|mix|live|mono|stereo|official|video|audio|lyrics?)[^)\]]*[)\]]/g, '')
++      .replace(/\s+/g, ' ')
++      .trim();
++  const a = clean(artist);
++  const t = clean(title);
++  return a && t ? `tag:${a}\u0001${t}` : undefined;
++}
++
++/** What is known of a song: by its id first, else by artist and title. Never throws. */
++export async function loadSongGroove(id: string | undefined, artist?: string, title?: string): Promise<SongGroove | undefined> {
++  const d = open();
++  if (!d) return undefined;
++  try {
++    const byId = id ? await d.songs.get(trackKey(id)) : undefined;
++    if (byId) return byId;
++    const tag = tagKey(artist, title);
++    return tag ? await d.songs.get(tag) : undefined;
++  } catch {
++    return undefined;
++  }
++}
++
++/** Saves what was measured (both keys); prunes the oldest beyond MAX_SONGS. Never throws. */
++export async function saveSongGroove(id: string, artist: string | undefined, title: string | undefined, g: Omit<SongGroove, 'key' | 'at'>): Promise<void> {
++  const d = open();
++  if (!d) return;
++  const at = Date.now();
++  try {
++    const rows: SongGroove[] = [{ ...g, key: trackKey(id), at }];
++    const tag = tagKey(artist, title);
++    if (tag) rows.push({ bpm: g.bpm, period: g.period, confidence: g.confidence, style: g.style, levels: g.levels, key: tag, at });
++    await d.songs.bulkPut(rows);
++    const count = await d.songs.count();
++    if (count > MAX_SONGS) {
++      const old = await d.songs.orderBy('at').limit(count - MAX_SONGS).primaryKeys();
++      await d.songs.bulkDelete(old);
++    }
++  } catch {
++    // a full or blocked database: the next play measures again
++  }
++}
++
++/** tests */
++export async function clearSongGrooves(): Promise<void> {
++  const d = open();
++  if (d) await d.songs.clear();
++}
+diff --git a/app/src/core/office/groove/reporter.test.ts b/app/src/core/office/groove/reporter.test.ts
+new file mode 100644
+index 0000000..ceb584e
+--- /dev/null
++++ b/app/src/core/office/groove/reporter.test.ts
+@@ -0,0 +1,290 @@
++// The 'groove' messages to My Virtual Office: measured songs (locked, beats as heard), songs played before (on the beat
++// from the first second), songs outside the app's audio (an estimate from words), the stop message, seeks.
++import { describe, expect, it } from 'vitest';
++import { backbeat, fourOnFloor, render, SR } from '@/test/audio';
++import type { Track } from '../../types';
++import { BandSplitter } from './bands';
++import type { SongGroove } from './cache';
++import { GrooveReporter, type GrooveMessage, type GrooveMusic, type GrooveStore } from './reporter';
++import { STYLE_ENERGY, STYLE_TEMPO } from './style';
++
++const T0 = 1_765_000_000_000;
++
++function track(id: string, extra: Partial<Track> = {}): Track {
++  return { id, title: `Song ${id}`, artist: 'Test Artist', album: 'A', durationMs: 180_000, source: 'local', ref: id, playCount: 0, addedAt: 0, createdAt: 0, updatedAt: 0, ...extra };
++}
++
++class FakeMusic implements GrooveMusic {
++  on = true;
++  current?: Track;
++  v = 1;
++  isRouted = true;
++  pos = 0;
++  words?: string;
++  playing = () => this.on && Boolean(this.current);
++  track = () => this.current;
++  visit = () => this.v;
++  routed = () => this.isRouted;
++  positionMs = () => this.pos;
++  stationWords = () => this.words;
++  next?: Track;
++  following = () => this.next;
++}
++
++class MemoryStore implements GrooveStore {
++  rows = new Map<string, Omit<SongGroove, 'key' | 'at'>>();
++  async load(t: Track) {
++    const r = this.rows.get(t.id) ?? this.rows.get(`tag:${t.artist}|${t.title}`);
++    return r ? ({ ...r, key: t.id, at: 0 } as SongGroove) : undefined;
++  }
++  async save(t: Track, g: Omit<SongGroove, 'key' | 'at'>) {
++    this.rows.set(t.id, g);
++    this.rows.set(`tag:${t.artist}|${t.title}`, { ...g, offset: undefined });
++  }
++}
++
++const flush = () => new Promise((r) => setTimeout(r, 0));
++
++/**
++ * Plays `audio` (or silence for songs outside the app's audio) from song position `startMs`, starting at Date.now()
++ * `at`: frames to the reporter as they are heard, a tick every 100 ms. Returns the messages.
++ */
++async function play(rep: GrooveReporter, music: FakeMusic, clock: { now: number }, audio: Float32Array | null, seconds: number, startMs = 0, at = clock.now): Promise<GrooveMessage[]> {
++  const out: GrooveMessage[] = [];
++  const split = new BandSplitter(SR);
++  const samples = Math.round(seconds * SR);
++  const tick = Math.round(SR / 10);
++  for (let i = 0; i < samples; i += tick) {
++    if (audio) {
++      split.push(audio.subarray(i, Math.min(samples, i + tick)), undefined, (f, v) => {
++        rep.frame(at + ((f * split.hop + split.hop / 2) / SR) * 1000, v, split.fps);
++      });
++    }
++    clock.now = at + ((i + tick) / SR) * 1000;
++    music.pos = startMs + ((i + tick) / SR) * 1000;
++    rep.tick();
++    await flush();
++  }
++  return out;
++}
++
++function setup(store?: GrooveStore) {
++  const clock = { now: T0 };
++  const music = new FakeMusic();
++  const sent: GrooveMessage[] = [];
++  const rep = new GrooveReporter(music, (m) => sent.push(m), { now: () => clock.now, store });
++  return { clock, music, sent, rep };
++}
++
++/** ms from `t` to the nearest beat of a grid starting at `first` (ms) */
++function off(t: number, first: number, bpm: number): number {
++  const p = 60000 / bpm;
++  let d = (t - first) % p;
++  if (d < 0) d += p;
++  return d > p / 2 ? d - p : d;
++}
++
++describe('groove messages: a song on the app audio', () => {
++  it('about 10 a second; locked within a few seconds, tempo within 2 BPM, beats within 40 ms as heard', async () => {
++    const { clock, music, sent, rep } = setup();
++    music.current = track('a');
++    const offset = 0.1;
++    await play(rep, music, clock, render(16, fourOnFloor(128, 16, offset)), 16);
++    expect(sent.length).toBeGreaterThanOrEqual(155);
++    expect(sent.length).toBeLessThanOrEqual(161);
++    const locked = sent.filter((m) => m.locked);
++    expect(sent.findIndex((m) => m.locked)).toBeLessThan(45); // under 4.5 s
++    for (const m of locked) {
++      expect(Math.abs(m.bpm! - 128)).toBeLessThan(2);
++      expect(m.period).toBeCloseTo(60000 / m.bpm!, 0);
++      expect(Math.abs(off(m.lastBeat!, T0 + offset * 1000, 128))).toBeLessThan(40);
++      expect(m.lastBeat!).toBeLessThanOrEqual(m.at);
++      expect(m.at - m.lastBeat!).toBeLessThan(m.period! + 1); // lastBeat in whole ms
++    }
++    const end = sent[sent.length - 1]!;
++    expect(end).toMatchObject({ style: 'dance', locked: true });
++    expect(end.energy).toBeGreaterThan(0.7);
++    expect(end.bass).toBeGreaterThan(0.7);
++    expect(end.confidence).toBeGreaterThan(0.6);
++    // every field of the contract, in range
++    for (const m of sent) {
++      for (const k of ['energy', 'bass', 'brightness', 'confidence'] as const) expect(m[k]).toBeGreaterThanOrEqual(0), expect(m[k]).toBeLessThanOrEqual(1);
++      expect(['calm', 'steady', 'build', 'drop', 'break']).toContain(m.section);
++      expect(['mellow', 'groove', 'dance', 'rock', 'latin', 'other']).toContain(m.style);
++      if (m.bpm !== null) expect(m.bpm).toBeGreaterThanOrEqual(59), expect(m.bpm).toBeLessThanOrEqual(181);
++    }
++  });
++
++  it('frames stamped ahead of now (output latency): lastBeat is still the latest beat heard by now', async () => {
++    const { clock, music, sent, rep } = setup();
++    music.current = track('lat');
++    const offset = 0.1;
++    // every frame is heard 90 ms after it is analysed
++    await play(rep, music, clock, render(10, fourOnFloor(128, 10, offset)), 10, 0, clock.now + 90);
++    const locked = sent.filter((m) => m.locked);
++    expect(locked.length).toBeGreaterThan(40);
++    for (const m of locked) {
++      expect(m.lastBeat!).toBeLessThanOrEqual(m.at);
++      expect(m.at - m.lastBeat!).toBeLessThan(m.period! + 1); // lastBeat in whole ms
++      expect(Math.abs(off(m.lastBeat!, T0 + 90 + offset * 1000, 128))).toBeLessThan(40);
++    }
++  });
++
++  it('before the beat is found: an unlocked estimate (the style tempo), with the measured energy', async () => {
++    const { clock, music, sent, rep } = setup();
++    music.current = track('a', { genre: 'House' });
++    await play(rep, music, clock, render(2, fourOnFloor(128, 2)), 2);
++    const m = sent[sent.length - 1]!;
++    expect(m.locked).toBe(false);
++    expect(m.bpm).toBe(STYLE_TEMPO.dance);
++    expect(m.style).toBe('dance');
++    expect(m.energy).toBeGreaterThan(0.5);
++  });
++
++  it('one stop message when the music stops ({ bpm: null, energy: 0 }), then nothing', async () => {
++    const { clock, music, sent, rep } = setup();
++    music.current = track('a');
++    await play(rep, music, clock, render(3, backbeat(100, 3)), 3);
++    const n = sent.length;
++    music.on = false;
++    rep.tick();
++    rep.tick();
++    rep.tick();
++    expect(sent.length).toBe(n + 1);
++    expect(sent[n]).toMatchObject({ bpm: null, period: null, lastBeat: null, energy: 0, locked: false });
++    // nothing before music plays at all
++    const fresh = setup();
++    fresh.music.on = false;
++    fresh.music.current = track('b');
++    fresh.rep.tick();
++    expect(fresh.sent).toEqual([]);
++  });
++});
++
++describe('groove messages: a song played before', () => {
++  it('is on the beat from its first second (saved tempo and phase, placed by the song position)', async () => {
++    const store = new MemoryStore();
++    const { clock, music, sent, rep } = setup(store);
++    const offset = 0.23;
++    const song = render(20, backbeat(110, 20, offset));
++    music.current = track('known');
++    await play(rep, music, clock, song, 20);
++    music.on = false;
++    rep.tick();
++    await flush();
++    const saved = store.rows.get('known');
++    expect(saved).toBeDefined();
++    expect(Math.abs(saved!.bpm - 110)).toBeLessThan(2);
++
++    // played again later (a new visit): locked from the first tenths of a second, beats where the song's are
++    clock.now += 60_000;
++    const T1 = clock.now;
++    music.on = true;
++    music.v = 2;
++    sent.length = 0;
++    await play(rep, music, clock, song, 1.5, 0, T1);
++    expect(sent.slice(0, 2).some((m) => m.locked)).toBe(true);
++    for (const m of sent.slice(2)) {
++      expect(m.locked).toBe(true);
++      expect(Math.abs(m.bpm! - 110)).toBeLessThan(2);
++      expect(Math.abs(off(m.lastBeat!, T1 + offset * 1000, 110))).toBeLessThan(40);
++    }
++  });
++
++  it('after a seek the song grid keeps it on the beat while the live beat is found again', async () => {
++    const { clock, music, sent, rep } = setup();
++    const offset = 0.1;
++    const song = render(40, backbeat(120, 40, offset));
++    music.current = track('s');
++    await play(rep, music, clock, song.subarray(0, 8 * SR), 8);
++    // jump to 30 s into the song
++    sent.length = 0;
++    const T1 = clock.now;
++    await play(rep, music, clock, song.subarray(30 * SR), 6, 30_000, T1);
++    for (const m of sent) {
++      expect(m.locked).toBe(true);
++      // the song's beats are at offset + k * 0.5 s of song time; song time 30 s is heard at T1
++      expect(Math.abs(off(m.lastBeat!, T1 - 30_000 + offset * 1000, 120))).toBeLessThan(40);
++    }
++  });
++});
++
++describe('groove messages: pause and play on', () => {
++  it('the same visit played on after a pause is locked at once (its grid in song time), beats where they were', async () => {
++    const { clock, music, sent, rep } = setup();
++    const offset = 0.17;
++    const song = render(30, fourOnFloor(124, 30, offset));
++    music.current = track('p');
++    await play(rep, music, clock, song.subarray(0, 8 * SR), 8);
++    music.on = false;
++    rep.tick();
++    clock.now += 20_000;
++    music.on = true;
++    sent.length = 0;
++    const T1 = clock.now;
++    // the song goes on from 8 s
++    await play(rep, music, clock, song.subarray(8 * SR), 2, 8000, T1);
++    expect(sent.every((m) => m.locked)).toBe(true);
++    for (const m of sent) expect(Math.abs(off(m.lastBeat!, T1 - 8000 + offset * 1000, 124))).toBeLessThan(40);
++  });
++});
++
++describe('groove messages: the next song read ahead', () => {
++  it('a known song queued next is locked from its very first message', async () => {
++    const store = new MemoryStore();
++    store.rows.set('next', { bpm: 96, period: 625, offset: 120, confidence: 0.9, style: 'groove' });
++    const { clock, music, sent, rep } = setup(store);
++    music.current = track('now');
++    music.next = track('next');
++    await play(rep, music, clock, render(2, backbeat(100, 2)), 2);
++    music.current = track('next');
++    music.next = undefined;
++    music.v = 2;
++    sent.length = 0;
++    const T1 = clock.now;
++    await play(rep, music, clock, render(1, backbeat(96, 1, 0.12)), 1, 0, T1);
++    expect(sent[0]).toMatchObject({ locked: true, bpm: 96, style: 'groove' });
++    expect(Math.abs(off(sent[0]!.lastBeat!, T1 + 120, 96))).toBeLessThan(5);
++  });
++});
++
++describe('groove messages: songs outside the app audio (YouTube, Spotify)', () => {
++  it('an unlocked estimate from the genre: the style tempo, beats from the song start, the style energy', async () => {
++    const { clock, music, sent, rep } = setup();
++    music.isRouted = false;
++    music.current = track('yt', { source: 'youtube', genre: 'Salsa' });
++    await play(rep, music, clock, null, 20);
++    const m = sent[sent.length - 1]!;
++    expect(m).toMatchObject({ style: 'latin', locked: false, bpm: STYLE_TEMPO.latin });
++    expect(Math.abs(off(m.lastBeat!, T0, STYLE_TEMPO.latin))).toBeLessThan(2);
++    expect(m.energy).toBeCloseTo(STYLE_ENERGY.latin, 2);
++    expect(m.confidence).toBeLessThan(0.5);
++    // softer in the first seconds
++    expect(sent[10]!.energy).toBeLessThan(m.energy);
++  });
++
++  it('the station words when the song has no genre, else other at a medium tempo', async () => {
++    const a = setup();
++    a.music.isRouted = false;
++    a.music.words = 'Midnight Techno Club';
++    a.music.current = track('sp', { source: 'spotify' });
++    await play(a.rep, a.music, a.clock, null, 2);
++    expect(a.sent[a.sent.length - 1]).toMatchObject({ style: 'dance', bpm: STYLE_TEMPO.dance, locked: false });
++
++    const b = setup();
++    b.music.isRouted = false;
++    b.music.current = track('sp2', { source: 'spotify' });
++    await play(b.rep, b.music, b.clock, null, 2);
++    expect(b.sent[b.sent.length - 1]).toMatchObject({ style: 'other', bpm: STYLE_TEMPO.other, locked: false });
++  });
++
++  it('the same song measured from a file before: its tempo and style (not locked: the phase is unknown here)', async () => {
++    const store = new MemoryStore();
++    store.rows.set('tag:Test Artist|Song yt', { bpm: 101.5, period: 60000 / 101.5, confidence: 0.9, style: 'groove' });
++    const { clock, music, sent, rep } = setup(store);
++    music.isRouted = false;
++    music.current = track('yt', { source: 'youtube' });
++    await play(rep, music, clock, null, 2);
++    expect(sent[sent.length - 1]).toMatchObject({ bpm: 101.5, style: 'groove', locked: false });
++  });
++});
+diff --git a/app/src/core/office/groove/reporter.ts b/app/src/core/office/groove/reporter.ts
+new file mode 100644
+index 0000000..25c3f68
+--- /dev/null
++++ b/app/src/core/office/groove/reporter.ts
+@@ -0,0 +1,324 @@
++// What My Virtual Office is told about the music's groove (core/office/groove), about ten times a second while
++// music plays in this window, and once more when it stops ({ bpm: null, energy: 0 }):
++//   - a song on the app's audio graph (files, the server library, Your devices, the office's music folders) is
++//     measured (groove/tap.ts -> groove/tracker.ts): locked, its beats as heard;
++//   - a song played before starts from what was measured then (groove/cache.ts), its beats placed by the song's
++//     position, so it is on the beat from its first second (and again after a pause or a seek);
++//   - songs outside the app's audio (YouTube, Spotify, internet radio) get an estimate, not locked: the style from the
++//     genre tag and the station, a tempo measured for the same song before or a plausible one for the style.
++// Pure logic with its inputs passed in (the shell wires the player, the tap and the cache; the tests fake them).
++import type { Track } from '../../types';
++import type { SongGroove } from './cache';
++import { classifyStyle, STYLE_ENERGY, STYLE_TEMPO, type GrooveStyle } from './style';
++import { bpmOf, GrooveTracker, type GrooveSection, type TrackerReading } from './tracker';
++
++export interface GrooveMessage {
++  /** Date.now() when measured */
++  at: number;
++  bpm: number | null;
++  /** ms per beat */
++  period: number | null;
++  /** Date.now() of the latest beat (the office extrapolates the next ones) */
++  lastBeat: number | null;
++  energy: number;
++  bass: number;
++  brightness: number;
++  section: GrooveSection;
++  style: GrooveStyle;
++  /** measured from the audio (now, or when the song played before) */
++  locked: boolean;
++  confidence: number;
++}
++
++/** What the reporter needs to know about the music (the shell reads the player and the radio). */
++export interface GrooveMusic {
++  /** music is heard from this window now (playing, not held for a break between songs, not muted) */
++  playing(): boolean;
++  track(): Track | undefined;
++  /** the queue visit (the same song twice in a row is two visits) */
++  visit(): number;
++  /** the song plays through the app's audio graph (it can be measured) */
++  routed(): boolean;
++  /** the song's position now (ms) */
++  positionMs(): number;
++  /** the station's name and description (style words), when a station plays */
++  stationWords(): string | undefined;
++  /** the song that plays next, if known (what was measured of it is read ahead) */
++  following?(): Track | undefined;
++}
++
++export interface GrooveStore {
++  load(track: Track): Promise<SongGroove | undefined>;
++  save(track: Track, g: Omit<SongGroove, 'key' | 'at'>): Promise<void>;
++}
++
++export interface GrooveReporterOptions {
++  now?: () => number;
++  store?: GrooveStore;
++}
++
++/** a beat grid in song time: period (ms) and a beat's position in the song modulo the period */
++interface SongGrid {
++  period: number;
++  offset: number;
++  confidence: number;
++  /** measured from the audio (live or saved), or only a tempo with the song's start as the phase */
++  measured: boolean;
++}
++
++/** a live beat counts (locked) from this confidence */
++const LIVE_LOCK = 0.35;
++/** a song is saved once it has been measured this long, with this confidence */
++const SAVE_AFTER_S = 10;
++const SAVE_CONFIDENCE = 0.5;
++/** a position this far from where the song should be is a seek */
++const SEEK_MS = 1500;
++/** a style takes over from another after it led this many ticks in a row (~2 s) */
++const STYLE_HOLD_TICKS = 20;
++
++const STYLE_SOUND: Record<GrooveStyle, { bass: number; brightness: number }> = {
++  mellow: { bass: 0.3, brightness: 0.3 },
++  groove: { bass: 0.7, brightness: 0.5 },
++  dance: { bass: 0.85, brightness: 0.65 },
++  rock: { bass: 0.6, brightness: 0.7 },
++  latin: { bass: 0.6, brightness: 0.6 },
++  other: { bass: 0.5, brightness: 0.5 },
++};
++
++const mod = (a: number, m: number) => ((a % m) + m) % m;
++const round = (x: number, k = 1000) => Math.round(x * k) / k;
++
++interface Song {
++  key: string;
++  track: Track;
++  tracker?: GrooveTracker;
++  grid?: SongGrid;
++  /** the grid came from the live audio (worth saving) */
++  liveGrid: boolean;
++  saved: boolean;
++  cached?: SongGroove;
++  style?: GrooveStyle;
++  /** where the style came from: 0 words, 1 saved when the song played before, 2 heard now */
++  styleRank?: number;
++  challenger?: { style: GrooveStyle; ticks: number };
++  /** the position as last reported and when it changed (players that report it a few times a second: extrapolated) */
++  anchor?: { raw: number; at: number };
++}
++
++export class GrooveReporter {
++  private song?: Song;
++  /** what is known of the next song, read ahead (`done` once read) */
++  private ahead?: { id: string; cached: Promise<SongGroove | undefined>; done?: boolean; value?: SongGroove };
++  private wasPlaying = false;
++  private lastStyle: GrooveStyle = 'other';
++  private readonly now: () => number;
++
++  constructor(
++    private readonly music: GrooveMusic,
++    private readonly send: (m: GrooveMessage) => void,
++    private readonly opts: GrooveReporterOptions = {},
++  ) {
++    this.now = opts.now ?? Date.now;
++  }
++
++  /** A frame of the measured music (groove/tap.ts): when it is heard (Date.now ms), its band powers. */
++  frame(heardAt: number, values: ArrayLike<number>, fps: number): void {
++    const song = this.song;
++    if (!song || !this.music.playing() || !this.music.routed()) return;
++    song.tracker ??= new GrooveTracker(fps, song.cached?.levels);
++    song.tracker.push(heardAt / 1000, values);
++  }
++
++  /** Every ~100 ms: a message while music plays, one more when it stops. */
++  tick(): void {
++    const playing = this.music.playing();
++    const track = playing ? this.music.track() : undefined;
++    if (!track) {
++      if (this.wasPlaying) this.stopped();
++      return;
++    }
++    this.wasPlaying = true;
++    const song = this.songFor(track);
++    this.send(this.message(song));
++    this.readAhead();
++  }
++
++  /** the next song's saved groove, read while this one plays (it is on the beat from its first tick) */
++  private readAhead(): void {
++    const next = this.music.following?.();
++    const store = this.opts.store;
++    if (!next || !store || this.ahead?.id === next.id || next.id === this.song?.track.id) return;
++    const ahead: NonNullable<GrooveReporter['ahead']> = { id: next.id, cached: store.load(next).catch(() => undefined) };
++    void ahead.cached.then((value) => {
++      ahead.done = true;
++      ahead.value = value;
++    });
++    this.ahead = ahead;
++  }
++
++  /**
++   * The music stopped (or the shell is closing): saves what was measured, tells the office once. The song is kept:
++   * played on (the same visit), its beat grid holds from the first tick.
++   */
++  stopped(): void {
++    if (this.song) this.save(this.song);
++    if (!this.wasPlaying) return;
++    this.wasPlaying = false;
++    this.send({ at: this.now(), bpm: null, period: null, lastBeat: null, energy: 0, bass: 0, brightness: 0, section: 'calm', style: this.lastStyle, locked: false, confidence: 0 });
++  }
++
++  private songFor(track: Track): Song {
++    const key = `${this.music.visit()}:${track.id}`;
++    if (this.song?.key === key) return this.song;
++    if (this.song) this.save(this.song);
++    const song: Song = { key, track, liveGrid: false, saved: false };
++    this.song = song;
++    const apply = (cached: SongGroove | undefined) => {
++      if (!cached || this.song !== song || song.cached) return;
++      song.cached = cached;
++      // a measured grid of this very file (by its id), else only its tempo (and the song's start as the phase)
++      if (!song.grid) song.grid = { period: cached.period, offset: cached.offset ?? 0, confidence: cached.confidence, measured: cached.offset !== undefined };
++    };
++    const ahead = this.ahead?.id === track.id ? this.ahead : undefined;
++    this.ahead = undefined;
++    if (ahead?.done) apply(ahead.value);
++    else void (ahead?.cached ?? this.opts.store?.load(track))?.then(apply).catch(() => undefined);
++    return song;
++  }
++
++  private message(song: Song): GrooveMessage {
++    const now = this.now();
++    const pos = this.position(song, now);
++    const routed = this.music.routed();
++    const songTime = (t: number) => pos + (t - now);
++    const r: TrackerReading | undefined = routed && song.tracker && song.tracker.seconds > 0.5 ? song.tracker.read() : undefined;
++
++    const style = this.styleOf(song, r);
++    let bpm: number | null = null;
++    let period: number | null = null;
++    let lastBeat: number | null = null;
++    let locked = false;
++    let confidence: number;
++
++    const live = r?.beat && r.beat.confidence >= LIVE_LOCK && bpmOf(r.beat.period) ? r.beat : null;
++    if (live) {
++      period = live.period * 1000;
++      lastBeat = live.last * 1000;
++      locked = true;
++      confidence = live.confidence;
++      song.grid = { period, offset: mod(songTime(lastBeat), period), confidence, measured: true };
++      song.liveGrid = true;
++      if (!song.saved && r!.seconds >= SAVE_AFTER_S && confidence >= SAVE_CONFIDENCE) this.save(song);
++    } else if (song.grid) {
++      // the song's grid (measured live earlier in this play, or when the song played before): placed by its position
++      const g = song.grid;
++      period = g.period;
++      lastBeat = now - mod(songTime(now) - g.offset, g.period);
++      locked = g.measured;
++      confidence = g.measured ? g.confidence * (song.liveGrid ? 0.95 : 0.9) : Math.min(0.5, g.confidence);
++    } else {
++      // no measure: a plausible tempo for the style, beats from the song's start
++      period = 60000 / STYLE_TEMPO[style];
++      lastBeat = now - mod(songTime(now), period);
++      confidence = this.estimateConfidence(song);
++    }
++    bpm = period ? 60000 / period : null;
++    // the latest beat of the grid that has been heard by now (frames are stamped with when they will be heard, a few
++    // tens of ms ahead; an estimate may be older): 0 <= at - lastBeat < period
++    if (lastBeat !== null && period) lastBeat += Math.floor((now - lastBeat) / period) * period;
++
++    let energy: number;
++    let bass: number;
++    let brightness: number;
++    let section: GrooveSection;
++    if (r) {
++      ({ energy, bass, brightness, section } = r);
++    } else {
++      // an estimate: the style's usual level, softer in the first 8 s and the last 10 s
++      const dur = song.track.durationMs || 0;
++      const intro = Math.min(1, Math.max(0, pos / 8000));
++      const outro = dur > 20000 ? Math.min(1, Math.max(0, (dur - pos) / 10000)) : 1;
++      const shape = 0.6 + 0.4 * Math.min(intro, outro);
++      energy = STYLE_ENERGY[style] * shape;
++      ({ bass, brightness } = STYLE_SOUND[style]);
++      section = style === 'mellow' || shape < 0.8 ? 'calm' : 'steady';
++    }
++    return {
++      at: now,
++      bpm: bpm === null ? null : round(bpm, 100),
++      period: period === null ? null : round(period, 10),
++      lastBeat: lastBeat === null ? null : Math.round(lastBeat),
++      energy: round(energy),
++      bass: round(bass),
++      brightness: round(brightness),
++      section,
++      style,
++      locked,
++      confidence: round(Math.max(0, Math.min(1, confidence))),
++    };
++  }
++
++  /** the song's position now: as reported, carried forward between reports; a jump is a seek */
++  private position(song: Song, now: number): number {
++    const raw = this.music.positionMs();
++    const a = song.anchor;
++    if (!a || raw !== a.raw) {
++      // a seek (or a restart): the live onsets no longer match the song; the song-time grid still does
++      if (a && Math.abs(raw - (a.raw + (now - a.at))) > SEEK_MS) song.tracker?.restartEnvelope();
++      song.anchor = { raw, at: now };
++      return raw;
++    }
++    return a.raw + (now - a.at);
++  }
++
++  private estimateConfidence(song: Song): number {
++    const t = song.track;
++    if (t.genre?.trim()) return 0.3;
++    return this.music.stationWords() ? 0.2 : 0.1;
++  }
++
++  /** the style: audio features once there are some, else what was saved, else the words; held against flicker */
++  private styleOf(song: Song, r: TrackerReading | undefined): GrooveStyle {
++    const hints = { genre: song.track.genre, station: this.music.stationWords() };
++    let best: GrooveStyle;
++    let rank: number;
++    if (r?.features) [best, rank] = [classifyStyle(r.features, hints).style, 2];
++    else if (song.cached) [best, rank] = [song.cached.style, 1];
++    else [best, rank] = [classifyStyle(null, hints).style, 0];
++    if (!song.style || rank > (song.styleRank ?? 0)) {
++      // the first style, and one from a better source (saved, then heard), are taken at once
++      song.style = best;
++      song.styleRank = rank;
++      song.challenger = undefined;
++    } else if (best !== song.style) {
++      const c = song.challenger?.style === best ? { style: best, ticks: song.challenger.ticks + 1 } : { style: best, ticks: 1 };
++      song.challenger = c;
++      if (c.ticks >= STYLE_HOLD_TICKS) {
++        song.style = best;
++        song.challenger = undefined;
++      }
++    } else song.challenger = undefined;
++    this.lastStyle = song.style;
++    return song.style;
++  }
++
++  private save(song: Song): void {
++    const store = this.opts.store;
++    const t = song.tracker;
++    if (!store || song.saved || !song.liveGrid || !song.grid || !t || t.seconds < SAVE_AFTER_S) return;
++    const r = t.read();
++    const bpm = bpmOf(song.grid.period / 1000);
++    if (!bpm || song.grid.confidence < SAVE_CONFIDENCE) return;
++    song.saved = true;
++    void store
++      .save(song.track, {
++        bpm: round(bpm, 100),
++        period: round(song.grid.period, 100),
++        offset: round(song.grid.offset, 10),
++        confidence: round(song.grid.confidence),
++        style: song.style ?? 'other',
++        levels: r.levels ?? undefined,
++      })
++      .catch(() => undefined);
++  }
++}
+diff --git a/app/src/core/office/groove/style.test.ts b/app/src/core/office/groove/style.test.ts
+new file mode 100644
+index 0000000..bfb54e5
+--- /dev/null
++++ b/app/src/core/office/groove/style.test.ts
+@@ -0,0 +1,75 @@
++// The music's style for the office's dancers: from audio feature profiles, from genre tags and station words, and both.
++import { describe, expect, it } from 'vitest';
++import { classifyStyle, styleFromText, type StyleFeatures } from './style';
++
++/** typical songs of each style, as the analyser measures them (groove/tracker.ts features) */
++const PROFILES: Record<string, StyleFeatures> = {
++  house: { bpm: 124, clarity: 0.95, loudness: 0.95, dynamics: 0.1, bass: 0.95, brightness: 0.7, mid: 0.35, fourOnFloor: 0.95, offBeat: 0.35, sixteenth: 0.05 },
++  trance: { bpm: 138, clarity: 0.9, loudness: 1, dynamics: 0.15, bass: 0.9, brightness: 0.75, mid: 0.4, fourOnFloor: 1, offBeat: 0.5, sixteenth: 0.1 },
++  dnb: { bpm: 174, clarity: 0.8, loudness: 0.95, dynamics: 0.1, bass: 0.95, brightness: 0.8, mid: 0.35, fourOnFloor: 0.55, offBeat: 0.4, sixteenth: 0.15 },
++  rock: { bpm: 140, clarity: 0.85, loudness: 0.95, dynamics: 0.1, bass: 0.7, brightness: 0.65, mid: 0.85, fourOnFloor: 0.35, offBeat: 0.6, sixteenth: 0.05 },
++  punk: { bpm: 175, clarity: 0.8, loudness: 1, dynamics: 0.05, bass: 0.6, brightness: 0.75, mid: 0.9, fourOnFloor: 0.5, offBeat: 0.7, sixteenth: 0.05 },
++  funk: { bpm: 102, clarity: 0.85, loudness: 0.8, dynamics: 0.25, bass: 0.9, brightness: 0.55, mid: 0.45, fourOnFloor: 0.3, offBeat: 0.55, sixteenth: 0.15 },
++  hiphop: { bpm: 92, clarity: 0.85, loudness: 0.85, dynamics: 0.2, bass: 1, brightness: 0.5, mid: 0.4, fourOnFloor: 0.25, offBeat: 0.3, sixteenth: 0.1 },
++  salsa: { bpm: 96, clarity: 0.8, loudness: 0.8, dynamics: 0.25, bass: 0.7, brightness: 0.65, mid: 0.55, fourOnFloor: 0.4, offBeat: 0.6, sixteenth: 0.65 },
++  reggaeton: { bpm: 94, clarity: 0.9, loudness: 0.9, dynamics: 0.15, bass: 0.95, brightness: 0.55, mid: 0.4, fourOnFloor: 0.9, offBeat: 0.55, sixteenth: 0.7 },
++  ballad: { bpm: 72, clarity: 0.45, loudness: 0.35, dynamics: 0.6, bass: 0.5, brightness: 0.25, mid: 0.6, fourOnFloor: 0.1, offBeat: 0.3, sixteenth: 0.1 },
++  ambient: { bpm: null, clarity: 0.1, loudness: 0.3, dynamics: 0.5, bass: 0.4, brightness: 0.3, mid: 0.5, fourOnFloor: 0, offBeat: 0, sixteenth: 0 },
++  acoustic: { bpm: 84, clarity: 0.55, loudness: 0.45, dynamics: 0.45, bass: 0.35, brightness: 0.45, mid: 0.65, fourOnFloor: 0.05, offBeat: 0.45, sixteenth: 0.15 },
++};
++
++describe('style: audio profiles', () => {
++  const expected: Record<string, string> = {
++    house: 'dance',
++    trance: 'dance',
++    dnb: 'dance',
++    rock: 'rock',
++    punk: 'rock',
++    funk: 'groove',
++    hiphop: 'groove',
++    salsa: 'latin',
++    reggaeton: 'latin',
++    ballad: 'mellow',
++    ambient: 'mellow',
++    acoustic: 'mellow',
++  };
++  for (const [name, style] of Object.entries(expected)) {
++    it(`${name} -> ${style}`, () => expect(classifyStyle(PROFILES[name]!).style).toBe(style));
++  }
++});
++
++describe('style: words', () => {
++  it('genre tags name a style (longest word wins, whole words only)', () => {
++    expect(styleFromText('Deep House')).toEqual({ dance: 1 });
++    expect(styleFromText('Hard Rock')).toEqual({ rock: 1 });
++    expect(styleFromText('Salsa')).toEqual({ latin: 1 });
++    expect(styleFromText('Hip-Hop/Rap')).toMatchObject({ groove: 1 });
++    expect(styleFromText('Lo-Fi')).toEqual({ mellow: 1 });
++    expect(styleFromText('Bossa Nova').mellow).toBe(1);
++    expect(styleFromText('Bossa Nova').latin).toBe(0.6);
++    // not a word start inside another word
++    expect(styleFromText('Emotional')).toEqual({});
++    expect(styleFromText('Spoken word')).toEqual({});
++    expect(styleFromText('')).toEqual({});
++    expect(styleFromText(undefined)).toEqual({});
++  });
++
++  it('with no audio: the genre decides, else the station, else other (low confidence)', () => {
++    expect(classifyStyle(null, { genre: 'Techno' })).toMatchObject({ style: 'dance' });
++    expect(classifyStyle(null, { genre: 'Reggaeton' })).toMatchObject({ style: 'latin' });
++    expect(classifyStyle(null, { station: 'Sunday Chill' })).toMatchObject({ style: 'mellow' });
++    expect(classifyStyle(null, { genre: 'Metal', station: 'Sunday Chill' }).style).toBe('rock');
++    const none = classifyStyle(null, {});
++    expect(none.style).toBe('other');
++    expect(none.confidence).toBeLessThan(0.2);
++  });
++
++  it('a genre tag tips a borderline song; a station name does not override clear audio', () => {
++    // funk audio tagged salsa (a salsa band with a funky track): latin
++    expect(classifyStyle(PROFILES.funk!, { genre: 'Salsa' }).style).toBe('latin');
++    // a clear house track on a station called "Chill FM": still dance
++    expect(classifyStyle(PROFILES.house!, { station: 'Chill FM' }).style).toBe('dance');
++    // rock audio tagged rock: confident
++    expect(classifyStyle(PROFILES.rock!, { genre: 'Rock' }).confidence).toBeGreaterThan(0.6);
++  });
++});
+diff --git a/app/src/core/office/groove/style.ts b/app/src/core/office/groove/style.ts
+new file mode 100644
+index 0000000..7c4bee9
+--- /dev/null
++++ b/app/src/core/office/groove/style.ts
+@@ -0,0 +1,203 @@
++// The style of the music for the office's dancers (My Virtual Office, core/office/groove): mellow, groove, dance,
++// rock, latin or other. From what the audio shows (groove/tracker.ts features) and from words: the song's genre tag
++// and the station's name and description. A genre tag weighs more than the audio, the station's words less (a "Chill"
++// station can still play a club track); with nothing to go on: 'other'.
++
++export type GrooveStyle = 'mellow' | 'groove' | 'dance' | 'rock' | 'latin' | 'other';
++export const GROOVE_STYLES: readonly GrooveStyle[] = ['mellow', 'groove', 'dance', 'rock', 'latin', 'other'];
++
++/** What the audio of a song shows (all 0..1 except bpm). */
++export interface StyleFeatures {
++  /** beats per minute (60..180) or null (no clear beat) */
++  bpm: number | null;
++  /** how clearly the onsets follow the beat */
++  clarity: number;
++  /** how loud the song usually is (its 75th percentile, -36..-12 dBFS) */
++  loudness: number;
++  /** how much it goes up and down (10th..90th percentile spread, 4..20 dB) */
++  dynamics: number;
++  /** share of the low end */
++  bass: number;
++  /** share of the highs */
++  brightness: number;
++  /** share of the mids (guitars, voices, keys) */
++  mid: number;
++  /** share of beats with a kick on them (four on the floor ~1) */
++  fourOnFloor: number;
++  /** onsets half way between beats vs on them */
++  offBeat: number;
++  /** onsets on the sixteenths vs on the beats (syncopation) */
++  sixteenth: number;
++}
++
++export interface StyleHints {
++  /** the song's genre tag */
++  genre?: string;
++  /** the station's name and description */
++  station?: string;
++}
++
++export interface StyleResult {
++  style: GrooveStyle;
++  /** 0..1 */
++  confidence: number;
++  scores: Record<GrooveStyle, number>;
++}
++
++/** words -> style (lower case, matched as whole words, a plural 's' allowed) */
++const WORDS: [GrooveStyle, string[]][] = [
++  [
++    'dance',
++    ['house', 'techno', 'trance', 'edm', 'electronic dance', 'dance', 'club', 'disco', 'electro', 'dubstep', 'drum and bass', 'drum & bass', 'drum n bass', 'dnb', 'jungle', 'garage', 'hardstyle', 'eurodance', 'big room', 'progressive house', 'deep house', 'tech house', 'rave', 'breakbeat', 'trap edm', 'synthwave', 'hi-nrg', 'italo'],
++  ],
++  [
++    'rock',
++    ['rock', 'metal', 'punk', 'grunge', 'hardcore', 'emo', 'alternative', 'alt-rock', 'indie rock', 'garage rock', 'shoegaze', 'post-punk', 'new wave', 'hard rock', 'classic rock', 'heavy', 'thrash', 'stoner', 'rockabilly', 'surf'],
++  ],
++  [
++    'latin',
++    ['latin', 'salsa', 'reggaeton', 'bachata', 'merengue', 'cumbia', 'samba', 'bossa', 'tango', 'flamenco', 'mambo', 'cha cha', 'cha-cha', 'rumba', 'son cubano', 'timba', 'dembow', 'banda', 'norteño', 'norteno', 'vallenato', 'forró', 'forro', 'axé', 'axe', 'kizomba', 'zouk', 'afro-cuban', 'tropical', 'latino', 'música latina'],
++  ],
++  [
++    'groove',
++    ['funk', 'soul', 'r&b', 'rnb', 'rhythm and blues', 'hip hop', 'hip-hop', 'hiphop', 'rap', 'reggae', 'dancehall', 'afrobeat', 'afrobeats', 'motown', 'neo soul', 'neo-soul', 'groove', 'boogie', 'go-go', 'g-funk', 'trap', 'pop', 'k-pop', 'kpop', 'nu-disco', 'acid jazz', 'jazz funk', 'gospel'],
++  ],
++  [
++    'mellow',
++    ['ambient', 'classical', 'acoustic', 'folk', 'lo-fi', 'lofi', 'chill', 'chillout', 'chill-out', 'downtempo', 'ballad', 'piano', 'new age', 'singer-songwriter', 'easy listening', 'lounge', 'jazz', 'blues', 'meditation', 'sleep', 'relax', 'calm', 'soft', 'smooth', 'instrumental', 'orchestral', 'soundtrack', 'opera', 'choral', 'bossa nova', 'study', 'mellow', 'quiet', 'sad', 'cinematic'],
++  ],
++];
++
++function escape(w: string): string {
++  return w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
++}
++
++const PATTERNS: [GrooveStyle, RegExp][] = WORDS.flatMap(([style, words]) =>
++  words.map((w) => [style, new RegExp(`(^|[^\\p{L}\\p{N}])${escape(w)}s?(?=$|[^\\p{L}\\p{N}])`, 'iu')] as [GrooveStyle, RegExp]),
++);
++
++/**
++ * Style votes from words (a genre tag, a station name): the style of the longest matching word gets 1 ("bossa nova"
++ * over "bossa"), every other style found 0.6. {} = nothing recognised.
++ */
++export function styleFromText(text: string | undefined): Partial<Record<GrooveStyle, number>> {
++  const t = (text ?? '').toLowerCase().trim();
++  if (!t) return {};
++  const votes: Partial<Record<GrooveStyle, number>> = {};
++  let longest = 0;
++  const hits: [GrooveStyle, number][] = [];
++  for (const [style, re] of PATTERNS) {
++    const m = re.exec(t);
++    if (!m) continue;
++    const len = m[0].length;
++    hits.push([style, len]);
++    longest = Math.max(longest, len);
++  }
++  for (const [style, len] of hits) votes[style] = Math.max(votes[style] ?? 0, len === longest ? 1 : 0.6);
++  return votes;
++}
++
++/** 1 inside [lo, hi], falling to 0 over `soft` outside */
++function within(x: number | null, lo: number, hi: number, soft: number): number {
++  if (x === null) return 0;
++  if (x >= lo && x <= hi) return 1;
++  const d = x < lo ? lo - x : x - hi;
++  return Math.max(0, 1 - d / soft);
++}
++
++/** Style scores from the audio alone. */
++export function audioScores(f: StyleFeatures): Record<GrooveStyle, number> {
++  const { bpm, clarity, loudness, dynamics, bass, brightness, mid, fourOnFloor, offBeat, sixteenth } = f;
++  const pulse = clarity;
++  /** sixteenths about as strong as half the beats: clave, tresillo, dembow */
++  const syncopation = Math.max(0, Math.min(1, (sixteenth - 0.2) / 0.35));
++  /** a wall of mids (guitars) */
++  const wall = Math.max(0, Math.min(1, (mid - 0.45) / 0.35));
++  const dance =
++    0.3 * Math.max(within(bpm, 116, 150, 10), 0.8 * within(bpm, 160, 180, 6)) +
++    0.35 * fourOnFloor +
++    0.12 * bass +
++    0.13 * pulse +
++    0.1 * loudness -
++    0.15 * dynamics -
++    0.15 * wall;
++  const rock =
++    (0.5 + 0.5 * loudness) *
++    (0.2 * within(bpm, 95, 180, 15) +
++      0.4 * wall +
++      0.12 * brightness +
++      0.15 * (1 - dynamics) +
++      0.1 * Math.min(1, offBeat * 1.5) +
++      0.05 * pulse) -
++    0.15 * fourOnFloor -
++    0.15 * syncopation;
++  const groove =
++    0.25 * within(bpm, 80, 115, 10) +
++    0.2 * bass +
++    0.12 * Math.min(1, offBeat * 1.4) +
++    0.15 * pulse +
++    0.1 * loudness +
++    0.1 * (1 - fourOnFloor) -
++    0.15 * syncopation -
++    0.15 * wall;
++  const latin =
++    0.45 * syncopation +
++    0.12 * Math.min(1, offBeat * 1.2) +
++    0.18 * within(bpm, 88, 130, 10) +
++    0.1 * brightness +
++    0.1 * pulse +
++    0.05 * loudness;
++  const mellow =
++    0.28 * (1 - loudness) +
++    0.18 * within(bpm, 50, 96, 12) +
++    0.2 * (1 - pulse) +
++    0.12 * (1 - brightness) +
++    0.12 * dynamics +
++    0.1 * (1 - fourOnFloor);
++  // nothing stands out: a weak pulse with a full sound (speech, classical crescendos, noise)
++  const other = 0.32 + 0.15 * (1 - pulse) * loudness;
++  return { mellow, groove, dance, rock, latin, other };
++}
++
++/**
++ * The style: audio features (when measured) plus the genre tag (strong) and the station's words (weak). With neither
++ * audio nor words: 'other' at low confidence.
++ */
++export function classifyStyle(features: StyleFeatures | null, hints: StyleHints = {}): StyleResult {
++  const scores: Record<GrooveStyle, number> = { mellow: 0, groove: 0, dance: 0, rock: 0, latin: 0, other: 0 };
++  const genre = styleFromText(hints.genre);
++  const station = styleFromText(hints.station);
++  const hasAudio = Boolean(features);
++  if (features) Object.assign(scores, audioScores(features));
++  else scores.other = 0.2;
++  const genreWeight = hasAudio ? 0.45 : 1;
++  const stationWeight = hasAudio ? 0.15 : 0.5;
++  for (const s of GROOVE_STYLES) scores[s] += genreWeight * (genre[s] ?? 0) + stationWeight * (station[s] ?? 0);
++  const ranked = [...GROOVE_STYLES].sort((a, b) => scores[b] - scores[a]);
++  const top = ranked[0]!;
++  const margin = scores[top] - scores[ranked[1]!];
++  const words = Object.keys(genre).length > 0 || Object.keys(station).length > 0;
++  let confidence = Math.max(0, Math.min(1, margin * 3 + (hasAudio ? 0.25 : 0) + (Object.keys(genre).length ? 0.25 : 0)));
++  if (!hasAudio && !words) confidence = 0.1;
++  return { style: top, confidence, scores };
++}
++
++/** a plausible tempo for a style when it cannot be measured (YouTube and Spotify play outside the app's audio) */
++export const STYLE_TEMPO: Record<GrooveStyle, number> = {
++  mellow: 80,
++  groove: 98,
++  dance: 124,
++  rock: 126,
++  latin: 104,
++  other: 110,
++};
++
++/** ... and its usual energy */
++export const STYLE_ENERGY: Record<GrooveStyle, number> = {
++  mellow: 0.35,
++  groove: 0.6,
++  dance: 0.8,
++  rock: 0.8,
++  latin: 0.7,
++  other: 0.5,
++};
+diff --git a/app/src/core/office/groove/tap.ts b/app/src/core/office/groove/tap.ts
+new file mode 100644
+index 0000000..b7a0cb3
+--- /dev/null
++++ b/app/src/core/office/groove/tap.ts
+@@ -0,0 +1,126 @@
++// The groove analyser's ears in the page (My Virtual Office): connects to the player's music decks (the Web Audio
++// graph's music taps, before the duck and the volume) and hands every 10 ms frame of band powers to the reporter,
++// stamped with the Date.now() time at which it is heard (the audio context's output timestamp: what the speakers play
++// now). An AudioWorklet does the work on the audio thread (groove/worklet.ts); where there is none (or it cannot load),
++// an AnalyserNode read 50 times a second feeds the same band splitter on this thread.
++import type { AudioGraph } from '../../player/graph';
++import { BandSplitter, FRAME_FIELDS, GROOVE_PROCESSOR } from './bands';
++import workletUrl from './worklet.ts?worker&url';
++
++/** a frame: when it is heard (Date.now ms), its band powers, frames per second */
++export type FrameSink = (heardAt: number, values: ArrayLike<number>, fps: number) => void;
++
++export interface GrooveTap {
++  readonly kind: 'worklet' | 'analyser';
++  stop(): void;
++}
++
++const modules = new WeakMap<BaseAudioContext, Promise<void>>();
++
++/** context time (s) -> Date.now() (ms) of the moment it comes out of the speakers */
++function clock(ctx: AudioContext): (seconds: number) => number {
++  return (seconds) => {
++    const offset = Date.now() - performance.now();
++    const ts = typeof ctx.getOutputTimestamp === 'function' ? ctx.getOutputTimestamp() : undefined;
++    if (ts && ts.performanceTime && ts.contextTime !== undefined && ts.performanceTime > 0) {
++      return offset + ts.performanceTime + (seconds - ts.contextTime) * 1000;
++    }
++    const latency = (ctx.outputLatency || 0) + (ctx.baseLatency || 0);
++    return offset + performance.now() + (seconds - ctx.currentTime + latency) * 1000;
++  };
++}
++
++async function workletTap(graph: AudioGraph, ctx: AudioContext, sink: FrameSink): Promise<GrooveTap> {
++  let loaded = modules.get(ctx);
++  if (!loaded) {
++    loaded = ctx.audioWorklet.addModule(workletUrl);
++    modules.set(ctx, loaded);
++    loaded.catch(() => modules.delete(ctx));
++  }
++  await loaded;
++  const node = new AudioWorkletNode(ctx, GROOVE_PROCESSOR, {
++    numberOfInputs: 1,
++    numberOfOutputs: 1,
++    outputChannelCount: [1],
++    channelCount: 2,
++    channelCountMode: 'explicit',
++    channelInterpretation: 'speakers',
++  });
++  // pulled by the destination in every browser; its output is silence and goes through a closed gain anyway
++  const mute = ctx.createGain();
++  mute.gain.value = 0;
++  node.connect(mute);
++  mute.connect(ctx.destination);
++  const heard = clock(ctx);
++  node.port.onmessage = (e: MessageEvent) => {
++    const m = e.data as { at: number; hop: number; sampleRate: number; frames: number; values: Float32Array };
++    if (!m || !(m.values instanceof Float32Array)) return;
++    const fps = m.sampleRate / m.hop;
++    for (let i = 0; i < m.frames; i++) {
++      sink(heard((m.at + i * m.hop) / m.sampleRate), m.values.subarray(i * FRAME_FIELDS, (i + 1) * FRAME_FIELDS), fps);
++    }
++  };
++  const untap = graph.tapMusic(node);
++  return {
++    kind: 'worklet',
++    stop() {
++      untap();
++      node.port.onmessage = null;
++      node.disconnect();
++      mute.disconnect();
++    },
++  };
++}
++
++function analyserTap(graph: AudioGraph, ctx: AudioContext, sink: FrameSink): GrooveTap {
++  const an = ctx.createAnalyser();
++  an.fftSize = 4096;
++  an.smoothingTimeConstant = 0;
++  const untap = graph.tapMusic(an);
++  const sr = ctx.sampleRate;
++  const buf = new Float32Array(an.fftSize);
++  const heard = clock(ctx);
++  let split = new BandSplitter(sr);
++  /** the context's sample number of the splitter's first sample, and of the next one it expects */
++  let origin = -1;
++  let next = -1;
++  const timer = setInterval(() => {
++    if (ctx.state !== 'running') return;
++    const now = Math.round(ctx.currentTime * sr);
++    if (next < 0 || now - next > buf.length) {
++      // the start, or a gap longer than the analyser keeps (the page was busy): start the stream again from here
++      split = new BandSplitter(sr);
++      origin = next = now;
++      return;
++    }
++    const fresh = now - next;
++    if (fresh <= 0) return;
++    an.getFloatTimeDomainData(buf);
++    split.push(buf.subarray(buf.length - fresh), undefined, (frame, values) => {
++      sink(heard((origin + frame * split.hop + split.hop / 2) / sr), values, split.fps);
++    });
++    next = now;
++  }, 20);
++  return {
++    kind: 'analyser',
++    stop() {
++      clearInterval(timer);
++      untap();
++      an.disconnect();
++    },
++  };
++}
++
++/** Starts listening to the music decks of `graph`; null without Web Audio. */
++export async function openGrooveTap(graph: AudioGraph, sink: FrameSink): Promise<GrooveTap | null> {
++  const ctx = graph.ensure();
++  if (!ctx) return null;
++  if (ctx.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
++    try {
++      return await workletTap(graph, ctx, sink);
++    } catch (err) {
++      console.warn('[hostcaster] groove: no audio worklet here, an analyser listens instead', err);
++    }
++  }
++  return analyserTap(graph, ctx, sink);
++}
+diff --git a/app/src/core/office/groove/tracker.test.ts b/app/src/core/office/groove/tracker.test.ts
+new file mode 100644
+index 0000000..d7984c7
+--- /dev/null
++++ b/app/src/core/office/groove/tracker.test.ts
+@@ -0,0 +1,266 @@
++// The groove analyser on synthetic music (src/test/audio.ts): tempo and beat phase at known BPMs, energy, low and high
++// end, sections (build, break, drop) and the style the audio shows.
++import { describe, expect, it } from 'vitest';
++import { backbeat, clickTrack, concat, fourOnFloor, latinLoop, mix, noise, render, rockLoop, scale, softLoop, SR, type Hit } from '@/test/audio';
++import { BandSplitter } from './bands';
++import { classifyStyle } from './style';
++import { GrooveTracker, type TrackerReading } from './tracker';
++
++interface Sample {
++  t: number;
++  r: TrackerReading;
++}
++
++/** runs audio through the band splitter and a tracker; a reading every `every` seconds (times from `from` on) */
++function analyse(buf: Float32Array, opts: { sr?: number; every?: number; tracker?: GrooveTracker; right?: Float32Array; from?: number } = {}): Sample[] {
++  const sr = opts.sr ?? SR;
++  const from = opts.from ?? 0;
++  const split = new BandSplitter(sr);
++  const tracker = opts.tracker ?? new GrooveTracker(split.fps);
++  const every = opts.every ?? 0.1;
++  const out: Sample[] = [];
++  let next = every;
++  const block = 128;
++  for (let i = 0; i < buf.length; i += block) {
++    const end = Math.min(buf.length, i + block);
++    split.push(buf.subarray(i, end), opts.right?.subarray(i, end), (f, v) => {
++      const t = from + (f * split.hop + split.hop / 2) / sr;
++      tracker.push(t, v);
++      if (t >= from + next) {
++        next += every;
++        out.push({ t, r: tracker.read() });
++      }
++    });
++  }
++  return out;
++}
++
++/** distance (s) from `t` to the nearest beat of the grid */
++function phaseError(t: number, bpm: number, offset: number): number {
++  const p = 60 / bpm;
++  let d = (t - offset) % p;
++  if (d < 0) d += p;
++  return d > p / 2 ? d - p : d;
++}
++
++const last = (s: Sample[]) => s[s.length - 1]!.r;
++const bpmOf = (r: TrackerReading) => (r.beat ? 60 / r.beat.period : NaN);
++const between = (s: Sample[], from: number, to: number) => s.filter((x) => x.t >= from && x.t < to);
++const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
++
++describe('groove: tempo and beat phase', () => {
++  for (const bpm of [70, 100, 128, 150]) {
++    it(`click track at ${bpm} BPM: tempo within 2 BPM, beats within 40 ms`, () => {
++      const offset = 0.137;
++      const s = analyse(render(16, clickTrack(bpm, 16, offset)));
++      const r = last(s);
++      expect(Math.abs(bpmOf(r) - bpm)).toBeLessThan(2);
++      expect(Math.abs(phaseError(r.beat!.last, bpm, offset))).toBeLessThan(0.04);
++      expect(r.beat!.confidence).toBeGreaterThan(0.6);
++    });
++    it(`drum loop at ${bpm} BPM (kick, snare, eighth hats): tempo within 2 BPM, beats within 40 ms`, () => {
++      const offset = 0.21;
++      const s = analyse(render(16, backbeat(bpm, 16, offset)));
++      const r = last(s);
++      expect(Math.abs(bpmOf(r) - bpm)).toBeLessThan(2);
++      expect(Math.abs(phaseError(r.beat!.last, bpm, offset))).toBeLessThan(0.04);
++    });
++  }
++
++  it('locks within 4 s and holds the beat on every reading after that', () => {
++    const offset = 0.05;
++    const s = analyse(render(14, fourOnFloor(128, 14, offset)));
++    for (const x of between(s, 4, 14)) {
++      expect(Math.abs(bpmOf(x.r) - 128)).toBeLessThan(2);
++      expect(Math.abs(phaseError(x.r.beat!.last, 128, offset))).toBeLessThan(0.04);
++    }
++  });
++
++  it('half and double tempo are resolved inside 60..180: four on the floor, rock at 150, a slow backbeat at 70', () => {
++    expect(Math.abs(bpmOf(last(analyse(render(14, fourOnFloor(128, 14))))) - 128)).toBeLessThan(2);
++    expect(Math.abs(bpmOf(last(analyse(render(14, rockLoop(150, 14))))) - 150)).toBeLessThan(2);
++    expect(Math.abs(bpmOf(last(analyse(render(14, backbeat(70, 14))))) - 70)).toBeLessThan(2);
++    expect(Math.abs(bpmOf(last(analyse(render(14, latinLoop(100, 14))))) - 100)).toBeLessThan(2);
++  });
++
++  it('never reports an octave flip once locked (rock at 150 starts with a short window)', () => {
++    const s = analyse(render(14, rockLoop(150, 14)));
++    const bpms = s.filter((x) => x.r.beat).map((x) => Math.round(bpmOf(x.r)));
++    expect(bpms.length).toBeGreaterThan(80);
++    expect(new Set(bpms)).toEqual(new Set([150]));
++  });
++
++  it('works at 48 kHz and in stereo', () => {
++    const offset = 0.3;
++    const left = render(14, backbeat(100, 14, offset), { sr: 48000 });
++    const right = scale(left, 0.8);
++    const r = last(analyse(left, { sr: 48000, right }));
++    expect(Math.abs(bpmOf(r) - 100)).toBeLessThan(2);
++    expect(Math.abs(phaseError(r.beat!.last, 100, offset))).toBeLessThan(0.04);
++  });
++
++  it('a soft ballad (quiet chords over a held pad) is read at its own slow tempo', () => {
++    const soft = softLoop(70, 16);
++    const r = last(analyse(render(16, soft.hits, { bed: soft.bed })));
++    expect(Math.abs(bpmOf(r) - 70)).toBeLessThan(2);
++  });
++
++  it('a held chord or silence has no beat', () => {
++    const soft = softLoop(70, 10);
++    expect(last(analyse(render(10, [], { bed: soft.bed }))).beat).toBeNull();
++    expect(last(analyse(new Float32Array(SR * 6))).beat).toBeNull();
++  });
++
++  it('tempo within 2 BPM with noise on top (a dense mix)', () => {
++    const rnd = noise(3);
++    const loop = render(16, backbeat(128, 16, 0.1), { bed: () => rnd() * 0.05 });
++    expect(Math.abs(bpmOf(last(analyse(loop))) - 128)).toBeLessThan(2);
++  });
++
++  it('after a seek the onsets start over and the beat is found again at its new phase', () => {
++    const split = new BandSplitter(SR);
++    const tracker = new GrooveTracker(split.fps);
++    analyse(render(8, backbeat(100, 8, 0.1)), { tracker });
++    expect(tracker.read().beat).not.toBeNull();
++    tracker.restartEnvelope();
++    expect(tracker.read().beat).toBeNull();
++    // the song further on (the clock goes on): its beats are at another phase now
++    const r = last(analyse(render(8, backbeat(100, 8, 0.33)), { tracker, from: 8 }));
++    expect(Math.abs(bpmOf(r) - 100)).toBeLessThan(2);
++    expect(Math.abs(phaseError(r.beat!.last, 100, 8.33))).toBeLessThan(0.04);
++  });
++});
++
++describe('groove: energy, low end, high end', () => {
++  it('loud vs quiet within a song: energy follows the level (normalised to the song)', () => {
++    const loud = render(12, backbeat(120, 12, 0.1));
++    const quiet = scale(render(12, backbeat(120, 12, 0.1)), 0.12);
++    const s = analyse(concat(loud, quiet, loud));
++    const loudE = mean(between(s, 6, 12).map((x) => x.r.energy));
++    const quietE = mean(between(s, 16, 24).map((x) => x.r.energy));
++    const backE = mean(between(s, 30, 36).map((x) => x.r.energy));
++    expect(loudE).toBeGreaterThan(0.75);
++    expect(quietE).toBeLessThan(0.45);
++    expect(backE).toBeGreaterThan(0.75);
++  });
++
++  it('a song mastered quietly has less energy than the same song mastered loud', () => {
++    const loudE = mean(between(analyse(render(12, backbeat(120, 12))), 6, 12).map((x) => x.r.energy));
++    const quietE = mean(between(analyse(scale(render(12, backbeat(120, 12)), 0.08)), 6, 12).map((x) => x.r.energy));
++    expect(loudE - quietE).toBeGreaterThan(0.08);
++  });
++
++  it('energy stays steady over a steady loop (no flicker with each kick)', () => {
++    const s = between(analyse(render(14, backbeat(70, 14))), 5, 14).map((x) => x.r.energy);
++    expect(Math.max(...s) - Math.min(...s)).toBeLessThan(0.25);
++  });
++
++  it('bass-heavy vs bright: the low end and the high end say which', () => {
++    const subBass = (t: number) => 0.35 * Math.sin(2 * Math.PI * 50 * t) * (0.6 + 0.4 * Math.sin(2 * Math.PI * 0.5 * t));
++    const heavy = render(12, fourOnFloor(124, 12), { bed: subBass });
++    const brightHits: Hit[] = [];
++    for (let t = 0.1; t < 12; t += 60 / 124 / 4) brightHits.push({ at: t, kind: 'hat', gain: 1.5 });
++    const rnd = noise(9);
++    let prev = 0;
++    const bright = render(12, brightHits, {
++      bed: () => {
++        const n = rnd();
++        const hp = n - prev;
++        prev = n;
++        return hp * 0.05;
++      },
++    });
++    const h = between(analyse(heavy), 6, 12).map((x) => x.r);
++    const b = between(analyse(bright), 6, 12).map((x) => x.r);
++    expect(mean(h.map((r) => r.bass))).toBeGreaterThan(mean(b.map((r) => r.bass)) + 0.4);
++    expect(mean(b.map((r) => r.brightness))).toBeGreaterThan(mean(h.map((r) => r.brightness)) + 0.25);
++    expect(mean(h.map((r) => r.bass))).toBeGreaterThan(0.75);
++    expect(mean(b.map((r) => r.brightness))).toBeGreaterThan(0.75);
++  });
++
++  it('silence: no energy, no low end, no high end', () => {
++    const r = last(analyse(new Float32Array(SR * 4)));
++    expect(r).toMatchObject({ energy: 0, bass: 0, brightness: 0 });
++  });
++});
++
++describe('groove: sections', () => {
++  /** an EDM arrangement: groove 16 s, breakdown 8 s (pad, no kick), build 8 s (riser, snare roll), drop 10 s */
++  function edm(): { buf: Float32Array; breakAt: number; buildAt: number; dropAt: number; end: number } {
++    const bpm = 128;
++    const p = 60 / bpm;
++    const breakAt = 16;
++    const buildAt = 24;
++    const dropAt = 32;
++    const end = 42;
++    const bass = (t: number) => 0.3 * Math.sin(2 * Math.PI * 55 * t);
++    const groove = render(breakAt, fourOnFloor(bpm, breakAt, 0.05), { bed: bass });
++    const pad = (t: number) => 0.03 * (Math.sin(2 * Math.PI * 220 * t) + 0.7 * Math.sin(2 * Math.PI * 275 * t) + 0.5 * Math.sin(2 * Math.PI * 330 * t));
++    const breakdown = render(buildAt - breakAt, [], { bed: pad });
++    // build: a noise riser getting louder and a snare roll getting faster and louder
++    const rnd = noise(5);
++    const len = dropAt - buildAt;
++    const roll: Hit[] = [];
++    for (let t = 0, step = p; t < len; t += step) {
++      roll.push({ at: t, kind: 'snare', gain: 0.15 + 0.85 * (t / len) });
++      step = t > len * 0.75 ? p / 4 : t > len / 2 ? p / 2 : p;
++    }
++    const build = render(len, roll, { bed: (t) => rnd() * 0.25 * (t / len) ** 2 + pad(t) * 0.5 });
++    const drop = scale(render(end - dropAt, fourOnFloor(bpm, end - dropAt, 0.05), { bed: (t) => bass(t) * 1.3 }), 1.2);
++    return { buf: concat(groove, breakdown, build, drop), breakAt, buildAt, dropAt, end };
++  }
++
++  it('steady groove, then break, build, and a drop found within 1.5 s of it', () => {
++    const a = edm();
++    const s = analyse(a.buf);
++    const sections = (from: number, to: number) => between(s, from, to).map((x) => x.r.section);
++    // the groove: steady, no false drop
++    expect(sections(4, a.breakAt)).not.toContain('drop');
++    expect(sections(6, a.breakAt).filter((x) => x === 'steady').length).toBeGreaterThan(80);
++    // the breakdown
++    expect(sections(a.breakAt + 2, a.buildAt)).toContain('break');
++    // the build
++    expect(sections(a.buildAt + 2, a.dropAt).filter((x) => x === 'build').length).toBeGreaterThan(15);
++    // the drop, soon after it hits, and it holds a while
++    const firstDrop = s.find((x) => x.t >= a.dropAt && x.r.section === 'drop');
++    expect(firstDrop).toBeDefined();
++    expect(firstDrop!.t - a.dropAt).toBeLessThan(1.5);
++    expect(sections(a.dropAt + 1.5, a.dropAt + 6).every((x) => x === 'drop')).toBe(true);
++    // energy: low in the break, high in the drop
++    expect(mean(between(s, a.breakAt + 3, a.buildAt).map((x) => x.r.energy))).toBeLessThan(0.45);
++    expect(mean(between(s, a.dropAt + 2, a.end).map((x) => x.r.energy))).toBeGreaterThan(0.8);
++  });
++
++  it('a quiet song is calm throughout', () => {
++    const soft = softLoop(72, 20);
++    const s = analyse(scale(render(20, soft.hits, { bed: soft.bed }), 0.5));
++    expect(between(s, 3, 20).every((x) => x.r.section === 'calm')).toBe(true);
++  });
++
++  it('a steady loud loop is steady (no build, break or drop), sparse drums at 70 too', () => {
++    const s = analyse(render(24, rockLoop(120, 24)));
++    expect(new Set(between(s, 4, 24).map((x) => x.r.section))).toEqual(new Set(['steady']));
++    const sparse = analyse(render(24, backbeat(70, 24)));
++    expect(new Set(between(sparse, 4, 24).map((x) => x.r.section))).toEqual(new Set(['steady']));
++  });
++});
++
++describe('groove: the style the audio shows', () => {
++  const styleOf = (buf: Float32Array) => {
++    const r = last(analyse(buf));
++    expect(r.features).not.toBeNull();
++    return classifyStyle(r.features).style;
++  };
++  it('four on the floor at 128: dance', () => expect(styleOf(render(20, fourOnFloor(128, 20)))).toBe('dance'));
++  it('guitars, kick and snare at 150: rock', () => expect(styleOf(render(20, rockLoop(150, 20)))).toBe('rock'));
++  it('guitars, kick and snare at 100: rock', () => expect(styleOf(render(20, rockLoop(100, 20)))).toBe('rock'));
++  it('a tresillo over the beat at 100: latin', () => expect(styleOf(render(20, latinLoop(100, 20)))).toBe('latin'));
++  it('soft chords at 70: mellow', () => {
++    const soft = softLoop(70, 20);
++    expect(styleOf(render(20, soft.hits, { bed: soft.bed }))).toBe('mellow');
++  });
++  it('a bass-heavy backbeat at 96: groove', () => {
++    const bass = (t: number) => 0.25 * Math.sin(2 * Math.PI * 62 * t) * (Math.sin(2 * Math.PI * 1.6 * t) > 0 ? 1 : 0.3);
++    expect(styleOf(mix(render(20, backbeat(96, 20)), render(20, [], { bed: bass })))).toBe('groove');
++  });
++});
+diff --git a/app/src/core/office/groove/tracker.ts b/app/src/core/office/groove/tracker.ts
+new file mode 100644
+index 0000000..c851461
+--- /dev/null
++++ b/app/src/core/office/groove/tracker.ts
+@@ -0,0 +1,522 @@
++// The groove of the song that plays, from the band frames of groove/bands.ts (My Virtual Office: the office's people
++// dance to it). Per frame: an onset envelope (rises of each band's level in dB, the low end weighted most), loudness,
++// low end and high end. A few times a second: tempo and beat phase (groove/beat.ts), the section of the song (calm,
++// steady, build, drop, break) and the song's style features (groove/style.ts). One tracker per song (a new song, a new
++// tracker); a song played before starts from its saved profile (groove/cache.ts), so its loudness range is known.
++import { BAND_ALL, BAND_BASS, BAND_HIGH, BAND_LOWMID, BAND_MID, POWER_DELAY_S } from './bands';
++import { estimateBeat, MAX_BPM, MIN_BPM, type BeatEstimate } from './beat';
++import type { StyleFeatures } from './style';
++
++export type GrooveSection = 'calm' | 'steady' | 'build' | 'drop' | 'break';
++
++/** what a song is known to be like (saved after it played, groove/cache.ts) */
++export interface SongLevels {
++  /** loudness (dBFS, 1 s) the song is usually at: its 75th percentile */
++  ref: number;
++  /** its quiet parts (10th percentile) and loud parts (90th) */
++  low: number;
++  high: number;
++  /** the low end's usual level (dBFS, 75th percentile) */
++  bassRef: number;
++}
++
++export interface TrackerReading {
++  /** seconds (tracker clock) of the latest beat, seconds per beat, 0..1; null before the beat is found */
++  beat: { last: number; period: number; confidence: number } | null;
++  energy: number;
++  bass: number;
++  brightness: number;
++  section: GrooveSection;
++  /** seconds of this song analysed */
++  seconds: number;
++  /** the song so far, for the style (null before ~6 s with a beat) */
++  features: StyleFeatures | null;
++  levels: SongLevels | null;
++}
++
++/** envelope seconds kept for the tempo (the estimate looks at the last WINDOW_S) */
++const WINDOW_S = 10;
++const ESTIMATE_EVERY_S = 0.25;
++const SECTION_EVERY_S = 0.25;
++/** section history: 6 s of 0.25 s steps */
++const HIST_STEPS = 24;
++/** a drop lasts at least this long (unless the music goes quiet) */
++const DROP_HOLD_S = 8;
++/** the onset envelope: how much each band's rise counts (the kick and the snare make the beat, hats the least) */
++const ONSET_WEIGHTS = [1, 0.8, 0.7, 0.4];
++/** onset compression: a band's level counts over about 25 dB under its recent peak */
++const MU = 300;
++const RISE_DEADZONE = 0.08;
++/** a kick: the low end's compressed level rises at least this much */
++const MIN_KICK = 0.5;
++/**
++ * energy: the mean power of the last 2.5 s (a kick on 1 and 3 at 60 BPM comes every 2 s), or of the last 0.5 s when
++ * that is clearly louder (a drop comes in)
++ */
++const ENERGY_LONG_S = 2.5;
++const ENERGY_SHORT_S = 0.5;
++const SHORT_WEIGHT = 0.5;
++/** the onset of a beat shows in the envelope this much after it is heard (the power smoother, groove/bands.ts) */
++const ONSET_LAG_S = POWER_DELAY_S;
++
++const dB = (p: number) => 10 * Math.log10(p + 1e-12);
++const clamp01 = (x: number) => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0);
++
++class Ring {
++  private a: Float32Array;
++  private head = 0;
++  count = 0;
++  constructor(readonly size: number) {
++    this.a = new Float32Array(size);
++  }
++  push(v: number) {
++    this.a[this.head] = v;
++    this.head = (this.head + 1) % this.size;
++    if (this.count < this.size) this.count++;
++  }
++  /** the value `back` frames ago (0 = newest) */
++  get(back: number): number {
++    if (back >= this.count) return 0;
++    return this.a[(this.head - 1 - back + this.size * 2) % this.size]!;
++  }
++  /** the newest n values, oldest first */
++  last(n: number): Float32Array {
++    const m = Math.min(n, this.count);
++    const out = new Float32Array(m);
++    for (let i = 0; i < m; i++) out[i] = this.get(m - 1 - i);
++    return out;
++  }
++  clear() {
++    this.head = 0;
++    this.count = 0;
++  }
++}
++
++/** a running histogram of dB values (0.5 dB bins, -90..0) for percentiles */
++class Histogram {
++  private bins = new Float64Array(180);
++  total = 0;
++  add(db: number, weight = 1) {
++    const i = Math.max(0, Math.min(179, Math.floor((db + 90) * 2)));
++    this.bins[i] = this.bins[i]! + weight;
++    this.total += weight;
++  }
++  percentile(q: number): number {
++    if (!this.total) return NaN;
++    let acc = 0;
++    const want = this.total * q;
++    for (let i = 0; i < 180; i++) {
++      acc += this.bins[i]!;
++      if (acc >= want) return i / 2 - 90 + 0.25;
++    }
++    return 0;
++  }
++}
++
++/** least-squares slope of y over evenly spaced x (per step) */
++function slope(y: number[]): number {
++  const n = y.length;
++  if (n < 3) return 0;
++  const mx = (n - 1) / 2;
++  let my = 0;
++  for (const v of y) my += v;
++  my /= n;
++  let num = 0;
++  let den = 0;
++  for (let i = 0; i < n; i++) {
++    num += (i - mx) * (y[i]! - my);
++    den += (i - mx) ** 2;
++  }
++  return den ? num / den : 0;
++}
++
++export class GrooveTracker {
++  private onset: Ring;
++  /** kicks: the low end's rise, counted only when the low end carries the sound (not other hits leaking into it) */
++  private kick: Ring;
++  private prevC = [NaN, NaN, NaN, NaN];
++  private peak = [1e-10, 1e-10, 1e-10, 1e-10];
++  /** a band's peak falls 1 dB a second (a quieter part of the song still has onsets) */
++  private peakFall: number;
++  /** frames pushed in all, and the tracker time of the newest one */
++  private frames = 0;
++  private lastT = NaN;
++  private framesSinceEstimate = 0;
++  private framesSinceSection = 0;
++  /** the beat as last reported (tracker time), smoothed across estimates */
++  private beat: { last: number; period: number; confidence: number } | null = null;
++  private agree = 0;
++  /** another tempo seen in a row (it takes over when it holds) */
++  private challenger: { period: number; count: number } | null = null;
++  /** ~1.5 s smoothed band powers (shares, the song's features) */
++  private slow = new Float64Array(5);
++  /** the last ENERGY_LONG_S of (all, low end) power for the boxcar means */
++  private boxAll: Ring;
++  private boxBass: Ring;
++  private sums = { longAll: 0, longBass: 0, shortAll: 0, shortBass: 0 };
++  private shortWin: number[][] = [];
++  private loudHist = new Histogram();
++  private bassHist = new Histogram();
++  /** 4 Hz history of the power (all, low end), the last HIST_STEPS / 4 s */
++  private hist: { loud: number; bass: number }[] = [];
++  private section: GrooveSection = 'steady';
++  private pendingSection: { section: GrooveSection; since: number } | null = null;
++  private dropUntil = -Infinity;
++  /** song features (running means) */
++  private feat = { n: 0, bassShare: 0, highShare: 0, midShare: 0, clarity: 0, fourOnFloor: 0, offBeat: 0, sixteenth: 0, beats: 0 };
++  private analysedS = 0;
++
++  constructor(
++    readonly fps: number,
++    known?: SongLevels | null,
++  ) {
++    this.onset = new Ring(Math.ceil(fps * WINDOW_S));
++    this.kick = new Ring(Math.ceil(fps * WINDOW_S));
++    this.peakFall = 10 ** (-1 / 10 / fps);
++    this.boxAll = new Ring(Math.round(fps * ENERGY_LONG_S));
++    this.boxBass = new Ring(Math.round(fps * ENERGY_LONG_S));
++    if (known) {
++      // a known song: its loudness range from the first second (one minute's worth of weight, the live music wins later)
++      for (const [db, w] of [[known.low, 6], [known.ref, 12], [known.high, 6]] as const) this.loudHist.add(db, w * 10);
++      this.bassHist.add(known.bassRef, 240);
++    }
++  }
++
++  /** seconds of this song analysed */
++  get seconds(): number {
++    return this.analysedS;
++  }
++
++  /**
++   * The music jumped (a seek): the onsets and the beat start over, what is known of the song (levels, sections,
++   * style features) stays.
++   */
++  restartEnvelope(): void {
++    this.onset.clear();
++    this.kick.clear();
++    this.prevC = [NaN, NaN, NaN, NaN];
++    this.beat = null;
++    this.challenger = null;
++    this.agree = 0;
++    this.framesSinceEstimate = 0;
++  }
++
++  /**
++   * One frame: its time (any clock in seconds, e.g. the audio context's, centre of the frame) and the FRAME_FIELDS
++   * band powers. Missing frames (a gap in the clock) are filled with silence up to 2 s; a longer gap starts the
++   * envelope over.
++   */
++  push(t: number, values: ArrayLike<number>): void {
++    if (Number.isFinite(this.lastT)) {
++      const gap = Math.round((t - this.lastT) * this.fps) - 1;
++      if (gap > this.fps * 2) this.restartEnvelope();
++      else for (let i = 0; i < gap; i++) this.frame(this.lastT + (i + 1) / this.fps, SILENCE);
++      if (gap < -1) return; // out of order: dropped
++    }
++    this.frame(t, values);
++  }
++
++  private frame(t: number, v: ArrayLike<number>): void {
++    this.lastT = t;
++    this.frames++;
++    this.analysedS += 1 / this.fps;
++    // onsets: the rise of each band's compressed level (log(1 + MU x power / the band's recent peak)): a band near its
++    // loudest counts fully, one far below it (other instruments leaking in) hardly at all
++    let o = 0;
++    let bassRise = 0;
++    for (let b = 0; b < 4; b++) {
++      const p = v[b]!;
++      this.peak[b] = Math.max(p, this.peak[b]! * this.peakFall, 1e-10);
++      const c = Math.log(1 + (MU * p) / this.peak[b]!);
++      const prev = this.prevC[b]!;
++      // rises under ~0.35 dB a frame are a sustained sound's wobble, not an onset
++      const rise = Number.isFinite(prev) ? Math.max(0, c - prev - RISE_DEADZONE) : 0;
++      this.prevC[b] = c;
++      o += ONSET_WEIGHTS[b]! * rise;
++      if (b === BAND_BASS) bassRise = rise;
++    }
++    this.onset.push(o);
++    const lowShare = dB(v[BAND_BASS]! / (v[BAND_ALL]! + 1e-12));
++    this.kick.push(bassRise * clamp01((lowShare + 10) / 8));
++    const as = 1 - Math.exp(-1 / (1.5 * this.fps));
++    for (let b = 0; b < 5; b++) this.slow[b] = this.slow[b]! + (v[b]! - this.slow[b]!) * as;
++    this.box(v[BAND_ALL]!, v[BAND_BASS]!);
++    this.shortWin.push([v[BAND_ALL]!, v[BAND_BASS]!]);
++    if (++this.framesSinceSection >= this.fps * SECTION_EVERY_S) {
++      this.framesSinceSection = 0;
++      this.updateSection(t);
++    }
++    if (++this.framesSinceEstimate >= this.fps * ESTIMATE_EVERY_S) {
++      this.framesSinceEstimate = 0;
++      this.updateBeat(t);
++    }
++  }
++
++  /** rolling sums for the boxcar means (long: the whole ring; short: its newest ENERGY_SHORT_S) */
++  private box(all: number, bass: number): void {
++    const S = this.sums;
++    const long = this.boxAll.size;
++    const short = Math.round(this.fps * ENERGY_SHORT_S);
++    if (this.boxAll.count >= long) {
++      S.longAll -= this.boxAll.get(long - 1);
++      S.longBass -= this.boxBass.get(long - 1);
++    }
++    if (this.boxAll.count >= short) {
++      S.shortAll -= this.boxAll.get(short - 1);
++      S.shortBass -= this.boxBass.get(short - 1);
++    }
++    this.boxAll.push(all);
++    this.boxBass.push(bass);
++    S.longAll += all;
++    S.longBass += bass;
++    S.shortAll += all;
++    S.shortBass += bass;
++  }
++
++  /** the power for energy and low end: see ENERGY_LONG_S */
++  private level(): { all: number; bass: number } {
++    const S = this.sums;
++    const nLong = Math.max(1, Math.min(this.boxAll.count, this.boxAll.size));
++    const nShort = Math.max(1, Math.min(this.boxAll.count, Math.round(this.fps * ENERGY_SHORT_S)));
++    const long = { all: Math.max(0, S.longAll) / nLong, bass: Math.max(0, S.longBass) / nLong };
++    const short = { all: Math.max(0, S.shortAll) / nShort, bass: Math.max(0, S.shortBass) / nShort };
++    // the last half second over 3 dB above the 2.5 s mean: the music just got louder (a drop), not one kick
++    return short.all * SHORT_WEIGHT > long.all ? { all: short.all * SHORT_WEIGHT, bass: short.bass * SHORT_WEIGHT } : long;
++  }
++
++  private updateBeat(t: number): void {
++    const env = this.onset.last(this.onset.count);
++    const est = estimateBeat(env, this.fps);
++    if (!est) {
++      if (this.beat) this.beat = { ...this.beat, confidence: this.beat.confidence * 0.8 };
++      return;
++    }
++    // the envelope's index -> tracker time: its newest value is frame `t`
++    const lastT = t - (env.length - 1 - est.last) / this.fps - ONSET_LAG_S;
++    const period = est.period / this.fps;
++    const conf = this.confidence(est);
++    const prev = this.beat;
++    const near = (a: number, b: number) => Math.abs(a / b - 1) < 0.02;
++    if (prev && near(period, prev.period)) {
++      // the same tempo: the phase kept continuous (half way to the new estimate), the period averaged
++      this.challenger = null;
++      const k = Math.round((lastT - prev.last) / prev.period);
++      const predicted = prev.last + k * prev.period;
++      let diff = lastT - predicted;
++      if (Math.abs(diff) > prev.period / 2) diff -= Math.sign(diff) * prev.period;
++      this.agree = Math.min(this.agree + 1, 8);
++      this.beat = { last: predicted + diff * 0.5, period: prev.period + (period - prev.period) * 0.35, confidence: clamp01(conf + 0.25 * (this.agree / 8)) };
++    } else {
++      // a first beat, or another tempo: taken when it holds (two estimates in a row for the first, a second for a new
++      // tempo, two for an octave jump, which is most often the same music read at another level)
++      const c = this.challenger && near(period, this.challenger.period) ? { period, count: this.challenger.count + 1 } : { period, count: 1 };
++      this.challenger = c;
++      const octave = prev ? Math.abs(Math.log2(period / prev.period)) : 0;
++      const need = !prev ? 2 : Math.abs(octave - 1) < 0.03 ? 8 : 4;
++      if (c.count >= need || (prev && prev.confidence < 0.15)) {
++        this.agree = 0;
++        this.challenger = null;
++        this.beat = { last: lastT, period, confidence: conf };
++      } else if (prev) this.beat = { ...prev, confidence: prev.confidence * 0.97 };
++    }
++    // style features: what the beat grid shows (four on the floor, off-beats, sixteenths)
++    if (est.clarity > 0.15 && est.onBeat > 0) {
++      const f = this.feat;
++      f.beats++;
++      const w = 1 / Math.min(f.beats, 40);
++      f.clarity += (est.clarity - f.clarity) * w;
++      f.offBeat += (clamp01(est.offBeat / est.onBeat) - f.offBeat) * w;
++      f.sixteenth += (clamp01(est.sixteenth / est.onBeat) - f.sixteenth) * w;
++      f.fourOnFloor += (this.kickOnEveryBeat(est) - f.fourOnFloor) * w;
++    }
++  }
++
++  /** share of the grid's beats (last 10 s) with a kick on them */
++  private kickOnEveryBeat(est: BeatEstimate): number {
++    const env = this.kick.last(this.kick.count);
++    let max = 0;
++    for (const v of env) max = Math.max(max, v);
++    if (max < MIN_KICK) return 0;
++    let hits = 0;
++    let beats = 0;
++    for (let p = est.last; p >= 2; p -= est.period) {
++      const i = Math.round(p);
++      let peak = 0;
++      for (let j = i - 2; j <= i + 2 && j < env.length; j++) if (j >= 0) peak = Math.max(peak, env[j]!);
++      beats++;
++      if (peak >= max * 0.35) hits++;
++    }
++    return beats ? hits / beats : 0;
++  }
++
++  private confidence(est: BeatEstimate): number {
++    return clamp01(0.75 * est.clarity);
++  }
++
++  private updateSection(t: number): void {
++    // the last 0.25 s into the 4 Hz history (power means)
++    let all = 0;
++    let bass = 0;
++    for (const [a, b] of this.shortWin) {
++      all += a!;
++      bass += b!;
++    }
++    const n = this.shortWin.length || 1;
++    this.shortWin = [];
++    this.hist.push({ loud: all / n, bass: bass / n });
++    if (this.hist.length > HIST_STEPS) this.hist.shift();
++    this.accumulateFeatures();
++    const h = this.hist;
++    /** dB of the mean power of the steps [from, to) counted back from now (0 = the newest) */
++    const span = (from: number, to: number, key: 'loud' | 'bass') => {
++      let sum = 0;
++      let k = 0;
++      for (let i = h.length - 1 - from; i > h.length - 1 - to && i >= 0; i--, k++) sum += h[i]![key];
++      return k ? dB(sum / k) : -120;
++    };
++    // now: the last 0.75 s (a drop coming in); the song's levels and trends from 2 s means (a beat or more at any
++    // tempo, sparse drums included)
++    const loudNow = span(0, 3, 'loud');
++    const bassNow = span(0, 3, 'bass');
++    const loud2 = span(0, 8, 'loud');
++    const bass2 = span(0, 8, 'bass');
++    if (h.length >= 8 && loud2 > -70) {
++      this.loudHist.add(loud2);
++      this.bassHist.add(bass2);
++    }
++    const ref = this.loudHist.percentile(0.75);
++    const bassRef = this.bassHist.percentile(0.75);
++    // before: the quietest 2 s of the 1..5 s before now
++    let minLoudBefore = Infinity;
++    let minBassBefore = Infinity;
++    for (let end = 4; end + 8 <= Math.min(h.length, 20); end++) {
++      minLoudBefore = Math.min(minLoudBefore, span(end, end + 8, 'loud'));
++      minBassBefore = Math.min(minBassBefore, span(end, end + 8, 'bass'));
++    }
++    const rel = loud2 - ref;
++    const bassRel = bass2 - bassRef;
++    // the trend of the 2 s loudness over the last 4 s (dB per second)
++    const trendPoints: number[] = [];
++    for (let back = 8; back >= 0; back -= 2) if (h.length >= back + 8) trendPoints.push(span(back, back + 8, 'loud'));
++    const trend = trendPoints.length >= 5 ? slope(trendPoints) * 2 : 0;
++    const prev = this.section;
++    const songS = this.analysedS;
++
++    let next: GrooveSection;
++    const known = Number.isFinite(minLoudBefore);
++    const jump = known && loudNow - minLoudBefore >= 6 && bassNow - bassRef >= -4;
++    const bassBack = known && bassNow - minBassBefore >= 10 && loudNow - ref >= -4;
++    const afterLow = prev === 'build' || prev === 'break' || (known && minBassBefore - bassRef <= -8);
++    if ((jump || bassBack) && afterLow && songS > 6) {
++      this.dropUntil = t + DROP_HOLD_S;
++      next = 'drop';
++    } else if (t < this.dropUntil && rel >= -4) next = 'drop';
++    else if (trend >= 1 && rel < 0 && loud2 > -60) next = 'build';
++    else if (songS > 12 && rel <= -6 && bassRel <= -6) next = 'break';
++    else if (loud2 < -60 || rel <= -8 || this.calmSong()) next = 'calm';
++    else next = 'steady';
++
++    if (t >= this.dropUntil) this.dropUntil = -Infinity;
++    // a drop takes over at once; any other change must hold for 0.75 s
++    if (next === prev || next === 'drop') {
++      this.section = next;
++      this.pendingSection = null;
++    } else if (!this.pendingSection || this.pendingSection.section !== next) this.pendingSection = { section: next, since: t };
++    else if (t - this.pendingSection.since >= 0.75) {
++      this.section = next;
++      this.pendingSection = null;
++    }
++  }
++
++  /** the song's running means (4 Hz) */
++  private accumulateFeatures(): void {
++    const s = this.slow;
++    if (!(s[BAND_ALL]! > 1e-7)) return;
++    const tot = s[BAND_ALL]! + 1e-12;
++    const k = this.feat;
++    k.n++;
++    const w = 1 / Math.min(k.n, 240);
++    k.bassShare += (dB(s[BAND_BASS]! / tot) - k.bassShare) * w;
++    k.highShare += (dB(s[BAND_HIGH]! / tot) - k.highShare) * w;
++    k.midShare += (dB((s[BAND_MID]! + s[BAND_LOWMID]! * 0.5) / tot) - k.midShare) * w;
++  }
++
++  /** the whole song is quiet (soft mastering, a ballad) */
++  private calmSong(): boolean {
++    const ref = this.loudHist.percentile(0.75);
++    return Number.isFinite(ref) && ref < -32;
++  }
++
++  /** The groove now. */
++  read(): TrackerReading {
++    const lv = this.level();
++    const all = lv.all;
++    const loud = dB(all);
++    const p10 = this.loudHist.percentile(0.1);
++    const p90 = this.loudHist.percentile(0.9);
++    let energy: number;
++    if (Number.isFinite(p90)) {
++      const top = p90;
++      const floor = Math.min(p10, top - 12);
++      const rel = (loud - floor) / Math.max(6, top - floor);
++      const abs = (loud + 42) / 32;
++      energy = clamp01(0.72 * clamp01(rel) + 0.28 * clamp01(abs));
++    } else energy = clamp01((loud + 42) / 32);
++    if (loud < -70) energy = 0;
++    const presence = clamp01((loud + 60) / 20);
++    const bassShare = dB(lv.bass / (all + 1e-12));
++    const highShare = dB(this.slow[BAND_HIGH]! / (this.slow[BAND_ALL]! + 1e-12));
++    const bass = clamp01((bassShare + 13) / 12) * presence;
++    const brightness = clamp01((highShare + 34) / 26) * presence;
++    return {
++      beat: this.beat && this.beat.period > 0 ? { ...this.beat } : null,
++      energy,
++      bass,
++      brightness,
++      section: this.section,
++      seconds: this.analysedS,
++      features: this.features(),
++      levels: this.levels(),
++    };
++  }
++
++  private features(): StyleFeatures | null {
++    const k = this.feat;
++    if (this.analysedS < 6 || k.n < 5) return null;
++    const ref = this.loudHist.percentile(0.75);
++    const spread = this.loudHist.percentile(0.9) - this.loudHist.percentile(0.1);
++    const bpm = this.beat ? 60 / this.beat.period : null;
++    return {
++      bpm: bpm && bpm >= MIN_BPM - 1 && bpm <= MAX_BPM + 1 ? bpm : null,
++      clarity: k.beats ? k.clarity : 0,
++      loudness: clamp01((ref + 36) / 24),
++      dynamics: clamp01((spread - 4) / 16),
++      bass: clamp01((k.bassShare + 13) / 12),
++      brightness: clamp01((k.highShare + 34) / 26),
++      mid: clamp01((k.midShare + 16) / 14),
++      fourOnFloor: k.beats ? k.fourOnFloor : 0,
++      offBeat: k.beats ? k.offBeat : 0,
++      sixteenth: k.beats ? k.sixteenth : 0,
++    };
++  }
++
++  /** the song's loudness range as measured (saved for the next time it plays) */
++  levels(): SongLevels | null {
++    if (this.loudHist.total < 20) return null;
++    return {
++      ref: this.loudHist.percentile(0.75),
++      low: this.loudHist.percentile(0.1),
++      high: this.loudHist.percentile(0.9),
++      bassRef: this.bassHist.percentile(0.75),
++    };
++  }
++}
++
++const SILENCE = [0, 0, 0, 0, 0];
++
++/** BPM in 60..180 from a period in seconds (null outside) */
++export function bpmOf(periodS: number | null | undefined): number | null {
++  if (!periodS || !(periodS > 0)) return null;
++  const bpm = 60 / periodS;
++  return bpm >= MIN_BPM - 1 && bpm <= MAX_BPM + 1 ? bpm : null;
++}
+diff --git a/app/src/core/office/groove/worklet.ts b/app/src/core/office/groove/worklet.ts
+new file mode 100644
+index 0000000..374512c
+--- /dev/null
++++ b/app/src/core/office/groove/worklet.ts
+@@ -0,0 +1,59 @@
++// The groove analyser's audio-thread half (My Virtual Office): an AudioWorkletProcessor that runs the band splitter
++// (groove/bands.ts) on the music it is connected to and posts the frames, eight at a time (~80 ms), with the audio
++// context's sample number of the first one. It never writes its output (silence), so playback is untouched. Built by
++// Vite as a script of its own (groove/tap.ts imports it with ?worker&url) and loaded with audioWorklet.addModule.
++import { BandSplitter, FRAME_FIELDS, GROOVE_PROCESSOR } from './bands';
++
++// the AudioWorkletGlobalScope (not in TypeScript's DOM library)
++declare const sampleRate: number;
++declare const currentFrame: number;
++declare function registerProcessor(name: string, ctor: unknown): void;
++declare class AudioWorkletProcessor {
++  readonly port: MessagePort;
++}
++
++const BATCH = 8;
++
++class GrooveTap extends AudioWorkletProcessor {
++  private split = new BandSplitter(sampleRate);
++  private batch = new Float32Array(BATCH * FRAME_FIELDS);
++  private count = 0;
++  /** the context's sample number where the splitter's frame 0 starts */
++  private origin = -1;
++  private firstFrame = 0;
++  private silence = new Float32Array(128);
++
++  process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
++    if (this.origin < 0) this.origin = currentFrame;
++    const input = inputs[0];
++    // nothing connected or playing: silence, so frames stay one hop apart on the context's clock
++    let left = input && input[0];
++    if (!left) {
++      const size = outputs[0]?.[0]?.length ?? 128;
++      if (this.silence.length !== size) this.silence = new Float32Array(size);
++      left = this.silence;
++    }
++    const right = input && input[1] ? input[1] : undefined;
++    this.split.push(left, right, (frame, values) => {
++      if (this.count === 0) this.firstFrame = frame;
++      this.batch.set(values, this.count * FRAME_FIELDS);
++      if (++this.count >= BATCH) this.flush();
++    });
++    return true;
++  }
++
++  private flush(): void {
++    const hop = this.split.hop;
++    this.port.postMessage({
++      // the first frame's centre, in samples of the context's clock
++      at: this.origin + this.firstFrame * hop + hop / 2,
++      hop,
++      sampleRate,
++      frames: this.count,
++      values: this.batch.slice(0, this.count * FRAME_FIELDS),
++    });
++    this.count = 0;
++  }
++}
++
++registerProcessor(GROOVE_PROCESSOR, GrooveTap);
+diff --git a/app/src/core/office/lineup.ts b/app/src/core/office/lineup.ts
+new file mode 100644
+index 0000000..866f47e
+--- /dev/null
++++ b/app/src/core/office/lineup.ts
+@@ -0,0 +1,61 @@
++// The station and its hosts as My Virtual Office is told them (core/office/status.ts): the tuned station (the one
++// this window's radio plays, else the last one started on any of the account's devices, else the first, as the app's
++// Home shows it) and its line-up, lead first, at most four, each with a colour the office draws them in.
++import type { Host, RadioState, Station } from '../types';
++import { paletteHex } from '../util/palettes';
++
++export interface OfficeHost {
++  id: string;
++  name: string;
++  /** #rrggbb: the avatar's palette colour, or its own hex */
++  color: string;
++  energy: number;
++  humor: number;
++  lead: boolean;
++}
++
++export interface OfficeStation {
++  id: string;
++  name: string;
++}
++
++/** at most this many hosts on a station (core/radio/prepare.ts loadLineup) */
++export const MAX_LINEUP = 4;
++
++const level = (x: unknown): number => {
++  const n = typeof x === 'number' && Number.isFinite(x) ? Math.round(x) : 3;
++  return Math.max(1, Math.min(5, n));
++};
++
++/** The station this window is tuned to (state/stations.ts useActiveStation, without React). */
++export function tunedStation(stations: Station[], radio: Pick<RadioState, 'onAir' | 'stationId'>, activeStationId: string | undefined): Station | undefined {
++  const id = (radio.onAir && radio.stationId) || activeStationId;
++  return stations.find((s) => s.id === id) ?? stations[0];
++}
++
++/**
++ * The station's line-up in its order (the first is the lead): its first four hosts, as the radio puts them on air
++ * (core/radio/prepare.ts loadLineup), hosts that no longer exist left out.
++ */
++export function lineupOf(station: Station | undefined, hosts: Host[]): OfficeHost[] {
++  if (!station) return [];
++  const byId = new Map(hosts.map((h) => [h.id, h]));
++  const out: OfficeHost[] = [];
++  for (const id of station.hostIds.slice(0, MAX_LINEUP)) {
++    const h = byId.get(id);
++    if (!h || out.some((o) => o.id === id)) continue;
++    out.push({ id: h.id, name: h.name, color: paletteHex(h.avatar?.color), energy: level(h.energy), humor: level(h.humor), lead: out.length === 0 });
++  }
++  return out;
++}
++
++export function officeStation(station: Station | undefined): OfficeStation | null {
++  return station ? { id: station.id, name: station.name } : null;
++}
++
++/** the station's words for the music's style (core/office/groove/style.ts) */
++export function stationWords(station: Station | undefined): string | undefined {
++  if (!station) return undefined;
++  const words = [station.name, station.description].filter(Boolean).join(' ').trim();
++  return words || undefined;
++}
 diff --git a/app/src/core/office/shell.ts b/app/src/core/office/shell.ts
 new file mode 100644
-index 0000000..73ebf4c
+index 0000000..eec9cee
 --- /dev/null
 +++ b/app/src/core/office/shell.ts
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,198 @@
 +// Host-Caster inside My Virtual Office (core/native/office.ts): what this app tells the office page and what it takes
-+// from it. The office shows the Host-Caster icon in its corner and makes it glow while music plays and brighter while a
-+// host talks ('status'); while one of the office's own agents speaks it asks Host-Caster to play quieter ('duck').
-+// Started once at boot (main.tsx); nothing happens outside the office build or outside the office's window.
++// from it. Started once at boot (main.tsx); nothing happens outside the office build or outside the office's window.
++//   'status' (core/office/status.ts), on every change and each second: what plays, the radio, the account, the tuned
++//     station and its line-up (the office seats the hosts at its Radio Studio desk while the account answers), the
++//     line on air. The office's icon glows while music plays and brighter while a host talks.
++//   'groove' (core/office/groove), ~10 a second while music plays in this window, once more when it stops: tempo,
++//     beat, energy, section and style, so the office's people move to the music.
++//   from the office: 'hello' (it asks for the status again), 'duck' (play quieter while one of its own agents talks),
++//     'open' (show the station, the hosts or one host: the office's desk or a host was clicked).
++import { liveQuery } from 'dexie';
++import { api, request } from '../api/client';
++import { auth } from '../api/auth';
++import { getSettings, listHosts, listStations } from '../db';
 +import { inOfficeWindow, isOffice, onOffice, postToOffice } from '../native/office';
 +import { player } from '../player';
 +import { radio } from '../radio';
++import type { Host, Station } from '../types';
++import { AccountWatch, type OfficeAccount } from './account';
++import { loadSongGroove, saveSongGroove } from './groove/cache';
++import { GrooveReporter, type GrooveMusic } from './groove/reporter';
++import type { GrooveTap } from './groove/tap';
++import { lineupOf, officeStation, stationWords, tunedStation } from './lineup';
++import { buildOfficeStatus, type OfficeStatus } from './status';
 +
-+export interface OfficeStatus {
-+  /** music is playing (or a host is on air between songs) */
-+  playing: boolean;
-+  /** a host is talking right now (a break on air, or a voice line) */
-+  talking: boolean;
-+  title?: string;
-+  artist?: string;
-+  version: string;
++export type OfficeView = 'station' | 'hosts' | 'host';
++
++export interface OfficeShellOptions {
++  /** shows a view of the app (main.tsx: the router) */
++  open?: (view: OfficeView, hostId?: string) => void;
 +}
 +
-+/** What the office is told right now (exported for tests). */
++/** groove messages while music plays */
++const GROOVE_EVERY_MS = 100;
++/** the analyser stops listening after this long without music (it starts again with the next song) */
++const TAP_IDLE_MS = 60_000;
++
++let started = false;
++let account: OfficeAccount = 'none';
++let data: { stations: Station[]; hosts: Host[]; activeStationId?: string } = { stations: [], hosts: [] };
++
++function station(): Station | undefined {
++  return tunedStation(data.stations, radio.state, data.activeStationId);
++}
++
++/** What the office is told right now (exported for tests and debugging). */
 +export function officeStatus(): OfficeStatus {
-+  const p = player.state;
-+  const r = radio.state;
 +  let voice = false;
 +  try {
 +    voice = player.levels().voicePlaying;
 +  } catch {
 +    voice = false;
 +  }
-+  const talking = r.phase === 'talking' || voice;
-+  return {
-+    playing: p.status === 'playing' || talking,
-+    talking,
-+    ...(p.track ? { title: p.track.title, artist: p.track.artist } : {}),
++  const s = station();
++  return buildOfficeStatus({
++    player: player.state,
++    voicePlaying: voice,
++    radio: radio.state,
++    account,
++    station: officeStation(s),
++    lineup: lineupOf(s, data.hosts),
 +    version: __APP_VERSION__,
++  });
++}
++
++/** music is heard from this window: playing, not held for a break between songs, not muted */
++function musicPlaying(): boolean {
++  const s = player.state;
++  return s.status === 'playing' && Boolean(s.track) && !s.holding && !s.muted && (s.volume ?? 1) > 0;
++}
++
++function startGroove(): () => void {
++  const music: GrooveMusic = {
++    playing: musicPlaying,
++    track: () => player.state.track,
++    visit: () => player.playbackVisit,
++    routed: () => {
++      try {
++        return player.levels().routed;
++      } catch {
++        return false;
++      }
++    },
++    positionMs: () => player.positionNow(),
++    stationWords: () => (radio.state.onAir ? stationWords(station()) : undefined),
++    following: () => player.followingTrack,
++  };
++  const reporter = new GrooveReporter(music, (m) => postToOffice('groove', { ...m }), {
++    store: {
++      load: (t) => loadSongGroove(t.id, t.artist, t.title),
++      save: (t, g) => saveSongGroove(t.id, t.artist, t.title, g),
++    },
++  });
++  let tap: GrooveTap | null = null;
++  let opening = false;
++  let idleSince = 0;
++  const listen = () => {
++    const graph = player.audioGraph;
++    if (tap || opening || !graph?.ctx) return;
++    opening = true;
++    void import('./groove/tap')
++      .then((m) => m.openGrooveTap(graph, (at, values, fps) => reporter.frame(at, values, fps)))
++      .then((t) => {
++        tap = t;
++      })
++      .catch((err: unknown) => console.warn('[hostcaster] groove: cannot listen to the music', err))
++      .finally(() => {
++        opening = false;
++      });
++  };
++  const timer = setInterval(() => {
++    const playing = musicPlaying();
++    if (playing && music.routed()) listen();
++    if (playing) idleSince = 0;
++    else if (tap) {
++      idleSince ||= Date.now();
++      if (Date.now() - idleSince > TAP_IDLE_MS) {
++        tap.stop();
++        tap = null;
++      }
++    }
++    reporter.tick();
++  }, GROOVE_EVERY_MS);
++  const flush = () => reporter.stopped();
++  window.addEventListener('pagehide', flush);
++  return () => {
++    clearInterval(timer);
++    window.removeEventListener('pagehide', flush);
++    tap?.stop();
++    reporter.stopped();
 +  };
 +}
 +
-+let started = false;
-+
-+export function startOfficeShell(): void {
++export function startOfficeShell(opts: OfficeShellOptions = {}): void {
 +  if (!isOffice || started || !inOfficeWindow()) return;
 +  started = true;
 +  let last = '';
@@ -1082,6 +4363,41 @@ index 0000000..73ebf4c
 +    last = key;
 +    postToOffice('status', { ...s });
 +  };
++
++  // the account: signed in and answering ('ok') or why not
++  const watch = new AccountWatch(
++    {
++      session: () => api.session,
++      reachable: () => api.available,
++      answered: () => api.answered,
++      expired: () => Boolean(api.expired),
++      onSession: (cb) => auth.on('change', cb),
++      onUnauthorized: (cb) => api.on('unauthorized', cb),
++      onAnswered: (cb) => api.on('answered', cb),
++      onProbe: (cb) => api.on('probe', cb),
++      ask: () => request('GET', '/api/me', undefined, { timeoutMs: 15_000 }),
++      storage: typeof localStorage !== 'undefined' ? localStorage : undefined,
++    },
++    (state) => {
++      account = state;
++      send();
++    },
++  );
++  account = watch.state;
++  watch.start();
++
++  // the tuned station and its hosts: the database (live: edits, another device's sync) and the radio
++  liveQuery(async () => {
++    const [settings, stations, hosts] = await Promise.all([getSettings(), listStations(), listHosts()]);
++    return { stations, hosts, activeStationId: settings.activeStationId };
++  }).subscribe({
++    next: (v) => {
++      data = v;
++      send();
++    },
++    error: (err: unknown) => console.warn('[hostcaster] office: the station could not be read', err),
++  });
++
 +  player.on('state', () => send());
 +  radio.on('state', () => send());
 +  // voice lines outside a break (a call with a host) start and end without a player state change: look every second
@@ -1093,9 +4409,341 @@ index 0000000..73ebf4c
 +    const ms = typeof m.ms === 'number' && m.ms >= 0 && m.ms <= 5000 ? m.ms : 400;
 +    player.setOutsideLevel(level, ms);
 +  });
++  onOffice('open', (m) => {
++    const view = m.view === 'hosts' || m.view === 'host' || m.view === 'station' ? m.view : undefined;
++    const hostId = typeof m.hostId === 'string' && /^[\w-]{1,128}$/.test(m.hostId) ? m.hostId : undefined;
++    if (view) opts.open?.(view, hostId);
++  });
++  startGroove();
 +  postToOffice('ready', { version: __APP_VERSION__ });
 +  send(true);
 +}
+diff --git a/app/src/core/office/status.test.ts b/app/src/core/office/status.test.ts
+new file mode 100644
+index 0000000..eba2305
+--- /dev/null
++++ b/app/src/core/office/status.test.ts
+@@ -0,0 +1,185 @@
++// The 'status' message to My Virtual Office: account states, the tuned station's line-up (order, lead, colours, at most
++// four), line-up changes, the line on air, the genre, and what an older office copy already relied on.
++import { describe, expect, it } from 'vitest';
++import type { Host, PlayerState, RadioState, Station, Track } from '../types';
++import { lineupOf, officeStation, stationWords, tunedStation } from './lineup';
++import { buildOfficeStatus, OFFICE_CAPS, type OfficeStatusInput } from './status';
++import { paletteHex } from '../util/palettes';
++import type { OfficeAccount } from './account';
++
++function host(id: string, color: string, extra: Partial<Host> = {}): Host {
++  return {
++    id,
++    name: `Host ${id}`,
++    avatar: { kind: 'monogram', value: id.toUpperCase(), color },
++    tagline: '',
++    personality: '',
++    style: '',
++    energy: 3,
++    humor: 3,
++    verbosity: 3,
++    language: 'en',
++    catchphrases: [],
++    topics: [],
++    avoid: [],
++    voice: { voiceProviderId: 'device', voiceId: '', speed: 1, pitch: 1 },
++    brainId: null,
++    createdAt: 0,
++    updatedAt: 0,
++    ...extra,
++  };
++}
++
++function station(id: string, hostIds: string[], extra: Partial<Station> = {}): Station {
++  return {
++    id,
++    name: `Station ${id}`,
++    frequency: '88.1',
++    color: 'sunrise',
++    sources: [],
++    hostIds,
++    talkEvery: 2,
++    talkLength: 'normal',
++    segments: { songs: true, time: true, weather: false, calendar: false, email: false, news: false, lifeEvents: false, notes: false, reminders: false, funFacts: false },
++    talkOverIntro: true,
++    duckLevel: 0.18,
++    newsFeeds: [],
++    shuffle: true,
++    createdAt: 0,
++    updatedAt: 0,
++    ...extra,
++  };
++}
++
++const song: Track = { id: 't', title: 'Neon Harbor', artist: 'Lumen Drive', album: 'A', genre: ' Deep House ', durationMs: 1000, source: 'local', ref: 't', playCount: 0, addedAt: 0, createdAt: 0, updatedAt: 0 };
++const hosts = [host('a', 'sunrise', { energy: 5, humor: 2 }), host('b', '#3a7'), host('c', '#AABBCC80'), host('d', 'nope'), host('e', 'ember')];
++
++function input(over: Partial<OfficeStatusInput> = {}): OfficeStatusInput {
++  const s = station('s1', ['b', 'a', 'c', 'd', 'e']);
++  return {
++    player: { status: 'playing', track: song } as Pick<PlayerState, 'status' | 'track'>,
++    voicePlaying: false,
++    radio: { onAir: true, phase: 'music' },
++    account: 'ok',
++    station: officeStation(s),
++    lineup: lineupOf(s, hosts),
++    version: '0.1.26',
++    ...over,
++  };
++}
++
++describe('office status: host colours', () => {
++  it('palette keys become their main colour, hex colours #rrggbb, anything else the default', () => {
++    expect(paletteHex('sunrise')).toBe('#ff5a36');
++    expect(paletteHex('graphite')).toBe('#161618');
++    expect(paletteHex('#3a7')).toBe('#33aa77');
++    expect(paletteHex('#3A7F')).toBe('#33aa77');
++    expect(paletteHex('#AABBCC')).toBe('#aabbcc');
++    expect(paletteHex('#AABBCC80')).toBe('#aabbcc');
++    expect(paletteHex('nope')).toBe('#55555d');
++    expect(paletteHex('toString')).toBe('#55555d');
++    expect(paletteHex(undefined)).toBe('#55555d');
++    for (const c of ['sunrise', '#3a7', 'x', '#123456']) expect(paletteHex(c)).toMatch(/^#[0-9a-f]{6}$/);
++  });
++});
++
++describe('office status: the line-up', () => {
++  it("the station's first four hosts in order, lead first, with colour, energy and humour", () => {
++    const l = lineupOf(station('s', ['b', 'a', 'c', 'd', 'e']), hosts);
++    expect(l.map((h) => h.id)).toEqual(['b', 'a', 'c', 'd']);
++    expect(l.map((h) => h.lead)).toEqual([true, false, false, false]);
++    expect(l[0]).toEqual({ id: 'b', name: 'Host b', color: '#33aa77', energy: 3, humor: 3, lead: true });
++    expect(l[1]).toMatchObject({ id: 'a', color: '#ff5a36', energy: 5, humor: 2 });
++    expect(l[2]!.color).toBe('#aabbcc');
++    expect(l[3]!.color).toBe('#55555d');
++  });
++
++  it('hosts that no longer exist are left out; the next one leads; no station, no hosts', () => {
++    expect(lineupOf(station('s', ['gone', 'a']), hosts).map((h) => [h.id, h.lead])).toEqual([['a', true]]);
++    expect(lineupOf(station('s', []), hosts)).toEqual([]);
++    expect(lineupOf(undefined, hosts)).toEqual([]);
++  });
++
++  it('the tuned station: the one on air here, else the last one started, else the first', () => {
++    const list = [station('s1', ['a']), station('s2', ['b']), station('s3', ['c'])];
++    expect(tunedStation(list, { onAir: true, stationId: 's3' }, 's2')!.id).toBe('s3');
++    expect(tunedStation(list, { onAir: false, stationId: 's3' }, 's2')!.id).toBe('s2');
++    expect(tunedStation(list, { onAir: false }, undefined)!.id).toBe('s1');
++    expect(tunedStation(list, { onAir: false }, 'deleted')!.id).toBe('s1');
++    expect(tunedStation([], { onAir: false }, 's1')).toBeUndefined();
++    expect(stationWords(station('x', [], { name: 'Sunday Chill', description: 'Lo-fi beats' }))).toBe('Sunday Chill Lo-fi beats');
++  });
++});
++
++describe('office status: the message', () => {
++  it('everything the contract lists, with protocol 1 fields kept', () => {
++    const s = buildOfficeStatus(input());
++    expect(s).toEqual({
++      playing: true,
++      talking: false,
++      title: 'Neon Harbor',
++      artist: 'Lumen Drive',
++      version: '0.1.26',
++      caps: { hosts: 1, groove: 1 },
++      account: 'ok',
++      station: { id: 's1', name: 'Station s1' },
++      phase: 'music',
++      onAir: true,
++      hosts: input().lineup,
++      speaking: null,
++      genre: 'Deep House',
++    });
++    expect(OFFICE_CAPS).toEqual({ hosts: 1, groove: 1 });
++    // structured-clone safe (postMessage)
++    expect(JSON.parse(JSON.stringify(s))).toEqual(s);
++  });
++
++  it('hosts only while the account is ok (signed in and answering); the station is still named', () => {
++    for (const account of ['none', 'signed-out', 'expired', 'error'] as OfficeAccount[]) {
++      const s = buildOfficeStatus(input({ account }));
++      expect(s.account).toBe(account);
++      expect(s.hosts).toEqual([]);
++      expect(s.station).toEqual({ id: 's1', name: 'Station s1' });
++    }
++    expect(buildOfficeStatus(input()).hosts).toHaveLength(4);
++  });
++
++  it('the line-up when nothing plays (idle hosts), and a station change changes it', () => {
++    const list = [station('s1', ['a', 'b']), station('s2', ['c', 'e'])];
++    const idle = buildOfficeStatus(input({ player: { status: 'paused', track: undefined }, radio: { onAir: false, phase: 'off' }, station: officeStation(list[0]), lineup: lineupOf(list[0], hosts) }));
++    expect(idle).toMatchObject({ playing: false, onAir: false, phase: 'off' });
++    expect(idle.hosts.map((h) => h.id)).toEqual(['a', 'b']);
++    expect(idle.title).toBeUndefined();
++    expect(idle.genre).toBeUndefined();
++    const tuned = tunedStation(list, { onAir: true, stationId: 's2' }, 's1');
++    const after = buildOfficeStatus(input({ station: officeStation(tuned), lineup: lineupOf(tuned, hosts) }));
++    expect(after.station).toEqual({ id: 's2', name: 'Station s2' });
++    expect(after.hosts.map((h) => [h.id, h.lead])).toEqual([
++      ['c', true],
++      ['e', false],
++    ]);
++  });
++
++  it('speaking: the line on air during a break (caption), only for the account that answers', () => {
++    const radio: Pick<RadioState, 'onAir' | 'phase' | 'speakingHostId' | 'caption'> = { onAir: true, phase: 'talking', speakingHostId: 'a', caption: '  That was Neon Harbor.\n Up next:   the weather.' };
++    const s = buildOfficeStatus(input({ radio }));
++    expect(s).toMatchObject({ talking: true, playing: true, phase: 'talking', speaking: { hostId: 'a', text: 'That was Neon Harbor. Up next: the weather.' } });
++    expect(buildOfficeStatus(input({ radio, account: 'expired' })).speaking).toBeNull();
++    // preparing a break: nobody speaks yet
++    expect(buildOfficeStatus(input({ radio: { onAir: true, phase: 'preparing' } })).speaking).toBeNull();
++    // a long caption is cut
++    const long = buildOfficeStatus(input({ radio: { ...radio, caption: 'word '.repeat(300) } })).speaking!.text;
++    expect(long.length).toBeLessThanOrEqual(600);
++    expect(long.endsWith('…')).toBe(true);
++  });
++
++  it('a voice line outside a break is talking (the icon), without a line to show', () => {
++    const s = buildOfficeStatus(input({ voicePlaying: true, player: { status: 'paused', track: song } }));
++    expect(s).toMatchObject({ talking: true, playing: true, speaking: null, phase: 'music' });
++  });
++
++  it('a radio state without a phase (older state) reads as on air -> music, off -> off', () => {
++    expect(buildOfficeStatus(input({ radio: { onAir: true } })).phase).toBe('music');
++    expect(buildOfficeStatus(input({ radio: { onAir: false } })).phase).toBe('off');
++  });
++});
+diff --git a/app/src/core/office/status.ts b/app/src/core/office/status.ts
+new file mode 100644
+index 0000000..5c7fe0b
+--- /dev/null
++++ b/app/src/core/office/status.ts
+@@ -0,0 +1,74 @@
++// The 'status' message to My Virtual Office (core/office/shell.ts sends it on every change and each second):
++//   { playing, talking, title?, artist?, version,                       protocol 1 from the start
++//     caps: { hosts: 1, groove: 1 },                                     what this copy reports
++//     account: 'ok' | 'none' | 'signed-out' | 'expired' | 'error',      core/office/account.ts
++//     station: { id, name } | null, phase, onAir,                        the tuned station and the radio
++//     hosts: [{ id, name, color, energy, humor, lead }],                 its line-up (max 4, lead first); [] unless 'ok'
++//     speaking: { hostId, text } | null,                                 the line on air now (its caption)
++//     genre? }                                                           the song's genre tag
++// Built here from plain inputs (tests); the shell reads them from the player, the radio, the account and the database.
++import type { PlayerState, RadioPhase, RadioState } from '../types';
++import type { OfficeAccount } from './account';
++import type { OfficeHost, OfficeStation } from './lineup';
++
++/** what this copy reports beyond protocol 1's first messages */
++export const OFFICE_CAPS = { hosts: 1, groove: 1 } as const;
++/** a caption longer than this is cut (the office shows a short bubble) */
++const SPEAKING_MAX = 600;
++
++export interface OfficeStatus {
++  /** music is playing (or a host is on air between songs) */
++  playing: boolean;
++  /** a host is talking right now (a break on air, or a voice line) */
++  talking: boolean;
++  title?: string;
++  artist?: string;
++  version: string;
++  caps: typeof OFFICE_CAPS;
++  account: OfficeAccount;
++  station: OfficeStation | null;
++  phase: RadioPhase;
++  onAir: boolean;
++  hosts: OfficeHost[];
++  speaking: { hostId: string; text: string } | null;
++  genre?: string;
++}
++
++export interface OfficeStatusInput {
++  player: Pick<PlayerState, 'status' | 'track'>;
++  /** a voice clip plays (a host on a call, outside a break) */
++  voicePlaying: boolean;
++  radio: Pick<RadioState, 'onAir' | 'phase' | 'speakingHostId' | 'caption'>;
++  account: OfficeAccount;
++  station: OfficeStation | null;
++  lineup: OfficeHost[];
++  version: string;
++}
++
++export function buildOfficeStatus(i: OfficeStatusInput): OfficeStatus {
++  const p = i.player;
++  const r = i.radio;
++  const phase: RadioPhase = r.phase ?? (r.onAir ? 'music' : 'off');
++  const talking = phase === 'talking' || i.voicePlaying;
++  const ok = i.account === 'ok';
++  const caption = r.caption?.replace(/\s+/g, ' ').trim();
++  const speaking =
++    ok && phase === 'talking' && r.speakingHostId && caption
++      ? { hostId: r.speakingHostId, text: caption.length > SPEAKING_MAX ? `${caption.slice(0, SPEAKING_MAX - 1).trimEnd()}…` : caption }
++      : null;
++  const genre = p.track?.genre?.trim();
++  return {
++    playing: p.status === 'playing' || talking,
++    talking,
++    ...(p.track ? { title: p.track.title, artist: p.track.artist } : {}),
++    version: i.version,
++    caps: OFFICE_CAPS,
++    account: i.account,
++    station: i.station,
++    phase,
++    onAir: Boolean(r.onAir),
++    hosts: ok ? i.lineup : [],
++    speaking,
++    ...(genre ? { genre } : {}),
++  };
++}
+diff --git a/app/src/core/player/graph.ts b/app/src/core/player/graph.ts
+index db0300b..a1edfee 100644
+--- a/app/src/core/player/graph.ts
++++ b/app/src/core/player/graph.ts
+@@ -3,6 +3,8 @@
+ //   deck B gain ─┴─ music gain (duck) ─┐
+ //                       voice gain ────┴─ master gain (volume, mute) ─ destination
+ // Only same-origin / blob sources are routed here (cross-origin media without CORS would play silence).
++// Taps (tapMusic) hear the music decks before the duck and the volume: My Virtual Office's groove analyser
++// (core/office/groove) listens there; nothing is tapped anywhere else.
+ 
+ type Ctx = AudioContext;
+ 
+@@ -17,6 +19,9 @@ export class AudioGraph {
+   music?: GainNode;
+   voice?: GainNode;
+   private sources = new WeakMap<HTMLMediaElement, MediaElementAudioSourceNode>();
++  /** the music decks' own gain nodes (before the duck), and the nodes that listen to them */
++  private musicDecks = new Set<GainNode>();
++  private taps = new Set<AudioNode>();
+   /** called once the context exists (the mixer copies its levels onto the new gain nodes) */
+   onCreate?: () => void;
+ 
+@@ -66,8 +71,31 @@ export class AudioGraph {
+     src.connect(gain);
+     gain.connect(dest);
+     this.sources.set(el, src);
++    if (bus === 'music') {
++      this.musicDecks.add(gain);
++      for (const tap of this.taps) gain.connect(tap);
++    }
+     return gain;
+   }
++
++  /**
++   * Connects every music deck (as it plays, before the duck, the volume and the mute) to `node` of this graph's
++   * context, the decks routed later too. Returns the function that disconnects it.
++   */
++  tapMusic(node: AudioNode): () => void {
++    this.taps.add(node);
++    for (const gain of this.musicDecks) gain.connect(node);
++    return () => {
++      if (!this.taps.delete(node)) return;
++      for (const gain of this.musicDecks) {
++        try {
++          gain.disconnect(node);
++        } catch {
++          // already apart
++        }
++      }
++    };
++  }
+ }
+ 
+ /** Ramps an AudioParam linearly from `from` to `to` over `ms` (cancels earlier automation). */
 diff --git a/app/src/core/player/mixer.ts b/app/src/core/player/mixer.ts
 index 0fce5a2..0d0922a 100644
 --- a/app/src/core/player/mixer.ts
@@ -1133,7 +4781,7 @@ index 0fce5a2..0d0922a 100644
  
    setDuck(level: number, ms: number): void {
 diff --git a/app/src/core/player/player.ts b/app/src/core/player/player.ts
-index dd1a040..83b2cd7 100644
+index dd1a040..953b8c2 100644
 --- a/app/src/core/player/player.ts
 +++ b/app/src/core/player/player.ts
 @@ -288,12 +288,20 @@ export class Player {
@@ -1167,6 +4815,24 @@ index dd1a040..83b2cd7 100644
      );
      this.holds.activity();
      await this.stingChannel.play(src);
+@@ -530,6 +538,17 @@ export class Player {
+     this.syncQueue();
+   }
+ 
++  /** The Web Audio graph (null in tests and without Web Audio): My Virtual Office's groove analyser taps its music. */
++  get audioGraph(): AudioGraph | null {
++    return this.graph;
++  }
++
++  /** Where the song is right now (ms): read from the playing element (state.positionMs follows its 'time' events). */
++  positionNow(): number {
++    const a = this.active;
++    return a instanceof AudioDeck && a.element ? a.positionMs : this._state.positionMs;
++  }
++
+   /** Debug and tests: the gains right now. */
+   levels(): MixerLevels & { voicePlaying: boolean; holding: boolean } {
+     return { ...this.mixer.levels(this.active), voicePlaying: this.voiceChannel?.playing ?? false, holding: this.holds.running };
 diff --git a/app/src/core/types.ts b/app/src/core/types.ts
 index e6a3335..28f78a4 100644
 --- a/app/src/core/types.ts
@@ -1184,25 +4850,89 @@ index e6a3335..28f78a4 100644
  }
  
  export interface PlanInfo {
+diff --git a/app/src/core/util/palettes.ts b/app/src/core/util/palettes.ts
+new file mode 100644
+index 0000000..e81fabf
+--- /dev/null
++++ b/app/src/core/util/palettes.ts
+@@ -0,0 +1,45 @@
++// Host avatar gradients. Warm and neutral only (no purple, no blue). Shown by ui/components/Avatar.tsx (through
++// ui/components/avatarPalettes.ts); here in core so the office protocol (core/office) can name a host's colour.
++export const AVATAR_PALETTES = {
++  sunrise: ['#ffc06a', '#ff5a36'],
++  ember: ['#ff8a4c', '#c4321a'],
++  amber: ['#ffe08a', '#f29b0c'],
++  coral: ['#ffa48a', '#e0483c'],
++  clay: ['#e2a77a', '#93502e'],
++  sand: ['#efdcbc', '#b38e62'],
++  olive: ['#c9bb72', '#6d6431'],
++  dusk: ['#8a817a', '#2b2724'],
++  slate: ['#b4b4bb', '#55555d'],
++  graphite: ['#4a4a52', '#161618'],
++} as const satisfies Record<string, readonly [string, string]>;
++
++export type AvatarPalette = keyof typeof AVATAR_PALETTES;
++
++export const AVATAR_PALETTE_KEYS = Object.keys(AVATAR_PALETTES) as AvatarPalette[];
++
++/** Palette key or hex colour -> [from, to]. */
++export function paletteColors(color: string | undefined): readonly [string, string] {
++  if (color && color in AVATAR_PALETTES) return AVATAR_PALETTES[color as AvatarPalette];
++  if (color && /^#[0-9a-f]{3,8}$/i.test(color)) return [`color-mix(in srgb, ${color} 55%, #fff)`, color];
++  return AVATAR_PALETTES.slate;
++}
++
++/** Stable palette for a name (new hosts, the listener). */
++export function paletteFor(seed: string): AvatarPalette {
++  let h = 0;
++  for (const ch of seed) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
++  return AVATAR_PALETTE_KEYS[h % AVATAR_PALETTE_KEYS.length]!;
++}
++
++/** A host's colour as #rrggbb: a palette key's main (deeper) colour, a hex colour as it is (#rgb and alpha forms
++ * expanded and dropped), anything else the default palette's. */
++export function paletteHex(color: string | undefined): string {
++  const c = (color ?? '').trim();
++  if (Object.prototype.hasOwnProperty.call(AVATAR_PALETTES, c)) return AVATAR_PALETTES[c as AvatarPalette][1];
++  const m = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(c);
++  if (m) {
++    const h = m[1]!.toLowerCase();
++    return h.length <= 4 ? `#${h[0]}${h[0]}${h[1]}${h[1]}${h[2]}${h[2]}` : `#${h.slice(0, 6)}`;
++  }
++  return AVATAR_PALETTES.slate[1];
++}
 diff --git a/app/src/main.tsx b/app/src/main.tsx
-index 3c10b82..5fcf14b 100644
+index 3c10b82..5012ad6 100644
 --- a/app/src/main.tsx
 +++ b/app/src/main.tsx
-@@ -2,7 +2,7 @@ import { StrictMode } from 'react';
+@@ -2,9 +2,9 @@ import { StrictMode } from 'react';
  import { createRoot } from 'react-dom/client';
  import { api } from '@/core/api';
  import { getSettings, initDb } from '@/core/db';
 -import { isDesktop, isNative, startNativeShell } from '@/core/native';
 +import { isDesktop, isNative, isOffice, startNativeShell } from '@/core/native';
  import { captureSpotifyRedirect } from '@/core/services/spotify/redirect';
- import { startStores } from '@/state';
+-import { startStores } from '@/state';
++import { navigate, startStores, useRoute } from '@/state';
  import { App, BootError } from './App';
-@@ -37,15 +37,25 @@ async function boot() {
+ import { handleNativeBack } from './ui/nativeBack';
+ import { reloadOnStaleFiles } from './ui/update/webUpdate';
+@@ -37,15 +37,35 @@ async function boot() {
    }
    // Android/iOS: hide the splash after the first paint, theme the system bars, back button, deep links
    void startNativeShell({ onBack: handleNativeBack });
-+  // My Virtual Office: the icon's glow and the office's "quieter while an agent talks"
-+  if (isOffice) void import('@/core/office/shell').then((m) => m.startOfficeShell());
++  // My Virtual Office: what plays, the account's hosts and the music's groove for the office; "quieter while an agent
++  // talks"; the views its Radio Studio opens. The build's own constant (not isOffice): other builds leave the files out
++  if (import.meta.env.VITE_HOSTCASTER_SHELL === 'office') void import('@/core/office/shell').then((m) => m.startOfficeShell({ open: openFromOffice }));
++}
++
++/** My Virtual Office asked for a view (its Radio Studio desk or one of the hosts there was clicked). */
++function openFromOffice(view: 'station' | 'hosts' | 'host', hostId?: string): void {
++  // signing in, the first run or the plan picker stay until they are done
++  if (['/sign-in', '/welcome', '/plans'].includes(useRoute.getState().path)) return;
++  if (view === 'hosts' || (view === 'host' && !hostId)) navigate('/hosts');
++  else if (view === 'host') navigate(`/hosts/${encodeURIComponent(hostId!)}`);
++  else navigate('/');
  }
  
  void boot();
@@ -1210,9 +4940,7 @@ index 3c10b82..5fcf14b 100644
  // a browser tab whose screens' files a newer version replaced (the server was updated): reload once, not a dead screen
 -if (import.meta.env.PROD && !isNative && !isDesktop) reloadOnStaleFiles();
 +if (import.meta.env.PROD && !isNative && !isDesktop && !isOffice) reloadOnStaleFiles();
- 
--// the desktop app has its files inside; no service worker there
--if (import.meta.env.PROD && !isNative && !isDesktop && 'serviceWorker' in navigator) {
++
 +// My Virtual Office: a worker for Your devices' songs only (they stream from the other device as they play); the office
 +// serves whole copies of the app, so nothing is cached
 +if (import.meta.env.PROD && isOffice && 'serviceWorker' in navigator) {
@@ -1220,7 +4948,9 @@ index 3c10b82..5fcf14b 100644
 +    navigator.serviceWorker.register('./sw-office.js', { scope: './' }).catch((err: unknown) => console.warn('[hostcaster] sw', err));
 +  });
 +}
-+
+ 
+-// the desktop app has its files inside; no service worker there
+-if (import.meta.env.PROD && !isNative && !isDesktop && 'serviceWorker' in navigator) {
 +// the desktop app carries its own files; no service worker there
 +if (import.meta.env.PROD && !isNative && !isDesktop && !isOffice && 'serviceWorker' in navigator) {
    window.addEventListener('load', () => {
@@ -1240,6 +4970,231 @@ index bef7c34..bc4ae25 100644
    // phones: back from the browser (Custom Tab) or the app switcher; 'focus' does not fire there
    onForeground(() => void refreshOnReturn());
    setInterval(tick, 5 * 60_000);
+diff --git a/app/src/test/audio.ts b/app/src/test/audio.ts
+new file mode 100644
+index 0000000..c407879
+--- /dev/null
++++ b/app/src/test/audio.ts
+@@ -0,0 +1,181 @@
++// Synthetic music for the groove analyser's tests (core/office/groove): click tracks and drum loops at known tempos,
++// built sample by sample with a seeded noise source (the same audio on every run).
++
++export const SR = 44100;
++
++/** a seeded noise source in -1..1 (mulberry32) */
++export function noise(seed = 1): () => number {
++  let a = seed >>> 0;
++  return () => {
++    a = (a + 0x6d2b79f5) >>> 0;
++    let t = a;
++    t = Math.imul(t ^ (t >>> 15), t | 1);
++    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
++    return (((t ^ (t >>> 14)) >>> 0) / 4294967296) * 2 - 1;
++  };
++}
++
++export interface Hit {
++  /** seconds */
++  at: number;
++  kind: 'kick' | 'snare' | 'hat' | 'click' | 'clap' | 'conga' | 'guitar';
++  gain?: number;
++}
++
++/** Renders hits (plus an optional continuous bed) into a mono buffer. */
++export function render(seconds: number, hits: Hit[], opts: { sr?: number; bed?: (t: number) => number; seed?: number } = {}): Float32Array {
++  const sr = opts.sr ?? SR;
++  const out = new Float32Array(Math.round(seconds * sr));
++  const rnd = noise(opts.seed ?? 7);
++  // one noise table reused by every noisy hit
++  const table = new Float32Array(sr);
++  for (let i = 0; i < table.length; i++) table[i] = rnd();
++  for (const h of hits) {
++    const start = Math.round(h.at * sr);
++    const g = h.gain ?? 1;
++    const len = Math.round(sr * (h.kind === 'kick' ? 0.35 : h.kind === 'hat' ? 0.06 : h.kind === 'click' ? 0.03 : h.kind === 'guitar' ? 0.22 : 0.18));
++    let phase = 0;
++    let hp = 0;
++    let prev = 0;
++    for (let i = 0; i < len && start + i < out.length; i++) {
++      const t = i / sr;
++      let v = 0;
++      switch (h.kind) {
++        case 'kick': {
++          const f = 45 + 85 * Math.exp(-t * 30);
++          phase += (2 * Math.PI * f) / sr;
++          v = Math.sin(phase) * Math.exp(-t * 9) * 0.9;
++          break;
++        }
++        case 'snare': {
++          const n = table[(start + i) % table.length]!;
++          v = (n * 0.6 + Math.sin(2 * Math.PI * 190 * t) * 0.4) * Math.exp(-t * 22) * 0.7;
++          break;
++        }
++        case 'clap': {
++          const n = table[(start * 3 + i) % table.length]!;
++          v = n * Math.exp(-t * 30) * 0.6;
++          break;
++        }
++        case 'hat': {
++          const n = table[(start * 7 + i) % table.length]!;
++          // crude high-pass: the difference of neighbours
++          hp = n - prev;
++          prev = n;
++          v = hp * Math.exp(-t * 70) * 0.25;
++          break;
++        }
++        case 'click': {
++          v = Math.sin(2 * Math.PI * 1500 * t) * Math.exp(-t * 150) * 0.8;
++          break;
++        }
++        case 'conga': {
++          v = Math.sin(2 * Math.PI * (330 + 60 * Math.exp(-t * 40)) * t) * Math.exp(-t * 18) * 0.5;
++          break;
++        }
++        case 'guitar': {
++          // a distorted power chord (G3-D4-G4): clipped, harmonics all over the mids
++          const x = Math.sin(2 * Math.PI * 196 * t) + 0.8 * Math.sin(2 * Math.PI * 294 * t) + 0.6 * Math.sin(2 * Math.PI * 392 * t);
++          v = Math.tanh(x * 3) * 0.35 * Math.exp(-t * 2);
++          break;
++        }
++      }
++      out[start + i] = out[start + i]! + v * g;
++    }
++  }
++  if (opts.bed) for (let i = 0; i < out.length; i++) out[i] = out[i]! + opts.bed(i / sr);
++  return out;
++}
++
++/** beat times */
++export function beats(bpm: number, seconds: number, offset = 0): number[] {
++  const p = 60 / bpm;
++  const out: number[] = [];
++  for (let t = offset; t < seconds; t += p) out.push(t);
++  return out;
++}
++
++/** a metronome: a click on every beat, louder on the one */
++export function clickTrack(bpm: number, seconds: number, offset = 0.1): Hit[] {
++  return beats(bpm, seconds, offset).map((at, i) => ({ at, kind: 'click', gain: i % 4 === 0 ? 1 : 0.7 }));
++}
++
++/** a backbeat loop: kick on 1 and 3, snare on 2 and 4, hats on the eighths */
++export function backbeat(bpm: number, seconds: number, offset = 0.1): Hit[] {
++  const p = 60 / bpm;
++  const hits: Hit[] = [];
++  beats(bpm, seconds, offset).forEach((at, i) => {
++    hits.push({ at, kind: i % 2 === 0 ? 'kick' : 'snare' });
++    hits.push({ at, kind: 'hat', gain: 0.8 }, { at: at + p / 2, kind: 'hat', gain: 0.6 });
++  });
++  return hits;
++}
++
++/** four on the floor: a kick on every beat, clap on 2 and 4, open hats on the off-beats */
++export function fourOnFloor(bpm: number, seconds: number, offset = 0.1, gain = 1): Hit[] {
++  const p = 60 / bpm;
++  const hits: Hit[] = [];
++  beats(bpm, seconds, offset).forEach((at, i) => {
++    hits.push({ at, kind: 'kick', gain });
++    if (i % 2 === 1) hits.push({ at, kind: 'clap', gain: 0.8 * gain });
++    hits.push({ at: at + p / 2, kind: 'hat', gain: 0.9 * gain });
++  });
++  return hits;
++}
++
++/** a latin pattern: kick on the beats, congas on the sixteenths' tresillo (3+3+2), clave-ish clicks */
++export function latinLoop(bpm: number, seconds: number, offset = 0.1): Hit[] {
++  const p = 60 / bpm;
++  const hits: Hit[] = [];
++  beats(bpm, seconds, offset).forEach((at, i) => {
++    hits.push({ at, kind: 'kick', gain: 0.7 });
++    // tresillo over two beats: 0, 3/4, 3/2 beats (in sixteenths: 0, 3, 6)
++    if (i % 2 === 0) for (const s of [0, 0.75, 1.5]) hits.push({ at: at + s * p, kind: 'conga', gain: 0.9 });
++    hits.push({ at: at + p * 0.25, kind: 'conga', gain: 0.45 }, { at: at + p * 0.75, kind: 'hat', gain: 0.6 });
++  });
++  return hits;
++}
++
++/** a rock beat: kick 1 and 3 (and the 'and' of 3), snare 2 and 4, distorted guitar on the eighths */
++export function rockLoop(bpm: number, seconds: number, offset = 0.1): Hit[] {
++  const p = 60 / bpm;
++  const hits: Hit[] = [];
++  beats(bpm, seconds, offset).forEach((at, i) => {
++    hits.push({ at, kind: i % 2 === 0 ? 'kick' : 'snare' });
++    if (i % 4 === 2) hits.push({ at: at + p / 2, kind: 'kick', gain: 0.7 });
++    hits.push({ at, kind: 'guitar' }, { at: at + p / 2, kind: 'guitar', gain: 0.85 });
++    hits.push({ at, kind: 'hat', gain: 0.5 }, { at: at + p / 2, kind: 'hat', gain: 0.4 });
++  });
++  return hits;
++}
++
++/** a soft ballad: a quiet piano-like chord on each beat, nothing else */
++export function softLoop(bpm: number, seconds: number, offset = 0.1): { hits: Hit[]; bed: (t: number) => number } {
++  return {
++    hits: beats(bpm, seconds, offset).map((at, i) => ({ at, kind: 'conga', gain: i % 4 === 0 ? 0.08 : 0.05 })),
++    // a held major chord in just intonation (4:5:6): no slow beating between its notes
++    bed: (t) => 0.02 * (Math.sin(2 * Math.PI * 220 * t) + 0.7 * Math.sin(2 * Math.PI * 275 * t) + 0.5 * Math.sin(2 * Math.PI * 330 * t)),
++  };
++}
++
++export function scale(buf: Float32Array, gain: number): Float32Array {
++  const out = new Float32Array(buf.length);
++  for (let i = 0; i < buf.length; i++) out[i] = buf[i]! * gain;
++  return out;
++}
++
++export function concat(...parts: Float32Array[]): Float32Array {
++  const out = new Float32Array(parts.reduce((n, p) => n + p.length, 0));
++  let o = 0;
++  for (const p of parts) {
++    out.set(p, o);
++    o += p.length;
++  }
++  return out;
++}
++
++export function mix(a: Float32Array, b: Float32Array): Float32Array {
++  const out = new Float32Array(Math.max(a.length, b.length));
++  for (let i = 0; i < out.length; i++) out[i] = (a[i] ?? 0) + (b[i] ?? 0);
++  return out;
++}
+diff --git a/app/src/ui/components/avatarPalettes.ts b/app/src/ui/components/avatarPalettes.ts
+index b4e619e..e41a9b2 100644
+--- a/app/src/ui/components/avatarPalettes.ts
++++ b/app/src/ui/components/avatarPalettes.ts
+@@ -1,31 +1,2 @@
+-// Host avatar gradients. Warm and neutral only (no purple, no blue).
+-export const AVATAR_PALETTES = {
+-  sunrise: ['#ffc06a', '#ff5a36'],
+-  ember: ['#ff8a4c', '#c4321a'],
+-  amber: ['#ffe08a', '#f29b0c'],
+-  coral: ['#ffa48a', '#e0483c'],
+-  clay: ['#e2a77a', '#93502e'],
+-  sand: ['#efdcbc', '#b38e62'],
+-  olive: ['#c9bb72', '#6d6431'],
+-  dusk: ['#8a817a', '#2b2724'],
+-  slate: ['#b4b4bb', '#55555d'],
+-  graphite: ['#4a4a52', '#161618'],
+-} as const satisfies Record<string, readonly [string, string]>;
+-
+-export type AvatarPalette = keyof typeof AVATAR_PALETTES;
+-
+-export const AVATAR_PALETTE_KEYS = Object.keys(AVATAR_PALETTES) as AvatarPalette[];
+-
+-/** Palette key or hex colour -> [from, to]. */
+-export function paletteColors(color: string | undefined): readonly [string, string] {
+-  if (color && color in AVATAR_PALETTES) return AVATAR_PALETTES[color as AvatarPalette];
+-  if (color && /^#[0-9a-f]{3,8}$/i.test(color)) return [`color-mix(in srgb, ${color} 55%, #fff)`, color];
+-  return AVATAR_PALETTES.slate;
+-}
+-
+-/** Stable palette for a name (new hosts, the listener). */
+-export function paletteFor(seed: string): AvatarPalette {
+-  let h = 0;
+-  for (const ch of seed) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+-  return AVATAR_PALETTE_KEYS[h % AVATAR_PALETTE_KEYS.length]!;
+-}
++// Host avatar gradients (the table lives in core/util/palettes.ts: the office protocol names host colours too).
++export { AVATAR_PALETTES, AVATAR_PALETTE_KEYS, paletteColors, paletteFor, type AvatarPalette } from '@/core/util/palettes';
 diff --git a/app/src/ui/library/DeviceMusicSheet.tsx b/app/src/ui/library/DeviceMusicSheet.tsx
 index 99a7fed..88920a6 100644
 --- a/app/src/ui/library/DeviceMusicSheet.tsx

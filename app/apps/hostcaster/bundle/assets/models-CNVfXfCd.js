@@ -1,1 +1,0 @@
-import{G as e}from"./components-Cu4dcymG.js";import{r as t,t as n}from"./status-BezZsSNA.js";import{n as r}from"./modelShare-CcHYDPg4.js";var i=()=>Object.fromEntries(n().map(e=>[`${e.kind}:${e.id}`,e.status])),a=e(()=>({statuses:i(),share:r.state}));t(()=>a.setState({statuses:i()})),r.on(e=>a.setState({share:e}));export{a as t};
