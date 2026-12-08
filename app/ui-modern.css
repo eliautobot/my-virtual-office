@@ -1656,7 +1656,6 @@ body.ui-office-editing .ui-edit-toolbar {
     min-height: 0;
     border-radius: 0;
 }
-.agent-preview-panel.is-maximized .browser-resize-handle { display: none; }
 .agent-preview-panel-header {
     position: relative;
     z-index: 5;
@@ -2043,7 +2042,6 @@ body.preview-window-interacting { user-select: none !important; }
 @media (max-width: 640px) {
     .agent-preview-panel { inset: 6px !important; width: auto !important; height: auto !important; min-width: 0; min-height: 0; border-radius: 12px; }
     .agent-preview-panel-header { min-height: 46px; cursor: default; touch-action: auto; }
-    .agent-preview-panel .browser-resize-handle,
     .agent-preview-snap-control,
     .agent-preview-panel [data-preview-action="maximize"] { display: none !important; }
     .agent-pc-shell { flex-direction: column; }
@@ -3116,7 +3114,6 @@ kbd {
     max-height: none;
     border-radius: 0 !important;
   }
-  .chat-panel.open :is(.chat-resize-handle.top, .chat-resize-handle.top-left, .chat-resize-handle.top-right) { display: none; }
   #chat-panel .chat-agent-select { max-width: 190px !important; flex-basis: 170px !important; }
 }
 

@@ -6344,6 +6344,10 @@
     // The primary window's live parts (pickers, meter, queue, lines, plan) belong to it: each window builds its own.
     panel.querySelectorAll('.hp-pickers, .hp-picker-pop, .hp-context-meter, .hp-queue, .hp-perm-btn, .hp-busy-hint, .hp-stream-line, .hp-conn-line, .hp-plan-msg, .hp-plan-card, .hp-side, .hp-side-btn, .hp-task-chip')
       .forEach((el) => el.remove());
+    // (the copy gets grab zones of its own, _chatFrame: none of the first window's)
+    panel.querySelectorAll('.vo-wf').forEach((el) => el.remove());
+    panel.querySelectorAll('.vo-wf-head').forEach((el) => el.classList.remove('vo-wf-head'));
+    panel.classList.remove('vo-wf-win', 'vo-wf-active', 'vo-wf-moving', 'vo-wf-sizing');
     panel.querySelectorAll('.chat-model-name, .chat-context-info').forEach((el) => { el.hidden = false; });
     panel.querySelector('.chat-secondary-controls')?.remove();
     panel.querySelector('.chat-exterior-tabs')?.remove();
@@ -8871,21 +8875,9 @@
     if (chatSidebarEdge) chatChromeResizeObserver.observe(chatSidebarEdge);
   }
   const chatHeader = chatPanel.querySelector('.chat-header');
-  chatHeader.addEventListener('mousedown', (e) => {
-    if (window.matchMedia('(max-width: 900px)').matches || e.button !== 0) return;
-    if (e.target.closest('button, select, input, textarea, label, a')) return;
-    e.preventDefault();
-    _chatDragPending = true;
-    _chatDragStartX = e.clientX; _chatDragStartY = e.clientY;
-    var rect = chatPanel.getBoundingClientRect();
-    _chatOrigLeft = rect.left; _chatOrigTop = rect.top;
-    _chatOrigWidth = rect.width; _chatOrigHeight = rect.height;
-  });
-  function _flushChatDragMove() {
-    _chatDragMoveFrame = 0;
-    if (!_chatDragging || !_chatDragPointer) return;
-    const e = _chatDragPointer;
-    var dx = e.clientX - _chatDragStartX; var dy = e.clientY - _chatDragStartY;
+  /** The title bar's move (vo-window-frame.js gives the gesture): from where the press was, (dx, dy). */
+  function _chatDragTo(dx, dy, p) {
+    if (!_chatDragging) return;
     // The window stays left of the office's right column (map controls, window buttons) and above the dock.
     var maxLeft = Math.max(0, window.innerWidth - _chatDragSidebarWidth - _chatOrigWidth);
     var maxTop = Math.max(0, _chatDragDockTop - _chatOrigHeight);
@@ -8893,41 +8885,24 @@
     _tileSecondaryPanels();
     _positionExteriorTabs();
     var rightEdge = window.innerWidth - _chatDragSidebarWidth;
-    if (_chatSnapZoneL) _chatSnapZoneL.classList.toggle('active', e.clientX < 80);
-    if (_chatSnapZoneR) { _chatSnapZoneR.style.right = _chatDragSidebarWidth + 'px'; _chatSnapZoneR.classList.toggle('active', e.clientX > rightEdge - 80); }
+    if (_chatSnapZoneL) _chatSnapZoneL.classList.toggle('active', p.x < 80);
+    if (_chatSnapZoneR) { _chatSnapZoneR.style.right = _chatDragSidebarWidth + 'px'; _chatSnapZoneR.classList.toggle('active', p.x > rightEdge - 80); }
   }
-
-  window.addEventListener('mousemove', (e) => {
-    if (_chatDragPending && !_chatDragging) {
-      if (Math.hypot(e.clientX - _chatDragStartX, e.clientY - _chatDragStartY) < 4) return;
-      _chatBeginDrag();
-    }
+  function _chatDragEnd(p) {
     if (!_chatDragging) return;
-    _chatDragPointer = { clientX: e.clientX, clientY: e.clientY };
-    if (!_chatDragMoveFrame) _chatDragMoveFrame = requestAnimationFrame(_flushChatDragMove);
-  });
-  window.addEventListener('mouseup', (e) => {
-    if (_chatDragPending) {
-      _chatCancelDrag();
-      return;
-    }
-    if (!_chatDragging) return;
-    if (_chatDragMoveFrame) {
-      cancelAnimationFrame(_chatDragMoveFrame);
-      _flushChatDragMove();
-    }
+    if (p.cancelled) { _chatCancelDrag(); _resolveOverlaps(chatPanel); return; }
     _chatDragging = false; chatPanel.classList.remove('dragging');
     _chatDragPointer = null;
     document.body.style.userSelect = '';
     document.body.style.webkitUserSelect = '';
     document.body.style.cursor = '';
     var sbW = _chatDragSidebarWidth || chatRightInset(); var rightEdge = window.innerWidth - sbW;
-    if (e.clientX < 80) _chatSnapTo('left'); else if (e.clientX > rightEdge - 80) _chatSnapTo('right');
+    if (p.x < 80) _chatSnapTo('left'); else if (p.x > rightEdge - 80) _chatSnapTo('right');
     _chatRemoveSnapZones();
     _tileSecondaryPanels();
     _positionExteriorTabs();
     _resolveOverlaps(chatPanel);
-  });
+  }
   window.addEventListener('blur', _chatCancelDrag);
 
   // ─── SHARED CHAT RESIZE SYSTEM (primary + secondary, all directions) ───
@@ -8936,26 +8911,10 @@
   const CHAT_MIN_H = 250;
   const CHAT_MAX_H_RATIO = 0.95;
 
-  // Collect primary panel handles
-  const _primaryHandleEls = chatPanel.querySelectorAll('.chat-resize-handle');
-
   /** Generic resize state — one per panel, keyed by slotId */
   const _resizeStates = {};
   let _resizeMoveFrame = 0;
   let _resizePointer = null;
-
-  /** Detect which direction class a handle element has */
-  function _getHandleDir(handleEl) {
-    if (handleEl.classList.contains('top-left'))     return 'topLeft';
-    if (handleEl.classList.contains('top-right'))    return 'topRight';
-    if (handleEl.classList.contains('bottom-left'))  return 'bottomLeft';
-    if (handleEl.classList.contains('bottom-right')) return 'bottomRight';
-    if (handleEl.classList.contains('top'))    return 'top';
-    if (handleEl.classList.contains('bottom')) return 'bottom';
-    if (handleEl.classList.contains('left'))   return 'left';
-    if (handleEl.classList.contains('right'))  return 'right';
-    return null;
-  }
 
   /** Is this panel anchored via CSS `right` (default docked mode)? */
   function _isRightAnchored(panel) {
@@ -9062,16 +9021,20 @@
     }
   }
 
-  function _chatResizeStart(panel, handleEl, e) {
-    const dir = _getHandleDir(handleEl);
-    if (!dir) return;
-    e.preventDefault();
-    e.stopPropagation();
+  /** A resize of `panel` from edge / corner `dir` ('top', 'bottomRight'...) starting at (x, y). */
+  function _chatResizeBegin(panel, dir, x, y, handleEl) {
     // Activate this panel so it gets highest z-index (prevents overlapping panels from blocking)
     const chatSlot = panel.dataset.chatSlot || '';
     if (chatSlot.startsWith('secondary-')) {
       const slotNum = chatSlot.replace('secondary-', '');
       if (typeof setActiveSecondarySlot === 'function') setActiveSecondarySlot(slotNum);
+    }
+    // Docked (its first place, at the right: its right side pinned, its height the office's), sized from any edge or
+    // corner: it floats from where it is, so the edge held follows the pointer and the others stay put.
+    if (panel === chatPanel && !['floating', 'snap-left', 'snap-right'].some(c => panel.classList.contains(c))) {
+      const r0 = panel.getBoundingClientRect();
+      panel.classList.add('floating');
+      Object.assign(panel.style, { left: r0.left + 'px', top: r0.top + 'px', right: 'auto', bottom: 'auto', width: r0.width + 'px', height: r0.height + 'px' });
     }
     const rect = panel.getBoundingClientRect();
     const slotId = chatSlot || 'primary';
@@ -9081,8 +9044,8 @@
       handleEl,
       dir,
       rightAnchored: _isRightAnchored(panel),
-      startX: e.type.startsWith('touch') ? e.touches[0].clientX : e.clientX,
-      startY: e.type.startsWith('touch') ? e.touches[0].clientY : e.clientY,
+      startX: x,
+      startY: y,
       startW: rect.width,
       startH: rect.height,
       maxW: Math.floor(window.innerWidth * CHAT_MAX_W_RATIO),
@@ -9090,7 +9053,7 @@
       startRect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom },
     };
     panel.style.transition = 'none';
-    handleEl.classList.add('dragging');
+    if (handleEl) handleEl.classList.add('dragging');
     document.body.style.userSelect = 'none';
     document.body.style.webkitUserSelect = 'none';
     // Lock cursor to resize direction for the entire drag (prevents cursor flicker
@@ -9122,16 +9085,6 @@
     }
   }
 
-  function _chatResizeMove(e) {
-    const resizing = Object.values(_resizeStates).some((rs) => rs?.active);
-    if (!resizing) return;
-    const point = e.type.startsWith('touch') ? e.touches[0] : e;
-    if (!point) return;
-    _resizePointer = { clientX: point.clientX, clientY: point.clientY };
-    if (e.cancelable) e.preventDefault();
-    if (!_resizeMoveFrame) _resizeMoveFrame = requestAnimationFrame(_flushChatResizeMove);
-  }
-
   function _chatResizeEnd() {
     if (_resizeMoveFrame) {
       cancelAnimationFrame(_resizeMoveFrame);
@@ -9143,7 +9096,7 @@
       const rs = _resizeStates[slotId];
       if (!rs || !rs.active) continue;
       rs.active = false;
-      rs.handleEl.classList.remove('dragging');
+      if (rs.handleEl) rs.handleEl.classList.remove('dragging');
       rs.panel.style.transition = '';
       resizedPanels.push(rs.panel);
       // Scroll chat to bottom after resize
@@ -9160,30 +9113,41 @@
     resizedPanels.forEach(p => _resolveOverlaps(p));
   }
 
-  // Bind resize events for PRIMARY panel
-  _primaryHandleEls.forEach(handle => {
-    handle.addEventListener('mousedown', (e) => _chatResizeStart(chatPanel, handle, e));
-    handle.addEventListener('touchstart', (e) => _chatResizeStart(chatPanel, handle, e), { passive: false });
-  });
-
-  // Bind resize events for SECONDARY panels
-  [1, 2, 3].forEach((slotNum) => {
-    const slotKey = String(slotNum);
-    const panel = secondaryChatPanels[slotKey];
-    if (!panel) return;
-    const handles = panel.querySelectorAll('.chat-resize-handle');
-    handles.forEach(handle => {
-      handle.addEventListener('mousedown', (e) => _chatResizeStart(panel, handle, e));
-      handle.addEventListener('touchstart', (e) => _chatResizeStart(panel, handle, e), { passive: false });
+  // Moving (the primary's title bar) and sizing (every edge and corner of every chat panel, mostly outside the border;
+  // mouse and touch alike): the office's one way (vo-window-frame.js); the panels keep their geometry above (docked,
+  // snapped, floating, tiled). Not in the narrow layout.
+  const CHAT_DIRS = { n: 'top', s: 'bottom', e: 'right', w: 'left', ne: 'topRight', nw: 'topLeft', se: 'bottomRight', sw: 'bottomLeft' };
+  function _chatFrame(panel, primary) {
+    panel.querySelectorAll('.chat-resize-handle').forEach(h => h.remove());
+    if (!window.VOWindowFrame) return;
+    window.VOWindowFrame.attach(panel, {
+      head: primary ? chatHeader : null,
+      can: (kind) => !window.matchMedia('(max-width: 900px)').matches,
+      // (a short landscape screen: the window is the office's whole height, its top edge doesn't size it)
+      zones: () => (window.matchMedia('(max-height: 500px) and (min-width: 901px)').matches ? ['e', 's', 'w', 'se', 'sw'] : null),
+      start: (kind, dir, p) => {
+        if (kind === 'move') {
+          const rect = chatPanel.getBoundingClientRect();
+          _chatOrigLeft = rect.left; _chatOrigTop = rect.top;
+          _chatOrigWidth = rect.width; _chatOrigHeight = rect.height;
+          _chatBeginDrag();
+          return;
+        }
+        _chatResizeBegin(panel, CHAT_DIRS[dir], p.x, p.y, null);
+      },
+      move: (dx, dy, p, kind) => {
+        if (kind === 'move') { _chatDragTo(dx, dy, p); return; }
+        _resizePointer = { clientX: p.x, clientY: p.y };
+        _flushChatResizeMove();
+      },
+      end: (p, kind) => { if (kind === 'move') _chatDragEnd(p); else _chatResizeEnd(); }
     });
+  }
+  _chatFrame(chatPanel, true);
+  [1, 2, 3].forEach((slotNum) => {
+    const panel = secondaryChatPanels[String(slotNum)];
+    if (panel) _chatFrame(panel, false);
   });
-
-  // Global move/end listeners (shared for all panels)
-  document.addEventListener('mousemove', _chatResizeMove);
-  document.addEventListener('touchmove', _chatResizeMove, { passive: false });
-  document.addEventListener('mouseup', _chatResizeEnd);
-  document.addEventListener('touchend', _chatResizeEnd);
-  document.addEventListener('touchcancel', _chatResizeEnd);
 
   // ─── OVERLAP PREVENTION SYSTEM ───
   // After any move/resize/snap, push overlapping chat windows apart.

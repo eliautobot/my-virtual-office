@@ -121,7 +121,6 @@
    in portrait, let the sidebar scroll so Connect Folder stays reachable. */
 @media (max-height: 520px) and (pointer: coarse) {
   .agent-preview-panel { inset: 6px !important; width: auto !important; height: auto !important; min-width: 0; min-height: 0; }
-  .agent-preview-panel .browser-resize-handle,
   .agent-preview-snap-control,
   .agent-preview-panel [data-preview-action="maximize"] { display: none !important; }
   .agent-preview-panel-header { background-color: var(--vo-surface-2, #121a2c); cursor: default; touch-action: auto; }

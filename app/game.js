@@ -18700,8 +18700,6 @@ function _initAgentWorkspaceUI() {
     var header = document.getElementById('agent-workspace-drag-handle');
     var body = document.getElementById('agent-workspace-body');
     var resizeHandles = panel ? panel.querySelectorAll('.agent-workspace-resize-handle') : [];
-    var pointerMoveFrame = 0;
-    var pendingPointer = null;
 
     if (menuBtn) menuBtn.addEventListener('click', function(e) {
         e.stopPropagation();
@@ -18941,114 +18939,31 @@ function _initAgentWorkspaceUI() {
             if (mode) _agentWorkspacePost('setTaskMode', { mode: mode.value });
         });
     }
-    if (header) {
-        header.addEventListener('pointerdown', function(e) {
-            if (!panel || panel.classList.contains('maximized') || e.target.closest('button')) return;
-            var rect = panel.getBoundingClientRect();
-            panel.style.left = rect.left + 'px';
-            panel.style.top = rect.top + 'px';
-            panel.style.right = 'auto';
-            _agentWorkspace.drag = {
-                id: e.pointerId,
-                x: e.clientX,
-                y: e.clientY,
-                left: rect.left,
-                top: rect.top,
-                maxLeft: window.innerWidth - Math.min(80, rect.width),
-                maxTop: window.innerHeight - Math.min(80, rect.height)
-            };
-            header.setPointerCapture(e.pointerId);
+    // Moving (the header) and sizing (every edge and corner, mostly outside the border; mouse and touch alike): the
+    // office's one way (vo-window-frame.js). Not while maximized.
+    resizeHandles.forEach(function(h) { h.remove(); });
+    if (panel && header && window.VOWindowFrame) {
+        var awStart = null;
+        window.VOWindowFrame.attach(panel, {
+            head: header,
+            can: function() { return !panel.classList.contains('maximized'); },
+            start: function() {
+                var rect = panel.getBoundingClientRect();
+                panel.style.left = rect.left + 'px';
+                panel.style.top = rect.top + 'px';
+                panel.style.right = 'auto';
+                awStart = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+            },
+            move: function(dx, dy, p, kind, dir) {
+                var vw = window.innerWidth, vh = window.innerHeight, n;
+                if (kind === 'move') n = { left: Math.max(0, Math.min(vw - Math.min(80, awStart.width), awStart.left + dx)), top: Math.max(0, Math.min(vh - Math.min(80, awStart.height), awStart.top + dy)), width: awStart.width, height: awStart.height };
+                else n = window.VOWindowFrame.resized(awStart, dir, dx, dy, { min: { width: 360, height: 320 }, bounds: { left: 0, top: 0, right: vw, bottom: vh } });
+                panel.style.left = n.left + 'px';
+                panel.style.top = n.top + 'px';
+                if (kind !== 'move') { panel.style.width = n.width + 'px'; panel.style.height = n.height + 'px'; }
+            }
         });
     }
-    resizeHandles.forEach(function(resizeHandle) {
-        resizeHandle.addEventListener('pointerdown', function(e) {
-            if (!panel || panel.classList.contains('maximized')) return;
-            e.preventDefault();
-            e.stopPropagation();
-            var rect = panel.getBoundingClientRect();
-            panel.style.left = rect.left + 'px';
-            panel.style.top = rect.top + 'px';
-            panel.style.right = 'auto';
-            _agentWorkspace.resize = {
-                id: e.pointerId,
-                handle: resizeHandle,
-                dir: resizeHandle.dataset.resize || 'se',
-                x: e.clientX,
-                y: e.clientY,
-                left: rect.left,
-                top: rect.top,
-                right: rect.right,
-                bottom: rect.bottom,
-                w: rect.width,
-                h: rect.height,
-                viewportW: window.innerWidth,
-                viewportH: window.innerHeight
-            };
-            document.body.style.userSelect = 'none';
-            document.body.style.cursor = getComputedStyle(resizeHandle).cursor;
-            resizeHandle.setPointerCapture(e.pointerId);
-        });
-    });
-    function flushPointerMove() {
-        pointerMoveFrame = 0;
-        if (!pendingPointer) return;
-        if (_agentWorkspace.drag && panel) {
-            var d = _agentWorkspace.drag;
-            panel.style.left = Math.max(0, Math.min(d.maxLeft, d.left + pendingPointer.clientX - d.x)) + 'px';
-            panel.style.top = Math.max(0, Math.min(d.maxTop, d.top + pendingPointer.clientY - d.y)) + 'px';
-        }
-        if (_agentWorkspace.resize && panel) {
-            var r = _agentWorkspace.resize;
-            var dx = pendingPointer.clientX - r.x;
-            var dy = pendingPointer.clientY - r.y;
-            var left = r.left;
-            var top = r.top;
-            var width = r.w;
-            var height = r.h;
-            if (r.dir.indexOf('w') >= 0) {
-                left = Math.max(0, Math.min(r.right - 360, r.left + dx));
-                width = r.right - left;
-            } else if (r.dir.indexOf('e') >= 0) {
-                width = Math.max(360, Math.min(r.viewportW - r.left, r.w + dx));
-            }
-            if (r.dir.indexOf('n') >= 0) {
-                top = Math.max(0, Math.min(r.bottom - 320, r.top + dy));
-                height = r.bottom - top;
-            } else if (r.dir.indexOf('s') >= 0) {
-                height = Math.max(320, Math.min(r.viewportH - r.top, r.h + dy));
-            }
-            panel.style.left = left + 'px';
-            panel.style.top = top + 'px';
-            panel.style.width = width + 'px';
-            panel.style.height = height + 'px';
-        }
-    }
-    document.addEventListener('pointermove', function(e) {
-        if (!_agentWorkspace.drag && !_agentWorkspace.resize) return;
-        pendingPointer = { clientX: e.clientX, clientY: e.clientY };
-        if (!pointerMoveFrame) pointerMoveFrame = requestAnimationFrame(flushPointerMove);
-    });
-    document.addEventListener('pointerup', function() {
-        if (pointerMoveFrame) {
-            cancelAnimationFrame(pointerMoveFrame);
-            flushPointerMove();
-        }
-        pendingPointer = null;
-        _agentWorkspace.drag = null;
-        if (_agentWorkspace.resize && _agentWorkspace.resize.handle && _agentWorkspace.resize.handle.hasPointerCapture && _agentWorkspace.resize.handle.hasPointerCapture(_agentWorkspace.resize.id)) {
-            _agentWorkspace.resize.handle.releasePointerCapture(_agentWorkspace.resize.id);
-        }
-        _agentWorkspace.resize = null;
-        document.body.style.userSelect = '';
-        document.body.style.cursor = '';
-    });
-    document.addEventListener('pointercancel', function() {
-        pendingPointer = null;
-        _agentWorkspace.drag = null;
-        _agentWorkspace.resize = null;
-        document.body.style.userSelect = '';
-        document.body.style.cursor = '';
-    });
     document.addEventListener('click', function(e) {
         var menu = document.getElementById('agent-workspace-menu');
         if (menu && !menu.classList.contains('hidden') && !menu.contains(e.target)) _hideAgentWorkspaceMenu();

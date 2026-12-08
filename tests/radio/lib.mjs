@@ -132,11 +132,12 @@ export function router(w) {
   };
 }
 
-/** A browser page on the fixture office. opts: { world, graphics: '2d'|'3d', viewport, dpr, reducedMotion, query, initScript, clock }. */
+/** A browser page on the fixture office. opts: { world, graphics: '2d'|'3d', viewport, dpr, reducedMotion, query, initScript, clock,
+ *  touch (a touchscreen: hasTouch), mobile (a phone or tablet browser: isMobile) }. */
 export async function openOffice(browser, opts = {}) {
   const w = opts.world || makeWorld(opts);
   const ctx = await browser.newContext({ viewport: opts.viewport || { width: 1600, height: 1000 }, deviceScaleFactor: opts.dpr || 1, reducedMotion: opts.reducedMotion ? 'reduce' : 'no-preference',
-    serviceWorkers: opts.serviceWorkers || 'allow' });
+    serviceWorkers: opts.serviceWorkers || 'allow', hasTouch: !!(opts.touch || opts.mobile), isMobile: !!opts.mobile });
   await ctx.addInitScript((g) => {
     try {
       localStorage.setItem('vo-display-prefs', JSON.stringify({ graphics: g }));

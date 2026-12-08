@@ -1,4 +1,4 @@
-import { createAgentPreviewHub } from './agent-preview-hub.mjs?v=20261207-v0150';
+import { createAgentPreviewHub } from './agent-preview-hub.mjs?v=20261208-v0161';
 
 let previewHub = null;
 

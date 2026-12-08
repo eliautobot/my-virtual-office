@@ -191,16 +191,68 @@
     syncResponsiveState();
     updateWindowLayoutState();
 
-    if (header) {
-        header.addEventListener('mousedown', startDrag);
+    // Moving (the header: snaps left or right at the screen's sides, floats elsewhere) and sizing (every edge and
+    // corner, mostly outside the border; mouse and touch alike): the office's one way (vo-window-frame.js); the panel
+    // keeps its own geometry (docked, snapped, floating) below. Not in the phone layout.
+    const SMS_DIRS = { n: 'top', s: 'bottom', e: 'right', w: 'left', ne: 'topRight', nw: 'topLeft', se: 'bottomRight', sw: 'bottomLeft' };
+    resizeHandles.forEach((handle) => handle.remove());
+    if (window.VOWindowFrame) {
+        window.VOWindowFrame.attach(panel, {
+            head: header,
+            can: () => !isMobileLayout(),
+            start: (kind, dir) => {
+                const rect = panel.getBoundingClientRect();
+                if (kind === 'move') {
+                    dragOriginLeft = rect.left;
+                    dragOriginTop = rect.top;
+                    panel.dataset.dragWidth = String(rect.width);
+                    panel.dataset.dragHeight = String(rect.height);
+                    beginDrag();
+                    return;
+                }
+                const d = SMS_DIRS[dir];
+                resizeState = {
+                    dir: d,
+                    rightAnchored: isRightAnchored(),
+                    startX: 0, startY: 0,
+                    startW: rect.width,
+                    startH: rect.height,
+                    bounds: getBounds(),
+                    startRect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }
+                };
+                panel.style.transition = 'none';
+            },
+            move: (dx, dy, p, kind) => {
+                if (kind !== 'move') { applyResize(dx, dy); return; }
+                if (!dragging) return;
+                const bounds = dragBounds || getBounds();
+                const left = clamp(dragOriginLeft + dx, bounds.left, Math.max(bounds.left, bounds.right - dragWidth));
+                const top = clamp(dragOriginTop + dy, bounds.top, Math.max(bounds.top, bounds.bottom - dragHeight));
+                panel.style.left = `${left}px`;
+                panel.style.top = `${top}px`;
+                if (snapZoneLeft) snapZoneLeft.classList.toggle('active', p.x < 80);
+                if (snapZoneRight) {
+                    snapZoneRight.style.right = `${Math.max(0, window.innerWidth - bounds.right)}px`;
+                    snapZoneRight.classList.toggle('active', p.x > bounds.right - 80);
+                }
+            },
+            end: (p, kind) => {
+                if (kind !== 'move') { endResize(); return; }
+                if (!dragging) return;
+                if (p.cancelled) { cancelDrag(); clampFloatingPosition(); return; }
+                dragging = false;
+                panel.classList.remove('dragging');
+                const bounds = dragBounds || getBounds();
+                dragBounds = null;
+                if (p.x < 80) snapTo('left');
+                else if (p.x > bounds.right - 80) snapTo('right');
+                else {
+                    removeSnapZones();
+                    clampFloatingPosition();
+                }
+            }
+        });
     }
-
-    resizeHandles.forEach((handle) => {
-        handle.addEventListener('mousedown', startResize);
-    });
-
-    window.addEventListener('mousemove', onPointerMove);
-    window.addEventListener('mouseup', onPointerUp);
     window.addEventListener('blur', cancelDrag);
     window.addEventListener('resize', onViewportChange);
     const sidebarEdge = document.getElementById('sidebar-edge');
@@ -807,20 +859,6 @@
         panel.style.top = `${top}px`;
     }
 
-    function startDrag(e) {
-        if (isMobileLayout() || resizeState || e.button !== 0) return;
-        if (e.target.closest('button, select, textarea, input, label, a')) return;
-        e.preventDefault();
-        dragPending = true;
-        dragStartX = e.clientX;
-        dragStartY = e.clientY;
-        const rect = panel.getBoundingClientRect();
-        dragOriginLeft = rect.left;
-        dragOriginTop = rect.top;
-        panel.dataset.dragWidth = String(rect.width);
-        panel.dataset.dragHeight = String(rect.height);
-    }
-
     function beginDrag() {
         dragPending = false;
         dragging = true;
@@ -859,108 +897,8 @@
         document.body.style.cursor = '';
     }
 
-    function getHandleDirection(handle) {
-        if (handle.classList.contains('top-left')) return 'topLeft';
-        if (handle.classList.contains('top-right')) return 'topRight';
-        if (handle.classList.contains('bottom-left')) return 'bottomLeft';
-        if (handle.classList.contains('bottom-right')) return 'bottomRight';
-        if (handle.classList.contains('top')) return 'top';
-        if (handle.classList.contains('bottom')) return 'bottom';
-        if (handle.classList.contains('left')) return 'left';
-        if (handle.classList.contains('right')) return 'right';
-        return '';
-    }
-
     function isRightAnchored() {
         return !panel.classList.contains('floating') && !panel.classList.contains('snap-left') && !isMobileLayout();
-    }
-
-    function startResize(e) {
-        if (isMobileLayout()) return;
-        const handle = e.currentTarget;
-        const dir = getHandleDirection(handle);
-        if (!dir) return;
-        e.preventDefault();
-        e.stopPropagation();
-        const rect = panel.getBoundingClientRect();
-        resizeState = {
-            handle,
-            dir,
-            rightAnchored: isRightAnchored(),
-            startX: e.clientX,
-            startY: e.clientY,
-            startW: rect.width,
-            startH: rect.height,
-            bounds: getBounds(),
-            startRect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }
-        };
-        panel.style.transition = 'none';
-        handle.classList.add('dragging');
-        document.body.style.userSelect = 'none';
-        document.body.style.webkitUserSelect = 'none';
-        document.body.style.cursor = getCursorForDirection(dir);
-    }
-
-    function flushPointerMove() {
-        pointerMoveFrame = 0;
-        if (!pendingPointer) return;
-        const clientX = pendingPointer.clientX;
-        const clientY = pendingPointer.clientY;
-        if (resizeState) {
-            applyResize(clientX - resizeState.startX, clientY - resizeState.startY);
-            return;
-        }
-        if (dragPending && !dragging) {
-            if (Math.hypot(clientX - dragStartX, clientY - dragStartY) < 4) return;
-            beginDrag();
-        }
-        if (!dragging) return;
-        const bounds = dragBounds || getBounds();
-        const left = clamp(dragOriginLeft + (clientX - dragStartX), bounds.left, Math.max(bounds.left, bounds.right - dragWidth));
-        const top = clamp(dragOriginTop + (clientY - dragStartY), bounds.top, Math.max(bounds.top, bounds.bottom - dragHeight));
-        panel.style.left = `${left}px`;
-        panel.style.top = `${top}px`;
-        if (snapZoneLeft) snapZoneLeft.classList.toggle('active', clientX < 80);
-        if (snapZoneRight) {
-            snapZoneRight.style.right = `${Math.max(0, window.innerWidth - bounds.right)}px`;
-            snapZoneRight.classList.toggle('active', clientX > bounds.right - 80);
-        }
-    }
-
-    function onPointerMove(e) {
-        if (!resizeState && !dragPending && !dragging) return;
-        pendingPointer = { clientX: e.clientX, clientY: e.clientY };
-        if (!pointerMoveFrame) pointerMoveFrame = requestAnimationFrame(flushPointerMove);
-    }
-
-    function onPointerUp(e) {
-        if (pointerMoveFrame) {
-            cancelAnimationFrame(pointerMoveFrame);
-            flushPointerMove();
-        }
-        pendingPointer = null;
-        if (resizeState) {
-            endResize();
-            return;
-        }
-        if (dragPending) {
-            cancelDrag();
-            return;
-        }
-        if (!dragging) return;
-        dragging = false;
-        panel.classList.remove('dragging');
-        document.body.style.userSelect = '';
-        document.body.style.webkitUserSelect = '';
-        document.body.style.cursor = '';
-        const bounds = dragBounds || getBounds();
-        dragBounds = null;
-        if (e.clientX < 80) snapTo('left');
-        else if (e.clientX > bounds.right - 80) snapTo('right');
-        else {
-            removeSnapZones();
-            clampFloatingPosition();
-        }
     }
 
     function applyResize(dx, dy) {
@@ -1006,7 +944,7 @@
 
     function endResize() {
         if (!resizeState) return;
-        resizeState.handle.classList.remove('dragging');
+        if (resizeState.handle) resizeState.handle.classList.remove('dragging');
         resizeState = null;
         panel.style.transition = '';
         document.body.style.userSelect = '';
@@ -1014,19 +952,6 @@
         document.body.style.cursor = '';
         if (panel.classList.contains('snap-left') || panel.classList.contains('snap-right')) updateSnapPosition();
         else if (panel.classList.contains('floating')) clampFloatingPosition();
-    }
-
-    function getCursorForDirection(dir) {
-        return {
-            left: 'ew-resize',
-            right: 'ew-resize',
-            top: 'ns-resize',
-            bottom: 'ns-resize',
-            topLeft: 'nw-resize',
-            topRight: 'ne-resize',
-            bottomLeft: 'sw-resize',
-            bottomRight: 'se-resize'
-        }[dir] || 'default';
     }
 
     function isThreadWaiting(thread) {

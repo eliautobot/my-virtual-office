@@ -578,6 +578,7 @@ changing the model in the agent's settings (Agent Studio) replaces the one picke
 - A soundtrack of 18 calm piano tracks with soft 8-bit and 16-bit game sounds, three for each part
   of the day, following your clock: some very calm, some with a gentle bounce, all background-level.
 - **Office voices**, **Chat window voice** and **Host-Caster** have their own volume, beside general volume.
+  Host-Caster's is on its window too: a volume pill that shows when you point at or touch the window.
 - **Hear nearby agents** (optional): agents near the camera speak their finished replies from
   their desks, even with the chat closed, and their name tag glows while they talk.
 - **Settings > Sound**: general, effects, ambience and music volume, mute, game and pet sounds,

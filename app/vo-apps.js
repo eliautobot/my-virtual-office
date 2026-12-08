@@ -39,6 +39,8 @@
   var radioSubs = [], wants = {}, pendingOpen = null;
   var tray = null, button = null, live = null, menu = null;
   var win = null, frame = null, ready = false, pendingHash = '', background = false;
+  var wf = null;              // the shared move / size gesture of the window (vo-window-frame.js)
+  var vol = null;             // the volume pill on the window (Settings > Sound > Host-Caster, the same setting)
   var ducked = false, duckSent = 1, holding = false;
   var listeners = [];
 
@@ -282,83 +284,204 @@
     close.title = 'Close (' + NAME + ' keeps playing; its menu stops it)';
     close.appendChild(svgIcon('close'));
     close.addEventListener('click', function () { hide(); });
+    // (a phone: the window fills the screen, there is no outside for the volume pill: a speaker in the title bar
+    // shows it there instead)
+    var volBtn = el('button', 'vo-btn vo-btn--icon vo-btn--ghost vo-app-window-btn vo-app-window-vol');
+    volBtn.type = 'button';
+    volBtn.setAttribute('aria-label', NAME + ' volume');
+    volBtn.setAttribute('aria-expanded', 'false');
+    volBtn.title = NAME + ' volume';
+    volBtn.appendChild(speakerIcon(false));
+    volBtn.addEventListener('click', function () { if (vol && vol.on && vol.side === 'head') hideVolume(); else showVolume('button'); });
+    head.appendChild(volBtn);
     head.appendChild(more);
     head.appendChild(close);
     win.appendChild(head);
+    buildVolume(volBtn);
     var body = el('div', 'vo-app-window-body');
     win.appendChild(body);
-    ['n', 'e', 's', 'w', 'ne', 'nw', 'se', 'sw'].forEach(function (d) {
-      var h = el('div', 'vo-app-resize vo-app-resize-' + d);
-      h.dataset.dir = d;
-      h.setAttribute('aria-hidden', 'true');
-      win.appendChild(h);
-    });
     document.body.appendChild(win);
-    dragging(head);
-    resizing();
+    // moving (the title bar) and sizing (every edge and corner, mostly outside the border): the office's one way
+    // (vo-window-frame.js); not on a phone (the whole screen)
+    var g0 = null;
+    if (window.VOWindowFrame) {
+      wf = window.VOWindowFrame.attach(win, {
+        head: head,
+        can: function () { return !phone(); },
+        start: function () { g0 = currentGeom(); guard(true); showVolume('gesture'); },
+        move: function (dx, dy, p, kind, dir) {
+          var r = { left: g0.x, top: g0.y, width: g0.w, height: g0.h }, vw = window.innerWidth, vh = window.innerHeight;
+          var n = kind === 'move' ? window.VOWindowFrame.moved(r, dx, dy, { left: 8, top: 8, right: vw - 8, bottom: vh - 8 }, 120)
+            : window.VOWindowFrame.resized(r, dir, dx, dy, { min: { width: MIN_W, height: MIN_H }, bounds: { left: 8, top: 8, right: vw - 8, bottom: vh - 8 } });
+          applyGeom({ x: n.left, y: n.top, w: n.width, h: n.height }, false);
+          placeVolume();
+        },
+        end: function () { guard(false); applyGeom(currentGeom(), true); placeVolume(); volumeLater(); },
+        dblclick: function () {
+          if (phone()) return;
+          var g = currentGeom(), fullNow = g.w >= window.innerWidth - 40 && g.h >= window.innerHeight - 40;
+          applyGeom(fullNow ? { x: 80, y: 60, w: window.innerWidth - 160, h: window.innerHeight - 140 } : { x: 8, y: 8, w: window.innerWidth - 16, h: window.innerHeight - 16 }, true);
+          placeVolume();
+        }
+      });
+    }
     win.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && !menu) { e.preventDefault(); hide(); }
     });
-    window.addEventListener('resize', function () { if (isShown()) applyGeom(readGeom(), false); });
+    window.addEventListener('resize', function () { if (isShown()) { applyGeom(readGeom(), false); placeVolume(); } });
+  }
+
+  // ---------------------------------------------------------------- the volume pill on the window
+  // Host-Caster's level in the office's mix, the same setting as Settings > Sound > Host-Caster (VOSound.appLevel /
+  // setAppLevel / toggleAppMute: saved, both sliders repaint at once, vo:office-volume tells Host-Caster: syncSound).
+  // A slim pill just outside the window's bottom edge (the right, the left or above it when the screen's edge is there;
+  // in the title bar when there is no room around it at all), never over Host-Caster's page. It fades in when the
+  // pointer comes into the window or a finger touches it, it is focused, moved or sized, and out 3 s after the pointer
+  // left (it stays while hovered, focused or held). On a phone (the window is the whole screen) it shows in the title
+  // bar, from the speaker button there. Keyboard: Tab reaches it (it shows), the slider takes the arrow keys, the
+  // speaker button mutes (0) and unmutes (back to the last level). Reduced motion: no fade.
+  var VOL_HIDE_MS = 3000;
+  function speakerIcon(muted) {
+    var ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('class', 'vo-icon vo-app-vol-icon'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('focusable', 'false');
+    var body = document.createElementNS(ns, 'path');
+    body.setAttribute('d', 'M4 9.5h3.5L12 5.5v13l-4.5-4H4z'); body.setAttribute('fill', 'currentColor');
+    svg.appendChild(body);
+    var waves = document.createElementNS(ns, 'path');
+    waves.setAttribute('d', muted ? 'M15.5 9.5l5 5m0-5l-5 5' : 'M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.6 7.6 0 0 1 0 11');
+    waves.setAttribute('fill', 'none'); waves.setAttribute('stroke', 'currentColor'); waves.setAttribute('stroke-width', '2'); waves.setAttribute('stroke-linecap', 'round');
+    svg.appendChild(waves);
+    return svg;
+  }
+  function soundApi() { var S = window.VOSound; return S && typeof S.appLevel === 'function' ? S : null; }
+  function buildVolume(headBtn) {
+    var box = el('div', 'vo-app-vol');
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-label', NAME + ' volume');
+    box.dataset.side = 'bottom';
+    var mute = el('button', 'vo-app-vol-mute');
+    mute.type = 'button';
+    mute.appendChild(speakerIcon(false));
+    var range = el('input', 'vo-app-vol-range');
+    range.type = 'range'; range.min = '0'; range.max = '100'; range.step = '1';
+    range.setAttribute('aria-label', NAME + ' volume');
+    var out = el('output', 'vo-app-vol-value', '');
+    box.appendChild(mute); box.appendChild(range); box.appendChild(out);
+    win.appendChild(box);
+    vol = { box: box, mute: mute, range: range, out: out, headBtn: headBtn, on: false, side: 'bottom', timer: 0, inside: false, holding: false };
+    range.addEventListener('input', function () { var S = soundApi(); if (S) S.setAppLevel(APP, range.value); paintVolume(); });
+    range.addEventListener('pointerdown', function () { vol.holding = true; showVolume('slider'); });
+    document.addEventListener('pointerup', function () { if (vol && vol.holding) { vol.holding = false; volumeLater(); } }, true);
+    mute.addEventListener('click', function () { var S = soundApi(); if (S) S.toggleAppMute(APP); paintVolume(); showVolume('mute'); });
+    // when it shows: the pointer in the window (the pill is in it too), a touch, focus, a move or a resize
+    win.addEventListener('pointerenter', function (e) { vol.inside = true; if (e.pointerType === 'mouse' || e.pointerType === 'pen') showVolume('hover'); });
+    win.addEventListener('pointerleave', function () { vol.inside = false; volumeLater(); });
+    // (a phone: only its speaker button shows it, in the title bar)
+    win.addEventListener('pointerdown', function (e) { if (e.pointerType !== 'mouse' && !phone()) showVolume('touch'); }, true);
+    win.addEventListener('focusin', function (e) { if (box.contains(e.target) || (e.target === frame && !phone())) showVolume('focus'); });
+    win.addEventListener('focusout', function () { setTimeout(volumeLater, 0); });
+    window.addEventListener('vo:office-volume', paintVolume);
+    document.addEventListener('pointerdown', function (e) {   // a phone: a tap outside the title bar's slider closes it
+      if (vol && vol.on && vol.side === 'head' && phone() && !box.contains(e.target) && !headBtn.contains(e.target)) hideVolume();
+    }, true);
+    window.addEventListener('blur', function () {   // (a tap in Host-Caster's own page: its frame takes the focus)
+      setTimeout(function () { if (vol && vol.on && vol.side === 'head' && phone() && frame && document.activeElement === frame) hideVolume(); }, 0);
+    });
+    paintVolume();
+  }
+  function paintVolume() {
+    if (!vol) return;
+    var S = soundApi(), level = S ? S.appLevel(APP) : 100, silent = !!(S && S.officeSilent && S.officeSilent());
+    if (document.activeElement !== vol.range || String(vol.range.value) !== String(level)) vol.range.value = String(level);
+    vol.out.textContent = level + '%';
+    vol.range.setAttribute('aria-valuetext', level + '%' + (silent ? ' (office sound is off)' : ''));
+    var muted = level === 0;
+    vol.mute.replaceChildren(speakerIcon(muted || silent));
+    vol.mute.setAttribute('aria-label', muted ? 'Unmute ' + NAME : 'Mute ' + NAME);
+    vol.mute.setAttribute('aria-pressed', muted ? 'true' : 'false');
+    vol.mute.title = silent ? 'The office sound is off (Settings > Sound)' : muted ? 'Unmute ' + NAME : 'Mute ' + NAME;
+    vol.box.classList.toggle('is-muted', muted || silent);
+    vol.box.style.setProperty('--vo-vol', level + '%');
+    if (vol.headBtn) { vol.headBtn.replaceChildren(speakerIcon(muted || silent)); }
+  }
+  function showVolume(why) {
+    if (!vol || !isShown()) return;
+    clearTimeout(vol.timer);
+    // (placed as it shows, and when the window moved; not under a finger or a pointer already on it)
+    if (!vol.on || why === 'gesture' || why === 'open' || why === 'button') placeVolume();
+    vol.on = true;
+    vol.box.classList.add('is-on');
+    if (vol.headBtn) vol.headBtn.setAttribute('aria-expanded', vol.side === 'head' ? 'true' : 'false');
+    // (always on its way out: volumeLater keeps it while the pointer is in, the slider held or focused, a gesture on)
+    volumeLater(why === 'button' ? 5000 : why === 'touch' ? VOL_HIDE_MS + 1000 : VOL_HIDE_MS);
+  }
+  function hideVolume() {
+    if (!vol) return;
+    clearTimeout(vol.timer);
+    vol.on = false;
+    vol.box.classList.remove('is-on');
+    if (vol.headBtn) vol.headBtn.setAttribute('aria-expanded', 'false');
+  }
+  /** Hide later, unless the pointer is over the window, the slider is held or focused, or the window is moving. */
+  function volumeLater(ms) {
+    if (!vol) return;
+    clearTimeout(vol.timer);
+    vol.timer = setTimeout(function () {
+      var focused = vol.box.contains(document.activeElement);
+      var busy = window.VOWindowFrame && window.VOWindowFrame.busy && window.VOWindowFrame.busy();
+      if ((vol.inside && !phone()) || vol.holding || focused || busy) { volumeLater(ms); return; }
+      hideVolume();
+    }, ms || VOL_HIDE_MS);
+  }
+  /** Where the pill goes: below the window (centred), else to its right or its left (near its bottom), else above it,
+   *  else in its title bar (between the title and the buttons); always on screen (slid along the side it is on), never
+   *  over the page inside. A phone: the title bar. */
+  function placeVolume() {
+    if (!vol || !win || win.hidden) return;
+    var box = vol.box, vw = window.innerWidth, vh = window.innerHeight, M = 4;
+    var gap = parseFloat(getComputedStyle(box).getPropertyValue('--vo-vol-gap')) || 10;
+    var r = win.getBoundingClientRect(), side = 'head', dx = 0, dy = 0;
+    // its size outside the window (the same on every outer side; the title bar's is its own): measured as it is, never
+    // by switching it over (a press on its slider maps the pointer on the layout of the moment)
+    if (box.dataset.side !== 'head' && box.offsetWidth) vol.size = { w: box.offsetWidth, h: box.offsetHeight };
+    var coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    var w = vol.size ? vol.size.w : coarse ? 260 : 236, h = vol.size ? vol.size.h : coarse ? 44 : 36;
+    if (!phone()) {
+      // beside it: near its bottom (16 px up), slid up to stay on screen, never past the window's top
+      var sideY = r.bottom - 16 - h, okY = Math.min(sideY, vh - M - h);
+      var fitsBeside = okY >= Math.max(M, r.top);
+      var fits = {
+        bottom: r.bottom + gap + h <= vh - M,
+        right: r.right + gap + w <= vw - M && fitsBeside,
+        left: r.left - gap - w >= M && fitsBeside,
+        top: r.top - gap - h >= M
+      };
+      side = fits.bottom ? 'bottom' : fits.right ? 'right' : fits.left ? 'left' : fits.top ? 'top' : 'head';
+      if (side === 'bottom' || side === 'top') {
+        // centred under (over) the window, slid sideways to stay on screen
+        var want = r.left + r.width / 2 - w / 2;
+        dx = Math.max(M, Math.min(vw - M - w, want)) - want;
+      } else if (side === 'right' || side === 'left') dy = okY - sideY;
+    }
+    if (side === 'head') {
+      // between the title (the icon on a phone) and the first button shown, inside the title bar
+      var head = win.querySelector('.vo-app-window-head');
+      var hr = head.getBoundingClientRect();
+      var lead = win.querySelector(phone() ? '.vo-app-window-icon' : '.vo-app-window-title');
+      var btn = Array.prototype.filter.call(head.querySelectorAll('button'), function (b) { return b.getBoundingClientRect().width > 0; })[0];
+      var from = (lead ? lead.getBoundingClientRect().right : hr.left) + 8, to = (btn ? btn.getBoundingClientRect().left : hr.right) - 6;
+      box.style.setProperty('--vo-vol-head-max', Math.max(120, Math.round(to - from)) + 'px');
+      box.style.setProperty('--vo-vol-head-right', Math.round(r.right - to) + 'px');
+      box.style.setProperty('--vo-vol-head-top', Math.round(hr.top - r.top + (hr.height - h) / 2) + 'px');
+    }
+    box.style.setProperty('--vo-vol-dx', Math.round(dx) + 'px');
+    box.style.setProperty('--vo-vol-dy', Math.round(dy) + 'px');
+    box.dataset.side = side;
+    vol.side = side;
   }
 
   function guard(on) { if (win) win.classList.toggle('is-moving', on); }
 
-  function dragging(head) {
-    head.addEventListener('pointerdown', function (e) {
-      if (phone() || e.button !== 0 || e.target.closest('button')) return;
-      e.preventDefault();
-      var start = currentGeom(), sx = e.clientX, sy = e.clientY;
-      head.setPointerCapture(e.pointerId);
-      guard(true);
-      var move = function (ev) { applyGeom({ x: start.x + ev.clientX - sx, y: start.y + ev.clientY - sy, w: start.w, h: start.h }, false); };
-      var up = function () {
-        head.removeEventListener('pointermove', move);
-        head.removeEventListener('pointerup', up);
-        head.removeEventListener('pointercancel', up);
-        guard(false);
-        applyGeom(currentGeom(), true);
-      };
-      head.addEventListener('pointermove', move);
-      head.addEventListener('pointerup', up);
-      head.addEventListener('pointercancel', up);
-    });
-    head.addEventListener('dblclick', function (e) {
-      if (phone() || e.target.closest('button')) return;
-      var g = currentGeom(), full = g.w >= window.innerWidth - 40 && g.h >= window.innerHeight - 40;
-      applyGeom(full ? { x: 80, y: 60, w: window.innerWidth - 160, h: window.innerHeight - 140 } : { x: 8, y: 8, w: window.innerWidth - 16, h: window.innerHeight - 16 }, true);
-    });
-  }
-
-  function resizing() {
-    win.querySelectorAll('.vo-app-resize').forEach(function (h) {
-      h.addEventListener('pointerdown', function (e) {
-        if (phone() || e.button !== 0) return;
-        e.preventDefault();
-        var dir = h.dataset.dir, start = currentGeom(), sx = e.clientX, sy = e.clientY;
-        h.setPointerCapture(e.pointerId);
-        guard(true);
-        var move = function (ev) {
-          var dx = ev.clientX - sx, dy = ev.clientY - sy, g = Object.assign({}, start);
-          if (dir.indexOf('e') >= 0) g.w = start.w + dx;
-          if (dir.indexOf('s') >= 0) g.h = start.h + dy;
-          if (dir.indexOf('w') >= 0) { g.w = Math.max(MIN_W, start.w - dx); g.x = start.x + start.w - g.w; }
-          if (dir.indexOf('n') >= 0) { g.h = Math.max(MIN_H, start.h - dy); g.y = start.y + start.h - g.h; }
-          applyGeom(g, false);
-        };
-        var up = function () {
-          h.removeEventListener('pointermove', move);
-          h.removeEventListener('pointerup', up);
-          h.removeEventListener('pointercancel', up);
-          guard(false);
-          applyGeom(currentGeom(), true);
-        };
-        h.addEventListener('pointermove', move);
-        h.addEventListener('pointerup', up);
-        h.addEventListener('pointercancel', up);
-      });
-    });
-  }
 
   function loadFrame(inBackground) {
     if (frame) return;
@@ -381,6 +504,8 @@
     if (!isShown()) {
       win.hidden = false;
       applyGeom(readGeom(), false);
+      // (the volume pill shows for a moment as the window opens: where it is; then on hover)
+      if (!phone()) { showVolume('open'); volumeLater(); }
     }
     // (the window stack brings it to the front when it shows: vo-window-stack.js; again here when it was behind)
     raise();
@@ -392,6 +517,7 @@
   function hide() {
     if (!win) return;
     win.hidden = true;
+    hideVolume();
     closeMenu();
     paintTray();
     emit();

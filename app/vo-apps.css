@@ -113,7 +113,9 @@ body.ui-office-editing .vo-app-tray { display: none; }
   display: flex;
   flex-direction: column;
   min-width: 0;
-  overflow: hidden;
+  /* (visible: the grab zones and the volume pill sit just outside the border; the head and the body round their own
+     corners) */
+  overflow: visible;
   border: var(--vo-border-w) solid var(--vo-border-strong);
   border-radius: var(--vo-radius-lg);
   background: var(--vo-surface-1);
@@ -128,6 +130,7 @@ body.ui-office-editing .vo-app-tray { display: none; }
   height: 42px;
   padding: 0 4px 0 10px;
   border-bottom: var(--vo-border-w) solid var(--vo-border-subtle);
+  border-radius: calc(var(--vo-radius-lg) - 1px) calc(var(--vo-radius-lg) - 1px) 0 0;
   background: var(--vo-surface-2);
   color: var(--vo-text-1);
   cursor: move;
@@ -138,28 +141,82 @@ body.ui-office-editing .vo-app-tray { display: none; }
 .vo-app-window-title { font-weight: 700; white-space: nowrap; }
 .vo-app-window-now { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--vo-text-2); font-size: var(--vo-text-sm); text-overflow: ellipsis; white-space: nowrap; }
 .vo-app-window-btn { flex: 0 0 auto; }
-.vo-app-window-body { position: relative; flex: 1 1 auto; min-height: 0; background: #0a0a0b; }
+.vo-app-window-body { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; border-radius: 0 0 calc(var(--vo-radius-lg) - 1px) calc(var(--vo-radius-lg) - 1px); background: #0a0a0b; }
 .vo-app-frame { display: block; width: 100%; height: 100%; border: 0; background: #0a0a0b; }
 .vo-app-window.is-moving .vo-app-frame { pointer-events: none; }
 .vo-app-window.is-moving { user-select: none; }
-.vo-app-resize { position: absolute; z-index: 2; touch-action: none; }
-.vo-app-resize-n, .vo-app-resize-s { left: 12px; right: 12px; height: 6px; cursor: ns-resize; }
-.vo-app-resize-n { top: -3px; }
-.vo-app-resize-s { bottom: -3px; }
-.vo-app-resize-e, .vo-app-resize-w { top: 12px; bottom: 12px; width: 6px; cursor: ew-resize; }
-.vo-app-resize-e { right: -3px; }
-.vo-app-resize-w { left: -3px; }
-.vo-app-resize-ne, .vo-app-resize-nw, .vo-app-resize-se, .vo-app-resize-sw { width: 14px; height: 14px; }
-.vo-app-resize-ne { top: -3px; right: -3px; cursor: nesw-resize; }
-.vo-app-resize-sw { bottom: -3px; left: -3px; cursor: nesw-resize; }
-.vo-app-resize-nw { top: -3px; left: -3px; cursor: nwse-resize; }
-.vo-app-resize-se { bottom: -3px; right: -3px; cursor: nwse-resize; }
+/* (moving and sizing: vo-window-frame.js / .css, the office's one way for every window) */
+
+/* ---------------------------------------------------------------- the volume pill (vo-apps.js buildVolume) */
+.vo-app-vol {
+  /* (its gap from the window: past the frame's grab band there, 8 px with a mouse, 18 with a finger: vo-window-frame.css) */
+  --vo-vol-gap: 10px;
+  position: absolute;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px 0 4px;
+  border: var(--vo-border-w) solid var(--vo-border-strong);
+  border-radius: 999px;
+  background: var(--vo-glass, var(--vo-surface-2));
+  box-shadow: var(--vo-shadow-2);
+  backdrop-filter: blur(8px);
+  color: var(--vo-text-1);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .2s ease;
+}
+.vo-app-vol.is-on, .vo-app-vol:focus-within { opacity: 1; pointer-events: auto; }
+/* outside the window: below it (centred, slid to stay on screen), to its right or left near the bottom, or above it */
+.vo-app-vol[data-side="bottom"] { top: calc(100% + var(--vo-vol-gap)); left: 50%; transform: translateX(calc(-50% + var(--vo-vol-dx, 0px))); }
+.vo-app-vol[data-side="top"] { bottom: calc(100% + var(--vo-vol-gap)); left: 50%; transform: translateX(calc(-50% + var(--vo-vol-dx, 0px))); }
+.vo-app-vol[data-side="right"] { left: calc(100% + var(--vo-vol-gap)); bottom: 16px; transform: translateY(var(--vo-vol-dy, 0px)); }
+.vo-app-vol[data-side="left"] { right: calc(100% + var(--vo-vol-gap)); bottom: 16px; transform: translateY(var(--vo-vol-dy, 0px)); }
+/* no room around the window (or a phone): in the title bar, between its title and its buttons (vo-apps.js sets where),
+   over its "now playing" line (hidden while it shows) */
+.vo-app-vol[data-side="head"] { top: var(--vo-vol-head-top, 3px); right: var(--vo-vol-head-right, 84px); max-width: var(--vo-vol-head-max, 60%); box-shadow: none; }
+.vo-app-vol[data-side="head"] .vo-app-vol-range { min-width: 64px; flex: 0 1 auto; }
+.vo-app-window-head:has(+ .vo-app-vol[data-side="head"].is-on) .vo-app-window-now { visibility: hidden; }
+.vo-app-vol-mute {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.vo-app-vol-mute:hover, .vo-app-vol-mute:focus-visible { background: var(--vo-surface-3); outline: none; }
+.vo-app-vol-mute:focus-visible { box-shadow: 0 0 0 2px var(--vo-accent); }
+.vo-app-vol-icon { width: 20px; height: 20px; }
+.vo-app-vol.is-muted .vo-app-vol-mute { color: var(--vo-text-2); }
+.vo-app-vol-range { width: 132px; min-height: 0; margin: 0; accent-color: var(--vo-accent); cursor: pointer; }
+.vo-app-vol-range:focus-visible { outline: 2px solid var(--vo-accent); outline-offset: 3px; border-radius: 4px; }
+.vo-app-vol-value { min-width: 4ch; color: var(--vo-text-2); font-size: var(--vo-text-sm); font-variant-numeric: tabular-nums; text-align: right; }
+@media (pointer: coarse) {
+  .vo-app-vol { --vo-vol-gap: 20px; height: 44px; padding-right: 14px; }
+  .vo-app-vol-mute { width: 38px; height: 38px; }
+  .vo-app-vol-range { width: 160px; }
+}
+@media (prefers-reduced-motion: reduce) { .vo-app-vol { transition: none; } }
+/* the title bar's speaker button: a phone's only way to the pill */
+.vo-app-window-vol { display: none; }
 
 /* phones: the whole screen, no moving or resizing */
 @media (max-width: 640px) {
   .vo-app-window { inset: 0 !important; width: auto !important; height: auto !important; border: 0; border-radius: 0; }
-  .vo-app-window-head { height: 48px; padding-top: env(safe-area-inset-top); cursor: default; }
-  .vo-app-resize { display: none; }
+  .vo-app-window-head { height: 48px; padding-top: env(safe-area-inset-top); cursor: default; border-radius: 0; }
+  .vo-app-window-body { border-radius: 0; }
+  .vo-app-window-vol { display: inline-flex; }
+  /* (the title, too, gives way to the slider: the icon stays) */
+  .vo-app-window-head:has(+ .vo-app-vol[data-side="head"].is-on) .vo-app-window-title { visibility: hidden; }
   .vo-app-tray { top: var(--vo-space-2); left: var(--vo-space-2); }
   .vo-app-launch { width: 48px; height: 48px; border-radius: 14px; }
   .vo-app-launch-icon { width: 38px; height: 38px; }

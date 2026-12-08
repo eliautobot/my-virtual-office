@@ -1,4 +1,4 @@
-import { createBrowserWindowController } from './browser-window-controller.mjs?v=20260814-vo-preview-r1';
+import { createBrowserWindowController } from './browser-window-controller.mjs?v=20261208-v0161';
 import { buildBrowserViewerUrl } from './browser-viewer-url.mjs?v=20260814-vo-preview-r1';
 import {
   getChatBubbleDisplayScale,
@@ -554,7 +554,8 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
     resizeHandles: panel.querySelectorAll('[data-resize]'),
     getBounds: previewWindowBounds,
     minimumSize: { width: 520, height: 380 },
-    isCompactLayout: () => matchMedia('(max-width: 640px)').matches,
+    // (a phone, or one held sideways: the window fills the screen, no moving, sizing or maximize: ui-modern.css, v08-office.css)
+    isCompactLayout: () => matchMedia('(max-width: 640px), (max-height: 520px) and (pointer: coarse)').matches,
     windowLabel: 'Agent PC',
     bodyInteractionClass: 'preview-window-interacting',
   });

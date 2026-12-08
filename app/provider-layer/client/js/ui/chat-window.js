@@ -460,7 +460,7 @@ export function create(a, mgr, o = {}) {
     abandonRun(w);
     stopWatching(w);
     w.voice?.close();
-    w.rail?.destroy(); w.ro?.disconnect(); w.dock?.close(); clearInterval(w.cardTick);
+    w.rail?.destroy(); w.ro?.disconnect(); w.frame?.detach(); w.dock?.close(); clearInterval(w.cardTick);
     for (const u of w.tabShots.values()) if (u) URL.revokeObjectURL(u);
     for (const f of w.files) f.xhr?.abort();
     w.el.remove();
@@ -674,9 +674,25 @@ export function create(a, mgr, o = {}) {
     });
     W.away = e => { if (W?.pop && !W.pop.contains(e.target) && !e.target.closest('[aria-haspopup]')) closePop(); };
     document.addEventListener('pointerdown', W.away, true);
-    // moving and resizing (floating): the header moves it, every edge and corner sizes it
-    $('.cw-head').addEventListener('pointerdown', e => { if (W.mode === 'float' && e.button === 0 && !e.target.closest('button, input, select, textarea')) drag(e, 'move'); });
-    for (const g of el.querySelectorAll('.cw-grip')) g.addEventListener('pointerdown', e => { if (W.mode === 'float' && e.button === 0) drag(e, g.dataset.grip); });
+    // moving and resizing (floating): the header moves it, every edge and corner sizes it. In the office: its one way
+    // for every window (window.VOWindowFrame, vo-window-frame.js: grab zones mostly outside the border, mouse and touch
+    // alike; kept in the .chat-back over the window, which clips); else (a page of its own) its own grips.
+    const shared = typeof window !== 'undefined' && window.VOWindowFrame;
+    if (shared) {
+      for (const g of el.querySelectorAll('.cw-grip')) g.remove();
+      let sizing = null;
+      W.frame = shared.attach($('.chatwin'), {
+        hostIn: el,
+        head: $('.cw-head'),
+        can: () => W && W.mode === 'float',
+        start: (kind, dir) => { sizing = dragStart(); },
+        move: (dx, dy, p, kind, dir) => { if (sizing) sizing.to(dx, dy, kind === 'move' ? 'move' : dir); },
+        end: () => { if (sizing) sizing.done(); sizing = null; },
+      });
+    } else {
+      $('.cw-head').addEventListener('pointerdown', e => { if (W.mode === 'float' && e.button === 0 && !e.target.closest('button, input, select, textarea')) drag(e, 'move'); });
+      for (const g of el.querySelectorAll('.cw-grip')) g.addEventListener('pointerdown', e => { if (W.mode === 'float' && e.button === 0) drag(e, g.dataset.grip); });
+    }
     // the Sidebar sits beside the chat when there is room, over it (a drawer) when there isn't — at every size
     W.ro = new ResizeObserver(() => { if (!W) return; const wide = $('.chatwin').getBoundingClientRect().width >= WIDE_PX; if (wide !== W.wide) { W.wide = wide; layout(); } else W.dock.layout(); });
     W.ro.observe($('.chatwin'));
@@ -746,33 +762,43 @@ export function create(a, mgr, o = {}) {
    *  let go, that is the person's choice. */
   function drag(e, how) {
     e.preventDefault();
-    const box = $w('.chatwin'), g0 = { ...W.shown }, x0 = e.clientX, y0 = e.clientY, target = e.currentTarget;
+    const sizing = dragStart(), x0 = e.clientX, y0 = e.clientY, target = e.currentTarget;
+    try { target.setPointerCapture(e.pointerId); } catch { /* fine */ }
+    const moveTo = ev => sizing.to(ev.clientX - x0, ev.clientY - y0, how);
+    const up = () => {
+      target.removeEventListener('pointermove', moveTo); target.removeEventListener('pointerup', up); target.removeEventListener('pointercancel', up);
+      sizing.done();
+    };
+    target.addEventListener('pointermove', moveTo); target.addEventListener('pointerup', up); target.addEventListener('pointercancel', up);
+  }
+  /** A move or a resize from where the window is shown now: to(dx, dy, how) follows the pointer ('move' or an edge /
+   *  corner: 'n', 'se'...), done() keeps the result (the person's choice). */
+  function dragStart() {
+    const box = $w('.chatwin'), g0 = { ...W.shown };
     const R = room(), availW = Math.max(200, innerWidth - R.left - R.right), availH = Math.max(200, innerHeight - R.top - R.bottom);
     const minW = Math.min(MIN_W, availW), minH = Math.min(MIN_H, availH), clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     const left = g0.r + g0.w, top = g0.b + g0.h;   // (its far edges, as distances from the room's right and bottom)
-    try { target.setPointerCapture(e.pointerId); } catch { /* fine */ }
     box.classList.add('dragging');
-    const moveTo = ev => {
-      const dx = ev.clientX - x0, dy = ev.clientY - y0;
-      if (how === 'move') W.geo = { ...g0, r: g0.r - dx, b: g0.b - dy };
-      else {
-        const g = { ...g0 };
-        if (how.includes('e')) { g.r = clamp(g0.r - dx, 0, left - minW); g.w = left - g.r; }
-        if (how.includes('w')) g.w = clamp(left - dx, g0.r + minW, availW) - g0.r;
-        if (how.includes('s')) { g.b = clamp(g0.b - dy, 0, top - minH); g.h = top - g.b; }
-        if (how.includes('n')) g.h = clamp(top - dy, g0.b + minH, availH) - g0.b;
-        W.geo = g;
-      }
-      place();
+    return {
+      to(dx, dy, how) {
+        if (how === 'move') W.geo = { ...g0, r: g0.r - dx, b: g0.b - dy };
+        else {
+          const g = { ...g0 };
+          if (how.includes('e')) { g.r = clamp(g0.r - dx, 0, left - minW); g.w = left - g.r; }
+          if (how.includes('w')) g.w = clamp(left - dx, g0.r + minW, availW) - g0.r;
+          if (how.includes('s')) { g.b = clamp(g0.b - dy, 0, top - minH); g.h = top - g.b; }
+          if (how.includes('n')) g.h = clamp(top - dy, g0.b + minH, availH) - g0.b;
+          W.geo = g;
+        }
+        place();
+      },
+      done() {
+        box.classList.remove('dragging');
+        W.geo = { ...W.shown };
+        store.set(GEO_KEY, W.geo);
+        mgr.changed(me);
+      },
     };
-    const up = () => {
-      target.removeEventListener('pointermove', moveTo); target.removeEventListener('pointerup', up); target.removeEventListener('pointercancel', up);
-      box.classList.remove('dragging');
-      W.geo = { ...W.shown };
-      store.set(GEO_KEY, W.geo);
-      mgr.changed(me);
-    };
-    target.addEventListener('pointermove', moveTo); target.addEventListener('pointerup', up); target.addEventListener('pointercancel', up);
   }
 
   /** The window's height follows the visible part of the screen (a phone's keyboard takes some of it). */

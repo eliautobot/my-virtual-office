@@ -1,0 +1,55 @@
+/* The grab zones of the office's floating windows (vo-window-frame.js, v0.16.1): the same for every window.
+   Mostly outside the border (so the window's content keeps its clicks), a thin band in. A mouse gets edges of ~11 px
+   and corners of ~20 px, a finger (pointer: coarse) edges of ~24 px and corners of ~42 px. The JS sets per-side values
+   (--wf-o-n, --wf-i-n, --wf-co-n, --wf-ci-n...) from the room outside each side: against the screen's edge a side's
+   zone moves inward. Corners are L-shaped: far out, but only an edge's thin band in, so a corner button keeps its
+   clicks. Keep the sizes in step with metrics() in vo-window-frame.js. */
+.vo-wf {
+  --wf-o: 8px; --wf-i: 3px; --wf-co: 13px; --wf-ci: 7px;
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+}
+@media (pointer: coarse) {
+  .vo-wf { --wf-o: 18px; --wf-i: 6px; --wf-co: 30px; --wf-ci: 12px; }
+}
+.vo-wf-g {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  background: transparent;
+}
+/* edges: between the corners' arms */
+.vo-wf-n, .vo-wf-s { left: var(--wf-ci-w, var(--wf-ci)); right: var(--wf-ci-e, var(--wf-ci)); cursor: ns-resize; }
+.vo-wf-n { top: calc(-1 * var(--wf-o-n, var(--wf-o))); height: calc(var(--wf-o-n, var(--wf-o)) + var(--wf-i-n, var(--wf-i))); }
+.vo-wf-s { bottom: calc(-1 * var(--wf-o-s, var(--wf-o))); height: calc(var(--wf-o-s, var(--wf-o)) + var(--wf-i-s, var(--wf-i))); }
+.vo-wf-e, .vo-wf-w { top: var(--wf-ci-n, var(--wf-ci)); bottom: var(--wf-ci-s, var(--wf-ci)); cursor: ew-resize; }
+.vo-wf-e { right: calc(-1 * var(--wf-o-e, var(--wf-o))); width: calc(var(--wf-o-e, var(--wf-o)) + var(--wf-i-e, var(--wf-i))); }
+.vo-wf-w { left: calc(-1 * var(--wf-o-w, var(--wf-o))); width: calc(var(--wf-o-w, var(--wf-o)) + var(--wf-i-w, var(--wf-i))); }
+/* corners: an L, reaching out along both sides, in only by the edges' thin band */
+.vo-wf-nw { left: calc(-1 * var(--wf-co-w, var(--wf-co))); top: calc(-1 * var(--wf-co-n, var(--wf-co)));
+  width: calc(var(--wf-co-w, var(--wf-co)) + var(--wf-ci-w, var(--wf-ci))); height: calc(var(--wf-co-n, var(--wf-co)) + var(--wf-ci-n, var(--wf-ci)));
+  clip-path: polygon(0 0, 100% 0, 100% calc(var(--wf-co-n, var(--wf-co)) + var(--wf-i-n, var(--wf-i))), calc(var(--wf-co-w, var(--wf-co)) + var(--wf-i-w, var(--wf-i))) calc(var(--wf-co-n, var(--wf-co)) + var(--wf-i-n, var(--wf-i))), calc(var(--wf-co-w, var(--wf-co)) + var(--wf-i-w, var(--wf-i))) 100%, 0 100%);
+  cursor: nwse-resize; }
+.vo-wf-ne { right: calc(-1 * var(--wf-co-e, var(--wf-co))); top: calc(-1 * var(--wf-co-n, var(--wf-co)));
+  width: calc(var(--wf-co-e, var(--wf-co)) + var(--wf-ci-e, var(--wf-ci))); height: calc(var(--wf-co-n, var(--wf-co)) + var(--wf-ci-n, var(--wf-ci)));
+  clip-path: polygon(0 0, 100% 0, 100% 100%, calc(100% - var(--wf-co-e, var(--wf-co)) - var(--wf-i-e, var(--wf-i))) 100%, calc(100% - var(--wf-co-e, var(--wf-co)) - var(--wf-i-e, var(--wf-i))) calc(var(--wf-co-n, var(--wf-co)) + var(--wf-i-n, var(--wf-i))), 0 calc(var(--wf-co-n, var(--wf-co)) + var(--wf-i-n, var(--wf-i))));
+  cursor: nesw-resize; }
+.vo-wf-sw { left: calc(-1 * var(--wf-co-w, var(--wf-co))); bottom: calc(-1 * var(--wf-co-s, var(--wf-co)));
+  width: calc(var(--wf-co-w, var(--wf-co)) + var(--wf-ci-w, var(--wf-ci))); height: calc(var(--wf-co-s, var(--wf-co)) + var(--wf-ci-s, var(--wf-ci)));
+  clip-path: polygon(0 0, calc(var(--wf-co-w, var(--wf-co)) + var(--wf-i-w, var(--wf-i))) 0, calc(var(--wf-co-w, var(--wf-co)) + var(--wf-i-w, var(--wf-i))) calc(100% - var(--wf-co-s, var(--wf-co)) - var(--wf-i-s, var(--wf-i))), 100% calc(100% - var(--wf-co-s, var(--wf-co)) - var(--wf-i-s, var(--wf-i))), 100% 100%, 0 100%);
+  cursor: nesw-resize; }
+.vo-wf-se { right: calc(-1 * var(--wf-co-e, var(--wf-co))); bottom: calc(-1 * var(--wf-co-s, var(--wf-co)));
+  width: calc(var(--wf-co-e, var(--wf-co)) + var(--wf-ci-e, var(--wf-ci))); height: calc(var(--wf-co-s, var(--wf-co)) + var(--wf-ci-s, var(--wf-ci)));
+  clip-path: polygon(calc(100% - var(--wf-co-e, var(--wf-co)) - var(--wf-i-e, var(--wf-i))) 0, 100% 0, 100% 100%, 0 100%, 0 calc(100% - var(--wf-co-s, var(--wf-co)) - var(--wf-i-s, var(--wf-i))), calc(100% - var(--wf-co-e, var(--wf-co)) - var(--wf-i-e, var(--wf-i))) calc(100% - var(--wf-co-s, var(--wf-co)) - var(--wf-i-s, var(--wf-i))));
+  cursor: nwse-resize; }
+/* a window that clips its content keeps its zones in a container of its own, fixed over the window's rect */
+.vo-wf.vo-wf-fixed { position: fixed; inset: auto; z-index: 2; }
+/* the title bar moves the window: a finger drag on it never scrolls */
+.vo-wf-head { touch-action: none; }
+/* while a window moves or is sized: its cursor everywhere, no text selected */
+html.vo-wf-busy, html.vo-wf-busy * { cursor: var(--vo-wf-cursor, default) !important; user-select: none !important; -webkit-user-select: none !important; }
+/* a window that can't be sized now (maximized, the phone layout) shows no zones */
+.vo-wf[hidden], .vo-wf-g[hidden] { display: none; }

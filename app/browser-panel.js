@@ -243,126 +243,43 @@
     savedGeom = null;
   }
 
-  // ─── Dragging ─────────────────────────────────────────────────────────────
-  let dragActive = false;
-  let dragOffsetX = 0, dragOffsetY = 0;
-  let dragPanelW = 0;
-  let dragMoveFrame = 0;
-  let pendingDragPoint = null;
-
-  browserDragHandle.addEventListener('mousedown', (e) => {
-    // Don't start drag if clicking a button
-    if (e.target.tagName === 'BUTTON') return;
-    if (isMaximized) return; // can't drag when maximized
-    dragActive = true;
-    const rect = browserPanel.getBoundingClientRect();
-    dragOffsetX = e.clientX - rect.left;
-    dragOffsetY = e.clientY - rect.top;
-    dragPanelW = rect.width;
-    document.body.style.userSelect = 'none';
-    e.preventDefault();
-  });
-
-  function flushBrowserDrag() {
-    dragMoveFrame = 0;
-    if (!dragActive || !pendingDragPoint) return;
-    let newX = pendingDragPoint.clientX - dragOffsetX;
-    let newY = pendingDragPoint.clientY - dragOffsetY;
-
-    // Clamp to viewport — keep at least 60px of header on-screen
-    newX = Math.max(-(dragPanelW - 80), Math.min(window.innerWidth - 80, newX));
-    newY = Math.max(0, Math.min(window.innerHeight - 40, newY));
-
-    browserPanel.style.left = newX + 'px';
-    browserPanel.style.top  = newY + 'px';
-  }
-
-  document.addEventListener('mousemove', (e) => {
-    if (!dragActive) return;
-    pendingDragPoint = { clientX: e.clientX, clientY: e.clientY };
-    if (!dragMoveFrame) dragMoveFrame = requestAnimationFrame(flushBrowserDrag);
-  });
-
-  document.addEventListener('mouseup', () => {
-    if (dragActive) {
-      if (dragMoveFrame) {
-        cancelAnimationFrame(dragMoveFrame);
-        flushBrowserDrag();
-      }
-      dragActive = false;
-      pendingDragPoint = null;
-      document.body.style.userSelect = '';
-      // Snap to nearest quadrant on drag release
-      if (!isMaximized) {
-        const zone = getQuadrantForCurrentPosition();
-        snapToZone(zone);
-      }
-    }
-  });
-
-  // ─── Custom resize handles (all edges and corners) ─────────────────────────
-  let resizeDir = null;
-  let resizeStartX = 0, resizeStartY = 0;
-  let resizeStartRect = null;
-  let resizeMoveFrame = 0;
-  let pendingResizePoint = null;
+  // ─── Moving and sizing: the office's one way (vo-window-frame.js) ─────────
+  // The header moves the panel (on release it snaps to the nearest quadrant); every edge and corner sizes it (grab
+  // zones mostly outside the border, mouse and touch alike). Not while it is maximized or minimized.
   const MIN_W = 400, MIN_H = 200;
-
-  browserPanel.addEventListener('mousedown', (e) => {
-    const handle = e.target.closest('.browser-resize-handle');
-    if (!handle || isMaximized || isMinimized) return;
-    e.preventDefault();
-    e.stopPropagation();
-    resizeDir = handle.dataset.resize;
-    resizeStartX = e.clientX;
-    resizeStartY = e.clientY;
-    resizeStartRect = {
-      left: browserPanel.offsetLeft,
-      top: browserPanel.offsetTop,
-      width: browserPanel.offsetWidth,
-      height: browserPanel.offsetHeight
-    };
-    document.body.style.userSelect = 'none';
-    browserFrame.style.pointerEvents = 'none'; // prevent iframe stealing mouse
-  });
-
-  function flushBrowserResize() {
-    resizeMoveFrame = 0;
-    if (!resizeDir || !pendingResizePoint) return;
-    const dx = pendingResizePoint.clientX - resizeStartX;
-    const dy = pendingResizePoint.clientY - resizeStartY;
-    let { left, top, width, height } = resizeStartRect;
-
-    if (resizeDir.includes('e')) width = Math.max(MIN_W, width + dx);
-    if (resizeDir.includes('w')) { width = Math.max(MIN_W, width - dx); left = resizeStartRect.left + resizeStartRect.width - width; }
-    if (resizeDir.includes('s')) height = Math.max(MIN_H, height + dy);
-    if (resizeDir.includes('n')) { height = Math.max(MIN_H, height - dy); top = resizeStartRect.top + resizeStartRect.height - height; }
-
-    browserPanel.style.left = left + 'px';
-    browserPanel.style.top = top + 'px';
-    browserPanel.style.width = width + 'px';
-    browserPanel.style.height = height + 'px';
-  }
-
-  document.addEventListener('mousemove', (e) => {
-    if (!resizeDir) return;
-    pendingResizePoint = { clientX: e.clientX, clientY: e.clientY };
-    if (!resizeMoveFrame) resizeMoveFrame = requestAnimationFrame(flushBrowserResize);
-  });
-
-  document.addEventListener('mouseup', () => {
-    if (resizeDir) {
-      if (resizeMoveFrame) {
-        cancelAnimationFrame(resizeMoveFrame);
-        flushBrowserResize();
+  browserPanel.querySelectorAll('.browser-resize-handle').forEach(h => h.remove());
+  let gestureStart = null;
+  if (window.VOWindowFrame) {
+    window.VOWindowFrame.attach(browserPanel, {
+      head: browserDragHandle,
+      hostIn: 'after',   // (the panel clips its view: its grab zones beside it, over its rect)
+      can: () => !isMaximized && !isMinimized,
+      frames: false,   // (the frame's pointer events follow Take Control: set here)
+      start: () => {
+        const r = browserPanel.getBoundingClientRect();
+        gestureStart = { left: r.left, top: r.top, width: r.width, height: r.height };
+        browserFrame.style.pointerEvents = 'none';   // the remote screen would swallow the pointer
+      },
+      move: (dx, dy, p, kind, dir) => {
+        const vw = window.innerWidth, vh = window.innerHeight;
+        const next = kind === 'move'
+          // keep at least 80 px of the header on screen
+          ? { left: Math.max(-(gestureStart.width - 80), Math.min(vw - 80, gestureStart.left + dx)), top: Math.max(0, Math.min(vh - 40, gestureStart.top + dy)), width: gestureStart.width, height: gestureStart.height }
+          : window.VOWindowFrame.resized(gestureStart, dir, dx, dy, { min: { width: MIN_W, height: MIN_H }, bounds: { left: 0, top: 0, right: vw, bottom: vh } });
+        browserPanel.style.left = next.left + 'px';
+        browserPanel.style.top = next.top + 'px';
+        browserPanel.style.width = next.width + 'px';
+        browserPanel.style.height = next.height + 'px';
+        browserPanel.style.right = 'auto';
+        browserPanel.style.bottom = 'auto';
+      },
+      end: (p, kind) => {
+        browserFrame.style.pointerEvents = userHasControl ? 'auto' : 'none';
+        // a move snaps to the nearest quadrant on release
+        if (kind === 'move' && !isMaximized) snapToZone(getQuadrantForCurrentPosition());
       }
-      resizeDir = null;
-      pendingResizePoint = null;
-      document.body.style.userSelect = '';
-      if (!userHasControl) browserFrame.style.pointerEvents = 'none';
-      else browserFrame.style.pointerEvents = 'auto';
-    }
-  });
+    });
+  }
 
   // ─── Snap button clicks ───────────────────────────────────────────────────
   document.addEventListener('click', (e) => {

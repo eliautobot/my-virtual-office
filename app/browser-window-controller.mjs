@@ -185,6 +185,7 @@ export function createBrowserWindowController({
   }
 
   function setMaximized(maximized) {
+    queueMicrotask?.(() => frameApi?.update());
     const shouldMaximize = Boolean(maximized) && !isCompactLayout();
     const isMaximized = panel.classList.contains('is-maximized');
     if (shouldMaximize === isMaximized) {
@@ -305,28 +306,60 @@ export function createBrowserWindowController({
     panel.classList.add('is-window-interacting');
   }
 
-  listen(dragHandle, 'pointerdown', event => beginInteraction(event, 'move'));
-  listen(dragHandle, 'dblclick', event => {
+  const toggleMaximized = event => {
     if (event.target.closest('button, a, input, select, textarea') || isCompactLayout()) return;
     event.preventDefault();
     setMaximized(!panel.classList.contains('is-maximized'));
-  });
-
-  for (const handle of resizeHandles) {
-    const direction = handle?.dataset?.resize;
-    if (!RESIZE_DIRECTIONS.has(direction)) continue;
-    listen(handle, 'pointerdown', event => beginInteraction(event, 'resize', direction));
+  };
+  // The office's one way to move and size a window (vo-window-frame.js: grab zones mostly outside the border, mouse
+  // and touch alike); this controller keeps its geometry (maximize, snap, the bounds). Without it (a page of its own):
+  // its own handles.
+  const shared = typeof window !== 'undefined' && window.VOWindowFrame;
+  let frameApi = null;
+  if (shared) {
+    for (const handle of resizeHandles) handle?.remove?.();
+    let start = null;
+    frameApi = shared.attach(panel, {
+      head: dragHandle,
+      hostIn: 'after',   // (the panel clips its content: its grab zones beside it, over its rect)
+      can: () => !panel.classList.contains('is-maximized') && !isCompactLayout(),
+      start: () => {
+        if (snapMode) { snapMode = null; restoreRect = null; }
+        start = constrainFloatingRect(rectFromElement(panel), currentBounds(), minimumSize);
+        applyRect(panel, start);
+        document.body.classList.add(bodyInteractionClass);
+        panel.classList.add('is-window-interacting');
+      },
+      move: (dx, dy, p, kind, dir) => {
+        applyRect(panel, kind === 'move'
+          ? moveFloatingRect(start, dx, dy, currentBounds(), minimumSize)
+          : resizeFloatingRect(start, dir, dx, dy, currentBounds(), minimumSize));
+      },
+      end: () => {
+        document.body.classList.remove(bodyInteractionClass);
+        panel.classList.remove('is-window-interacting');
+      },
+      dblclick: toggleMaximized,
+    });
+    listeners.push(() => frameApi.detach());
+  } else {
+    listen(dragHandle, 'pointerdown', event => beginInteraction(event, 'move'));
+    listen(dragHandle, 'dblclick', toggleMaximized);
+    for (const handle of resizeHandles) {
+      const direction = handle?.dataset?.resize;
+      if (!RESIZE_DIRECTIONS.has(direction)) continue;
+      listen(handle, 'pointerdown', event => beginInteraction(event, 'resize', direction));
+    }
+    listen(window, 'pointermove', scheduleInteraction, { passive: true });
+    listen(window, 'pointerup', event => {
+      if (!interaction || event.pointerId !== interaction.pointerId) return;
+      pendingPoint = { x: event.clientX, y: event.clientY };
+      flushInteraction();
+      endInteraction();
+    });
+    listen(window, 'pointercancel', endInteraction);
+    listen(window, 'blur', endInteraction);
   }
-
-  listen(window, 'pointermove', scheduleInteraction, { passive: true });
-  listen(window, 'pointerup', event => {
-    if (!interaction || event.pointerId !== interaction.pointerId) return;
-    pendingPoint = { x: event.clientX, y: event.clientY };
-    flushInteraction();
-    endInteraction();
-  });
-  listen(window, 'pointercancel', endInteraction);
-  listen(window, 'blur', endInteraction);
   listen(window, 'resize', () => {
     if (isCompactLayout()) setMaximized(false);
     requestAnimationFrame(constrain);

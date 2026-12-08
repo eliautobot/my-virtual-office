@@ -2,7 +2,7 @@
 // World events are ephemeral: an inaudible event is discarded, never queued for later.
 (() => {
 'use strict';
-const storage='vo.office.sound.v1', defaults={master:100,officeVoices:100,chatVoice:100,hostcaster:100,effects:56,ambience:28,music:32,mute:false,play:true,alerts:false,editor:false};
+const storage='vo.office.sound.v1', defaults={master:100,officeVoices:100,chatVoice:100,hostcaster:100,hostcasterLast:100,effects:56,ambience:28,music:32,mute:false,play:true,alerts:false,editor:false};
 function read(){let raw={};try{raw=JSON.parse(localStorage.getItem(storage))||{}}catch{}const p={...defaults};for(const k in p){if(typeof raw[k]===typeof p[k])p[k]=typeof p[k]==='number'?Math.min(100,Math.max(0,raw[k])):raw[k]}return p}
 let prefs=read(),ctx,root,fx,air,score,owned=false,pending=false,release,activated=false,epoch=0,lastMic=false;
 const bank=new Map(),live=new Set(),beds=new Map(),busy=new Map(),mics=new Set(),musicHolds=new Set();
@@ -74,6 +74,13 @@ window.VOSound={cue,master,
  // An app's own sound (Host-Caster: vo-apps.js sends it as the app's outside level): its slider times General volume,
  // 0 with Mute (0-1; the app's own volume and its dip while agents talk apply on top).
  app:id=>id==='hostcaster'?master()*prefs.hostcaster/100:master(),
+ // An app's own slider (Settings > Sound > Host-Caster, the same setting as the volume pill on its window: vo-apps.js),
+ // 0-100: read, set (saved, every slider repaints, vo:office-volume fires), and mute/unmute (0, back to the last level).
+ appLevel:id=>id==='hostcaster'?prefs.hostcaster:100,
+ setAppLevel:(id,v)=>{if(id!=='hostcaster')return;const n=Math.round(Math.min(100,Math.max(0,Number(v)||0))),d={hostcaster:n};if(n>0)d.hostcasterLast=n;setPrefs(d)},
+ toggleAppMute:id=>{if(id!=='hostcaster')return;if(prefs.hostcaster>0)setPrefs({hostcasterLast:prefs.hostcaster,hostcaster:0});else setPrefs({hostcaster:prefs.hostcasterLast>0?prefs.hostcasterLast:100})},
+ // The office's own sound is off (Mute all office audio, or General volume at 0): an app's slider can't be heard either.
+ officeSilent:()=>!!prefs.mute||!prefs.master,
  // An app playing its own music (Host-Caster: vo-apps.js) pauses the office's background music while it plays.
  holdMusic:(source,on)=>{on?musicHolds.add(String(source)):musicHolds.delete(String(source))},active:()=>!!ctx&&!blocked()&&prefs.effects>0, mic:(source,on)=>{on?mics.add(source):mics.delete(source);if(lastMic!==!!mics.size){lastMic=!!mics.size;clear();mix()}},inspect:()=>({owned,enabled:!!ctx&&!blocked(),state:ctx?.state,live:[...live].map(v=>v.name),beds:[...beds.keys()],musicHolds:[...musicHolds],prefs:{...prefs}})};
 })();

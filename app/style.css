@@ -683,20 +683,7 @@ html, body {
     max-height: 220px;
     overflow: auto;
 }
-.agent-workspace-resize-handle {
-    position: absolute;
-    z-index: 5;
-    touch-action: none;
-}
-.agent-workspace-resize-handle.top { top: -8px; left: 10px; right: 10px; height: 8px; cursor: ns-resize; }
-.agent-workspace-resize-handle.bottom { bottom: -8px; left: 10px; right: 10px; height: 8px; cursor: ns-resize; }
-.agent-workspace-resize-handle.left { left: -8px; top: 10px; bottom: 10px; width: 8px; cursor: ew-resize; }
-.agent-workspace-resize-handle.right { right: -8px; top: 10px; bottom: 10px; width: 8px; cursor: ew-resize; }
-.agent-workspace-resize-handle.top-left { top: -8px; left: -8px; width: 14px; height: 14px; cursor: nwse-resize; }
-.agent-workspace-resize-handle.top-right { top: -8px; right: -8px; width: 14px; height: 14px; cursor: nesw-resize; }
-.agent-workspace-resize-handle.bottom-left { bottom: -8px; left: -8px; width: 14px; height: 14px; cursor: nesw-resize; }
-.agent-workspace-resize-handle.bottom-right { bottom: -8px; right: -8px; width: 14px; height: 14px; cursor: nwse-resize; }
-.agent-workspace-panel.maximized .agent-workspace-resize-handle { display: none; }
+/* (moving and sizing: vo-window-frame.js / .css, the office's one way for every window: docs/WINDOWS.md) */
 .agent-workspace-empty {
     color: #93a4bd;
     padding: 12px;
@@ -741,7 +728,6 @@ html, body {
     .agent-workspace-settings-span {
         grid-column: auto;
     }
-    .agent-workspace-resize-handle { display: none; }
 }
 
 /* Toolbar - always visible below canvas */
@@ -1494,24 +1480,6 @@ button:active { transform: translateY(3px); box-shadow: none; }
 }
 .sms-panel.open { transform: translateY(0); }
 
-.sms-resize-handle {
-    position: absolute;
-    z-index: 12;
-    background: transparent;
-}
-.sms-resize-handle.top    { top: -8px; left: 10px; right: 10px; height: 8px; cursor: ns-resize; }
-.sms-resize-handle.bottom { bottom: -8px; left: 10px; right: 10px; height: 8px; cursor: ns-resize; }
-.sms-resize-handle.left   { left: -8px; top: 10px; bottom: 10px; width: 8px; cursor: ew-resize; }
-.sms-resize-handle.right  { right: -8px; top: 10px; bottom: 10px; width: 8px; cursor: ew-resize; }
-.sms-resize-handle.top-left     { top: -8px; left: -8px; width: 12px; height: 12px; cursor: nw-resize; }
-.sms-resize-handle.top-right    { top: -8px; right: -8px; width: 12px; height: 12px; cursor: ne-resize; }
-.sms-resize-handle.bottom-left  { bottom: -8px; left: -8px; width: 12px; height: 12px; cursor: sw-resize; }
-.sms-resize-handle.bottom-right { bottom: -8px; right: -8px; width: 12px; height: 12px; cursor: se-resize; }
-.sms-resize-handle:hover,
-.sms-resize-handle.dragging {
-    background: rgba(92, 107, 192, 0.22);
-}
-
 .sms-header {
     display: flex;
     align-items: center;
@@ -2050,38 +2018,7 @@ button:active { transform: translateY(3px); box-shadow: none; }
     overflow: visible;
 }
 .chat-panel.open { transform: translateY(0); }
-/* Resize drag handles — all 8 directions. Desktop handles sit outside the
-   window border, leaving every scrollbar pixel available for scrolling. */
-.chat-resize-handle {
-    position: absolute;
-    z-index: 12;
-    background: transparent;
-}
-/* Top/bottom handles — full width, 8px grab zone, outside panel */
-.chat-resize-handle.top    { top: -8px; left: 10px; right: 10px; height: 8px; cursor: ns-resize; }
-.chat-resize-handle.bottom { bottom: -8px; left: 10px; right: 10px; height: 8px; cursor: ns-resize; }
-/* Left/right handles — full height, 8px grab zone, outside panel */
-.chat-resize-handle.left   { left: -8px; top: 10px; bottom: 10px; width: 8px; cursor: ew-resize; }
-.chat-resize-handle.right  { right: -8px; top: 10px; bottom: 10px; width: 8px; cursor: ew-resize; }
-/* Corner handles — 12px grab zone straddling the outside corners */
-.chat-resize-handle.top-left     { top: -8px; left: -8px; width: 12px; height: 12px; cursor: nw-resize; }
-.chat-resize-handle.top-right    { top: -8px; right: -8px; width: 12px; height: 12px; cursor: ne-resize; }
-.chat-resize-handle.bottom-left  { bottom: -8px; left: -8px; width: 12px; height: 12px; cursor: sw-resize; }
-.chat-resize-handle.bottom-right { bottom: -8px; right: -8px; width: 12px; height: 12px; cursor: se-resize; }
-
-.chat-resize-handle:hover,
-.chat-resize-handle.dragging {
-    background: rgba(255, 215, 0, 0.25);
-}
-
-/* Secondary chat resize handles — subtle until hovered */
-.chat-panel-secondary .chat-resize-handle {
-    opacity: 0.35;
-}
-.chat-panel-secondary .chat-resize-handle:hover,
-.chat-panel-secondary .chat-resize-handle.dragging {
-    opacity: 1;
-}
+/* (moving and sizing every chat window: vo-window-frame.js / .css, docs/WINDOWS.md) */
 
 .chat-header {
     display: flex;
@@ -2175,14 +2112,19 @@ button:active { transform: translateY(3px); box-shadow: none; }
     transition: none;
     transform: none !important;
 }
+/* A moved window can't slide down out of sight (its transform is pinned above): put away or closed, it fades out
+   where it is (and comes back there), as the other chat windows do. */
+.chat-panel.floating:not(.open) {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 0.2s ease, visibility 0s linear 0.2s;
+}
 /* Override stacked transforms when floating/snapped (higher specificity than secondary slot rules) */
 .chat-panel.chat-panel-secondary.floating[data-chat-slot],
 .chat-panel.chat-panel-secondary.snap-left[data-chat-slot],
 .chat-panel.chat-panel-secondary.snap-right[data-chat-slot] {
     transform: none !important;
-}
-.chat-panel.floating .chat-resize-handle {
-    border-radius: 12px 12px 0 0;
 }
 .chat-panel.dragging {
     opacity: 0.85;
@@ -3450,27 +3392,6 @@ button:active { transform: translateY(3px); box-shadow: none; }
         min-height: 40px;
     }
 
-    /* Full-width mobile chat only changes height. Keeping the horizontal
-       handles active steals touch input from the messages scrollbar. */
-    .chat-resize-handle.left,
-    .chat-resize-handle.right,
-    .chat-resize-handle.bottom,
-    .chat-resize-handle.top-left,
-    .chat-resize-handle.top-right,
-    .chat-resize-handle.bottom-left,
-    .chat-resize-handle.bottom-right {
-        display: none;
-    }
-
-    .chat-resize-handle.top {
-        display: block;
-        top: 0;
-        left: 14px;
-        right: 14px;
-        height: 14px;
-        touch-action: none;
-    }
-
     .chat-panel-secondary {
         border-color: var(--gold);
         box-shadow: 0 -4px 24px rgba(0,0,0,0.45);
@@ -3745,7 +3666,6 @@ button:active { transform: translateY(3px); box-shadow: none; }
         transform: translateY(100%);
         overflow: hidden;
     }
-    .sms-resize-handle { display: none; }
     .sms-layout { display: flex; min-height: 0; }
     .sms-sidebar,
     .sms-conversation { flex: 1; min-height: 0; }
@@ -4142,19 +4062,6 @@ button:active { transform: translateY(3px); box-shadow: none; }
   /* default centered position set by JS */
 }
 
-/* Custom resize handles — all edges and corners */
-.browser-resize-handle {
-  position: absolute;
-  z-index: 10;
-}
-.browser-resize-handle.top    { top: -4px; left: 8px; right: 8px; height: 8px; cursor: n-resize; }
-.browser-resize-handle.bottom { bottom: -4px; left: 8px; right: 8px; height: 8px; cursor: s-resize; }
-.browser-resize-handle.left   { left: -4px; top: 8px; bottom: 8px; width: 8px; cursor: w-resize; }
-.browser-resize-handle.right  { right: -4px; top: 8px; bottom: 8px; width: 8px; cursor: e-resize; }
-.browser-resize-handle.top-left     { top: -4px; left: -4px; width: 12px; height: 12px; cursor: nw-resize; }
-.browser-resize-handle.top-right    { top: -4px; right: -4px; width: 12px; height: 12px; cursor: ne-resize; }
-.browser-resize-handle.bottom-left  { bottom: -4px; left: -4px; width: 12px; height: 12px; cursor: sw-resize; }
-.browser-resize-handle.bottom-right { bottom: -4px; right: -4px; width: 12px; height: 12px; cursor: se-resize; }
 .browser-panel.open {
   display: flex;
 }

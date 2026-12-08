@@ -8,9 +8,18 @@ with the office (no extra install) and updates itself from host-caster.com.
 
 - **The icon** sits in the office's top-left corner. It glows while Host-Caster plays (red by default) and glows
   brighter while its host talks; hovering it says what is playing. Right-click (or long-press) for Open and Stop.
-- **The window** moves by its title bar and resizes from its edges and corners; it remembers where you left it, per
-  browser. On a phone it opens full screen. Closing it keeps the music playing (the icon keeps glowing); **Stop**
-  ends it.
+- **The window** moves by its title bar and resizes from its edges and corners (grab zones just outside its border,
+  larger on a touchscreen: the office's one way for every window, [WINDOWS.md](WINDOWS.md)); a double-click on the title
+  bar fills the screen and back. It remembers where you left it, per browser. On a phone it opens full screen.
+  Closing it keeps the music playing (the icon keeps glowing); **Stop** ends it.
+- **Its volume, on the window.** A slim pill just outside the window (below it; beside it or above it when the
+  screen's edge is in the way; in the title bar when the window fills the screen) with a speaker, a slider and the
+  level. It fades in when the pointer comes into the window, a finger touches it, it gets the keyboard's focus, or the
+  window is moved or sized, and fades out 3 s after the pointer leaves (it stays while hovered, focused or held). It
+  never covers Host-Caster's page. The speaker mutes (0%) and brings back the last level. On a phone the window is the
+  whole screen: a speaker button in its title bar opens the slider there (a tap elsewhere closes it). Keyboard: Tab
+  reaches it, the arrow keys move it. Reduced motion: no fade. It is the same setting as **Settings > Sound >
+  Host-Caster** (below): moving one moves the other at once.
 - **Your own account.** Sign in to Host-Caster in its window with your Host-Caster account (an email code works
   everywhere). Each person using the office signs in to their own; your plan, stations, hosts and settings are
   Host-Caster's own, and the office never sees your sign-in. Everything Host-Caster offers works as in its other apps.
@@ -22,7 +31,8 @@ with the office (no extra install) and updates itself from host-caster.com.
 - **Its volume in the office:** **Settings > Sound > Host-Caster** (0-100%, per browser) sets how loud Host-Caster is in
   the office's mix, together with General volume and Mute all office audio. The office sends it as Host-Caster's
   outside level (the same `duck` message), so it applies to its music and its hosts alike, on top of Host-Caster's own
-  volume; the dip while agents talk multiplies it.
+  volume; the dip while agents talk multiplies it. The window's volume pill is this setting too (`VOSound.appLevel`,
+  `setAppLevel`, `toggleAppMute`: saved, `vo:office-volume` repaints both and tells Host-Caster).
 
 ### Your music
 
@@ -189,6 +199,11 @@ model) and the bones in `app/stack/stack-chars.js`.
 - `PLAYWRIGHT_CORE_PATH=... node tests/apps/browser.mjs <office url> ui`: in a real browser against a disposable office:
   the icon, glow, the dip while an agent talks and its slider, the office music held, close and reopen, move and
   resize, Stop, Settings > Apps, and the phone's full-screen window.
+- `PLAYWRIGHT_CORE_PATH=... node tests/apps/window-ux.mjs` (with the suite: `tests/test_window_ux_browser.mjs`): the
+  fixture office in real Chrome, every movable window with a mouse and a finger (see [WINDOWS.md](WINDOWS.md)), and the
+  volume pill: hover, touch, focus, hiding 3 s after, held while sized, its place near the screen's edges and when
+  maximized (never over Host-Caster's page), the same setting as Settings > Sound both ways and heard by Host-Caster,
+  the speaker's mute and last level, arrow keys, reduced motion, and the phone's title-bar speaker.
 - Radio Studio, unit tests in the normal suite:
   - `tests/test_radio_core.mjs`: status normalising, presence and its state machine, line-up changes, the beat clock
     (extrapolation, easing, re-anchoring, stop, stale), groove to style and intensity, personalities, move choice.

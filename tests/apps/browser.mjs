@@ -114,11 +114,11 @@ try {
     await page.mouse.up();
     const after = await page.locator('.vo-app-window').boundingBox();
     check('moves by its title bar', Math.abs(after.x - (hb.x + 100)) < 4 && Math.abs(after.y - (hb.y + 60)) < 4, JSON.stringify({ hb, after }));
-    const se = page.locator('.vo-app-resize-se');
-    const sb = await se.boundingBox();
-    await page.mouse.move(sb.x + 5, sb.y + 5);
+    // (its corner's grab zone reaches outside the border: vo-window-frame.js; every window: tests/apps/window-ux.mjs)
+    const sx = after.x + after.width + 6, sy = after.y + after.height + 6;
+    await page.mouse.move(sx, sy);
     await page.mouse.down();
-    await page.mouse.move(sb.x - 115, sb.y - 75, { steps: 6 });
+    await page.mouse.move(sx - 120, sy - 80, { steps: 6 });
     await page.mouse.up();
     const sized = await page.locator('.vo-app-window').boundingBox();
     check('resizes from a corner', Math.abs(sized.width - (after.width - 120)) < 4 && Math.abs(sized.height - (after.height - 80)) < 4, JSON.stringify({ after, sized }));

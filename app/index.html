@@ -33,6 +33,8 @@
     <script src="vo-auth.js?v=20261101-v08"></script>
     <script src="vo-connection.js?v=20261107-ptcore"></script>
     <script src="vo-window-stack.js?v=20261207-v0150"></script>
+    <!-- v0.16.1: moving and sizing every floating window, one way (grab zones mostly outside the border, mouse and touch) -->
+    <script src="vo-window-frame.js?v=20261208-v0161h"></script>
     <script src="vo-save-queue.js?v=20261107-ptcore"></script>
     <script src="vo-icons.js?v=20261103-v10"></script>
     <script src="vo-updates.js?v=20261109-relux-c"></script>
@@ -40,10 +42,11 @@
     <link rel="preload" href="fonts/Inter-latin.woff2?v=1" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="fonts/PressStart2P-latin.woff2?v=1" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="ui-tokens.css?v=20261101-v08">
-    <link rel="stylesheet" href="style.css?v=20261207-v0141">
+    <link rel="stylesheet" href="style.css?v=20261208-v0161b">
     <link rel="stylesheet" href="projects.css?v=20260722-1">
-    <link rel="stylesheet" href="ui-modern.css?v=20261207-v0150">
-    <link rel="stylesheet" href="vo-apps.css?v=20261207-v0151">
+    <link rel="stylesheet" href="ui-modern.css?v=20261208-v0161">
+    <link rel="stylesheet" href="vo-apps.css?v=20261208-v0161d">
+    <link rel="stylesheet" href="vo-window-frame.css?v=20261208-v0161d">
     <link rel="stylesheet" href="ui-themes.css?v=20261207-v0141">
     <link rel="stylesheet" href="office-layouts.css?v=20261101-v08">
 </head>
@@ -830,14 +833,6 @@
 
     <!-- SMS Panel -->
     <div id="sms-panel" class="sms-panel">
-        <div class="sms-resize-handle top-left"></div>
-        <div class="sms-resize-handle top"></div>
-        <div class="sms-resize-handle top-right"></div>
-        <div class="sms-resize-handle right"></div>
-        <div class="sms-resize-handle bottom-right"></div>
-        <div class="sms-resize-handle bottom"></div>
-        <div class="sms-resize-handle bottom-left"></div>
-        <div class="sms-resize-handle left"></div>
         <div class="sms-header">
             <span><svg class="vo-icon" aria-hidden="true" focusable="false"><use href="#i-phone"/></svg> SMS Inbox</span>
             <span id="sms-count" class="sms-count">0</span>
@@ -891,14 +886,6 @@
     <!-- One button per open chat window, stacked above the chat launcher (painted by the chat script). -->
     <div id="chat-window-rail" class="chat-window-rail" role="group" aria-label="Your chat windows" hidden></div>
     <div id="chat-panel" class="chat-panel">
-        <div id="chat-resize-handle-top-left"      class="chat-resize-handle top-left"></div>
-        <div id="chat-resize-handle-top"           class="chat-resize-handle top"></div>
-        <div id="chat-resize-handle-top-right"     class="chat-resize-handle top-right"></div>
-        <div id="chat-resize-handle-right"         class="chat-resize-handle right"></div>
-        <div id="chat-resize-handle-bottom-right"  class="chat-resize-handle bottom-right"></div>
-        <div id="chat-resize-handle-bottom"        class="chat-resize-handle bottom"></div>
-        <div id="chat-resize-handle-bottom-left"   class="chat-resize-handle bottom-left"></div>
-        <div id="chat-resize-handle-left"          class="chat-resize-handle left"></div>
         <button type="button" class="chat-sheet-grip" aria-label="Chat height" title="Drag to resize. Tap: half or full height."><span aria-hidden="true"></span></button>
         <div class="chat-header">
                 <button id="chat-sessions-toggle" class="chat-sessions-toggle" type="button" title="Sessions" aria-label="Show sessions"><svg class="vo-icon" aria-hidden="true" focusable="false"><use href="#i-menu"/></svg></button>
@@ -951,14 +938,6 @@
     <!-- Browser Panel (Floating Window) -->
     <div id="browser-panel" class="browser-panel">
         <!-- Resize handles: all edges and corners -->
-        <div class="browser-resize-handle top" data-resize="n"></div>
-        <div class="browser-resize-handle bottom" data-resize="s"></div>
-        <div class="browser-resize-handle left" data-resize="w"></div>
-        <div class="browser-resize-handle right" data-resize="e"></div>
-        <div class="browser-resize-handle top-left" data-resize="nw"></div>
-        <div class="browser-resize-handle top-right" data-resize="ne"></div>
-        <div class="browser-resize-handle bottom-left" data-resize="sw"></div>
-        <div class="browser-resize-handle bottom-right" data-resize="se"></div>
         <div class="browser-header" id="browser-drag-handle">
             <span class="browser-title"><svg class="vo-icon" aria-hidden="true" focusable="false"><use href="#i-globe"/></svg> Agent Browser</span>
             <span id="browser-status" class="browser-status">Idle</span>
@@ -987,14 +966,6 @@
     <!-- Shared Agent PC window. Preview Bubbles, characters, and desk monitors
          all open this same read-mostly provider workspace surface. -->
     <div id="agentPreviewPanel" class="agent-preview-panel" style="display:none" role="dialog" aria-modal="false" aria-labelledby="agentPreviewPanelTitle">
-        <div class="browser-resize-handle top" data-resize="n"></div>
-        <div class="browser-resize-handle bottom" data-resize="s"></div>
-        <div class="browser-resize-handle left" data-resize="w"></div>
-        <div class="browser-resize-handle right" data-resize="e"></div>
-        <div class="browser-resize-handle top-left" data-resize="nw"></div>
-        <div class="browser-resize-handle top-right" data-resize="ne"></div>
-        <div class="browser-resize-handle bottom-left" data-resize="sw"></div>
-        <div class="browser-resize-handle bottom-right" data-resize="se"></div>
         <div class="agent-preview-panel-header">
             <svg class="vo-icon agent-preview-title-icon" aria-hidden="true" focusable="false"><use href="#i-monitor"/></svg><span id="agentPreviewPanelTitle">Agent PC</span>
             <div class="agent-preview-panel-controls">
@@ -1045,14 +1016,6 @@
         <button id="agent-workspace-open-btn" type="button">Open agent workspace</button>
     </div>
     <div id="agent-workspace-panel" class="agent-workspace-panel hidden">
-        <div class="agent-workspace-resize-handle top-left" data-resize="nw"></div>
-        <div class="agent-workspace-resize-handle top" data-resize="n"></div>
-        <div class="agent-workspace-resize-handle top-right" data-resize="ne"></div>
-        <div class="agent-workspace-resize-handle right" data-resize="e"></div>
-        <div class="agent-workspace-resize-handle bottom-right" data-resize="se"></div>
-        <div class="agent-workspace-resize-handle bottom" data-resize="s"></div>
-        <div class="agent-workspace-resize-handle bottom-left" data-resize="sw"></div>
-        <div class="agent-workspace-resize-handle left" data-resize="w"></div>
         <div class="agent-workspace-header" id="agent-workspace-drag-handle">
             <div class="agent-workspace-title">
                 <span id="agent-workspace-emoji">🤖</span>
@@ -1124,13 +1087,13 @@
          it loads the 3D files (stack/*.js, see stack/README.md) only when 3D is used -->
     <script src="stack/stack-loader.js?v=20261208-v0160"></script>
     <script src="office-score.js?v=20261207-v0150"></script>
-    <script src="office-sound.js?v=20261208-v0161"></script>
+    <script src="office-sound.js?v=20261208-v0161b"></script>
     <script src="office-sound-world.js?v=20261207-v0160"></script>
     <!-- v0.16 radio: the pure parts (Host-Caster's messages, the beat, the moves) and the Radio Studio's art, read by game.js -->
     <script src="radio/radio-core.js?v=20261208-v0160b"></script>
     <script src="radio/radio-moves.js?v=20261208-v0160b"></script>
     <script src="radio/radio-studio.js?v=20261208-v0160b"></script>
-    <script src="game.js?v=20261208-v0160b"></script>
+    <script src="game.js?v=20261208-v0161"></script>
     <!-- Office editor UI (v10-editor.js) and Agent Studio (v10-studio.js + CSS) load on first use (Q-13):
          game.js puts each file where its rel="x-vo-lazy" link is (an unknown rel fetches nothing). -->
     <link rel="x-vo-lazy" data-part="editor" href="v10-editor.js?v=20261103-v10">
@@ -1150,7 +1113,7 @@
     <!-- v0.16 radio: Host-Caster's hosts in the office, the dancing, the studio's live parts (uses VOApps.radio) -->
     <script src="radio/radio-office.js?v=20261208-v0160b"></script>
     <script src="office-layouts.js?v=20261207-v0160"></script>
-    <script src="browser-panel.js?v=20260722-ui-perf-1"></script>
+    <script src="browser-panel.js?v=20261208-v0161"></script>
     <script src="projects.js?v=20260722-ui-perf-1"></script>
     <script>
     // Bio sections for agent modal
@@ -1417,10 +1380,10 @@
     <script src="chat-events.js?v=20261109-relhfix"></script>
     <link rel="stylesheet" href="session-progress.css?v=20261101-v08">
     <link rel="stylesheet" href="office-task-progress.css?v=20261101-v08">
-    <link rel="stylesheet" href="v08-office.css?v=20261101-v08">
+    <link rel="stylesheet" href="v08-office.css?v=20261208-v0161">
     <link rel="x-vo-lazy" data-part="studio" href="v10-studio.css?v=20261207-v0160">
     <link rel="x-vo-lazy" data-part="editor" href="v10-editor.css?v=20261208-v0160b">
-    <link rel="stylesheet" href="v08-chat.css?v=20261101-v08">
+    <link rel="stylesheet" href="v08-chat.css?v=20261208-v0161">
     <link rel="stylesheet" href="hp-chat.css?v=20261123-perm1">
     <link rel="stylesheet" href="v08-panels.css?v=20261101-v08">
     <link rel="stylesheet" href="office-life/life.css?v=20261102-life-l2">
@@ -1437,14 +1400,14 @@
     <script src="chat-media.js?v=20261101-hp-d1"></script>
     <script src="chat-sidepanel.js?v=20261207-v0141"></script>
     <script src="chat-windows.js?v=20261102-chat-ux"></script>
-    <script src="chat.js?v=20261207-v0141"></script>
+    <script src="chat.js?v=20261208-v0161c"></script>
     <script src="vo-provider-layer.js?v=20261207-v0141"></script>
-    <script type="module" src="agent-preview-bootstrap.mjs?v=20261207-v0150"></script>
-    <script src="sms-panel.js?v=20260722-ui-perf-1"></script>
+    <script type="module" src="agent-preview-bootstrap.mjs?v=20261208-v0161"></script>
+    <script src="sms-panel.js?v=20261208-v0161"></script>
     <script src="pc-monitor.js?v=0"></script>
     <script src="api-usage.js?v=20260610-native-usage"></script>
     <script src="ui-modern.js?v=20261207-v0150"></script>
-    <script src="vo-apps.js?v=20261208-v0161"></script>
+    <script src="vo-apps.js?v=20261208-v0161e"></script>
     <link rel="x-vo-lazy" data-part="studio" href="v10-studio.js?v=20261207-v0160">
     <script src="ui-themes.js?v=20261101-v08"></script>
     <script>
