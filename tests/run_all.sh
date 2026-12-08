@@ -9,10 +9,7 @@ SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/vo-tests-XXXXXX")
 trap 'rm -rf "$SCRATCH"' EXIT
 mkdir -p "$SCRATCH/openclaw"
 export VO_STATUS_DIR="$SCRATCH" VO_CONFIG="$SCRATCH/vo-config.json" VO_OPENCLAW_PATH="$SCRATCH/openclaw"
-export VO_CODEX_INCLUDE_NATIVE_AGENTS=0 VO_CLAUDE_CODE_INCLUDE_NATIVE_AGENTS=0
-# The classic suites (and tests/legacy/) test the office on 0.10's Python OpenClaw/Hermes path; the provider layer
-# (on by default since v0.11) has its own: tests/test_pl_*.{py,mjs}, tests/e2e/pl_*.mjs, LIFE_PL=1 test_life_e2e.py.
-export VO_PROVIDER_LAYER="${VO_PROVIDER_LAYER:-0}"
+export VO_CLAUDE_CODE_INCLUDE_NATIVE_AGENTS=0
 FAILED=""
 
 echo "== pytest"

@@ -11,7 +11,6 @@ import json
 import os
 import sys
 import tempfile
-import threading
 import time
 import unittest
 from unittest import mock
@@ -27,8 +26,6 @@ import gateway_presence as presence  # noqa: E402
 import office_life  # noqa: E402
 import provider_hub as ph  # noqa: E402
 from office_life import bus as life_bus, hooks, sources as S  # noqa: E402
-from openclaw_adapter import OpenClawAdapter  # noqa: E402
-from providers import hermes_activity as ha  # noqa: E402
 
 
 def wait_for(check, timeout=5.0):
@@ -162,56 +159,7 @@ class TestPresenceTaps(unittest.TestCase):
 
 
 # ── 2-3. Hermes presence: sources + helpers ──────────────────────────────
-class StubLink:
-    connected = True
-
-    def __init__(self, live, stored):
-        self.live, self.stored = live, stored
-
-    def call(self, method, params, timeout=10):
-        if method == "profiles.list":
-            return {"profiles": [{"name": name} for name in sorted(set(self.stored) | set(self.live))]}
-        if method == "session.active_list":
-            return {"sessions": self.live.get(params["profile"], [])}
-        raise AssertionError(method)
-
-    def rest(self, method, path, profile=None, query=None, timeout=10):
-        return {"sessions": self.stored.get(profile, [])}
-
-
-class TestHermesPresence(unittest.TestCase):
-    def test_sources_children_and_helpers_event(self):
-        now = time.time()
-        stored = {"default": [
-            {"id": "tg", "source": "telegram", "last_activity_at": now - 5, "title": "Weather"},
-            {"id": "job", "source": "cron", "last_activity_at": now - 5},
-            {"id": "kid1", "source": "tui", "parent_session_id": "tg", "last_activity_at": now - 3},
-            {"id": "kid2", "parent_session_id": "tg", "last_activity_at": now - 400},     # idle helper
-            {"id": "kid3", "parent_session_id": "tg", "last_activity_at": now - 1, "ended_at": now},
-        ], "research": [
-            {"id": "kid9", "parent_session_id": "x", "last_activity_at": now - 2},       # helper only
-        ]}
-        live = {"default": [{"session_key": "tg", "status": "waiting", "title": "Weather"}]}
-        emitted = []
-        p = ha.Presence("c1", StubLink(live, stored), emitted.extend)
-        by = p.read()
-        self.assertEqual(by["default"]["sources"], {"tg": "telegram", "job": "cron"})
-        self.assertEqual(by["default"]["children"], 1)
-        self.assertEqual((by["research"]["children"], by["research"]["keys"]), (1, set()))
-        p.report(by)
-        activity = [e for e in emitted if e["type"] == "agent.activity"]
-        helpers = {e["agentId"]: e["children"] for e in emitted if e["type"] == "agent.helpers"}
-        self.assertEqual([e["agentId"] for e in activity], ["default"])     # helpers alone never move research
-        self.assertEqual(activity[0]["sources"], {"job": "cron", "tg": "telegram"})
-        self.assertEqual(activity[0]["waiting"], ["tg"])
-        self.assertEqual(helpers, {"default": 1, "research": 1})
-        emitted.clear()
-        p.report(by)
-        self.assertEqual(emitted, [])                                        # on change only
-        p.report({})
-        self.assertEqual(sorted((e["type"], e["agentId"]) for e in emitted),
-                         [("agent.activity", "default"), ("agent.helpers", "default"), ("agent.helpers", "research")])
-
+class TestHubWhitelist(unittest.TestCase):
     def test_hub_whitelist_passes_sources_and_helpers(self):
         clean = ph.clean_event({"type": "agent.activity", "active": True, "keys": ["a"], "sources": {"a": "telegram"},
                                 "children": 3})
@@ -222,90 +170,11 @@ class TestHermesPresence(unittest.TestCase):
         self.assertEqual(ph.clean_event({"type": "agent.helpers", "children": "lots"})["children"], 0)
 
 
-# ── 4. OpenClaw adapter seed + books ─────────────────────────────────────
-class StubClient:
-    def __init__(self, rows):
-        self.rows, self.calls = rows, []
-
-    def request(self, method, params, timeout=None, config_key=None, expected_generation=None):
-        self.calls.append(method)
-        return {"ok": True, "payload": self.rows}
-
-
-class TestAdapterSeed(unittest.TestCase):
-    def rows(self):
-        future = int(time.time() * 1000) + 600_000
-        return [{"id": "ap1", "request": {"command": "rm -rf build", "agentId": "main",
-                                          "sessionKey": "agent:main:main"}, "createdAtMs": 1, "expiresAtMs": future,
-                 "approvalKind": "exec"},
-                {"id": "old", "request": {"agentId": "main", "sessionKey": "agent:main:main"}, "expiresAtMs": 5}]
-
-    def test_seed_publishes_once_and_all_pending_has_no_card_text(self):
-        client = StubClient(self.rows())
-        adapter = OpenClawAdapter(lambda: client, config_key_getter=lambda: "k")
-        published = []
-        adapter.on_event(published.append)
-        self.assertEqual(adapter.seed_approvals(), 1)
-        self.assertEqual(adapter.seed_approvals(), 0)
-        self.assertEqual(client.calls, ["exec.approval.list", "exec.approval.list"])
-        self.assertEqual([(e["type"], e["approvalId"], e["sessionKey"]) for e in published],
-                         [("approval.requested", "ap1", "agent:main:main")])
-        pending = adapter.approvals.all_pending()
-        self.assertEqual([(r["id"], r["kind"], r["agentId"]) for r in pending], [("ap1", "exec", "main")])
-        self.assertNotIn("rm -rf", json.dumps(pending))
-
-
 # ── 5. hub tap (both adapters' universal events) ─────────────────────────
 class TestHubSignals(SourcesCase):
     def pub(self, cid, native, session, event, run=None):
         key = ph.chat_key(cid, native, session) if session else ph.agent_key(cid, native)
         return self.hub.publish(key, event, run=run)
-
-    def test_openclaw_adapter_cards_open_and_close_needs_once(self):
-        adapter = OpenClawAdapter(lambda: None, config_key_getter=lambda: "k")
-        adapter.on_event(lambda e: route(self.hub)("openclaw", e))
-        frame = {"type": "event", "event": "exec.approval.requested",
-                 "payload": {"id": "ap1", "expiresAtMs": 4_000_000_000_000,
-                             "request": {"agentId": "main", "sessionKey": "agent:main:main", "command": "ls"}}}
-        adapter.feed(frame)
-        adapter.feed(frame)
-        adapter.feed({"type": "event", "event": "question.requested",
-                      "payload": {"id": "q1", "agentId": "main", "sessionKey": "agent:main:main",
-                                  "questions": [{"id": "x", "question": "Which?"}]}})
-        self.run_queue()
-        opened = kinds(self.seen, "needs.open")
-        self.assertEqual([(e["agent"], e["need"], e["ref"], e["provider"]) for e in opened],
-                         [("main", "approval", "ap1", "openclaw"), ("main", "question", "q1", "openclaw")])
-        self.assertEqual(opened[0]["session"], "agent:main:main")
-        self.assertEqual(opened[1]["count"], 2)
-        self.assertNotIn("command", json.dumps(opened))
-        adapter.feed({"type": "event", "event": "exec.approval.resolved", "payload": {"id": "ap1", "decision": "deny"}})
-        adapter.feed({"type": "event", "event": "question.resolved", "payload": {"id": "q1", "status": "expired"}})
-        self.run_queue()
-        self.assertEqual([(e["ref"], e["outcome"]) for e in kinds(self.seen, "needs.close")],
-                         [("ap1", "answered"), ("q1", "expired")])
-
-    def test_openclaw_tasks_interns_and_cron(self):
-        adapter = OpenClawAdapter(lambda: None, config_key_getter=lambda: "k")
-        adapter.on_event(lambda e: route(self.hub)("openclaw", e))
-
-        def task(task_id, runtime, status):
-            adapter.feed({"type": "event", "event": "task", "payload": {
-                "action": "upserted", "task": {"id": task_id, "runtime": runtime, "status": status, "agentId": "main",
-                                               "sessionKey": "agent:main:main", "sourceId": "job7"}}})
-        task("t1", "subagent", "running")
-        task("t2", "acp", "queued")
-        self.run_queue(advance=1.1)
-        self.assertEqual([(e["count"], e["shown"]) for e in kinds(self.seen, "interns.set")], [(2, 2)])
-        task("t1", "subagent", "succeeded")
-        task("t2", "acp", "failed")
-        self.run_queue(advance=1.1)
-        self.assertEqual([e["count"] for e in kinds(self.seen, "interns.set")], [2, 0])
-        task("c1", "cron", "running")
-        task("c1", "cron", "succeeded")
-        self.run_queue()
-        self.assertEqual([(e["type"], e.get("ok")) for e in self.seen if e["type"].startswith("cron.")],
-                         [("cron.fire", None), ("cron.done", True)])
 
     def test_hermes_cards_waiting_sources_helpers_and_run_end(self):
         self.pub("lab", "default", "s1", {"type": "approval.requested", "approvalId": "a1"}, run="r1")
@@ -656,167 +525,10 @@ class TestCronSmsHooks(SourcesCase):
         self.assertEqual([e["via"] for e in kinds(self.seen, "handoff")], ["a2a", "task"])
 
 
-class TestCronOneDonePerRun(SourcesCase):
-    """A live OpenClaw cron run is reported twice (session.task with sourceId = job id, and the
-    cron subscription by job id): one ref, one cron.fire and one cron.done (QA life fix)."""
-
-    def setUp(self):
-        super().setUp()
-        adapter = OpenClawAdapter(lambda: None, config_key_getter=lambda: "k")
-        adapter.on_event(lambda e: route(self.hub)("openclaw", e))
-        self.adapter = adapter
-
-    def task(self, status):
-        self.adapter.feed({"type": "event", "event": "task", "payload": {
-            "action": "upserted", "task": {"id": "run-77", "runtime": "cron", "status": status, "agentId": "main",
-                                           "sessionKey": "agent:main:main", "sourceId": "j1"}}})
-
-    def cron(self, action, **extra):
-        self.src.on_cron_frame({"type": "event", "event": "cron", "payload": {
-            "action": action, "jobId": "j1", "runAtMs": 1234, "job": {"id": "j1", "name": "Digest", "agentId": "main"},
-            **extra}})
-
-    def crons(self):
-        return [(e["type"], e.get("ref")) for e in self.seen if e["type"].startswith("cron.")]
-
-    def test_task_signal_then_subscription(self):
-        self.task("running")
-        self.cron("started")
-        self.task("succeeded")
-        self.cron("finished", status="ok")
-        self.run_queue()
-        self.assertEqual(self.crons(), [("cron.fire", "j1"), ("cron.done", "j1")])
-
-    def test_subscription_then_task_signal(self):
-        self.cron("started")
-        self.task("running")
-        self.cron("finished", status="error")
-        self.task("failed")
-        self.run_queue()
-        self.assertEqual(self.crons(), [("cron.fire", "j1"), ("cron.done", "j1")])
-        self.assertIs(kinds(self.seen, "cron.done")[0]["ok"], False)
-
-    def test_next_run_after_the_window_reports_again(self):
-        self.cron("started")
-        self.cron("finished", status="ok")
-        self.run_queue(advance=S.CRON_GAP_S + 1)
-        self.task("running")
-        self.task("succeeded")
-        self.run_queue()
-        self.assertEqual(self.crons(), [("cron.fire", "j1"), ("cron.done", "j1")] * 2)
-
-    def test_task_without_a_job_id_keeps_its_task_ref(self):
-        self.adapter.feed({"type": "event", "event": "task", "payload": {
-            "action": "upserted", "task": {"id": "run-9", "runtime": "cron", "status": "running", "agentId": "main",
-                                           "sessionKey": "agent:main:main"}}})
-        self.run_queue()
-        self.assertEqual(self.crons(), [("cron.fire", "task:run-9")])
-
-
-# ── end to end: OpenClaw on the fake gateway ─────────────────────────────
-class TestOpenClawEndToEnd(unittest.TestCase):
-    def setUp(self):
-        from websockets.asyncio.client import connect
-        from fake_gateway import FakeGateway
-        from openclaw_gateway_client import OpenClawGatewayClient
-        future = int(time.time() * 1000) + 600_000
-        self.gateway = FakeGateway().start()
-        self.gateway.handlers["exec.approval.list"] = lambda p, s: [
-            {"id": "seed1", "request": {"agentId": "main", "sessionKey": "agent:main:main", "command": "make"},
-             "expiresAtMs": future, "approvalKind": "exec"}]
-        self.client = OpenClawGatewayClient(
-            lambda _key: {"url": self.gateway.url, "token": "test-token", "access": "full"},
-            connect, reconnect_min_sec=0.02, reconnect_max_sec=0.1)
-        self.adapter = OpenClawAdapter(lambda: self.client, config_key_getter=lambda: ("fake", "full"))
-        self.hub = ph.ChatHub()
-        self.adapter.on_event(lambda e: route(self.hub)("openclaw", e))
-        self.ctx, self.seen = make_ctx(openclaw_configured=lambda: True, openclaw_start=self.adapter.start,
-                                       openclaw_adapter=lambda: self.adapter, openclaw_client=lambda: self.client)
-        self.src = S.Sources(self.ctx, hub=self.hub, office_id=lambda cid, native: native)
-
-    def tearDown(self):
-        self.src.stop()
-        self.adapter.close()
-        self.client.close()
-        self.gateway.stop()
-
-    def test_boot_seed_cards_cron_and_tasks_flow_without_a_chat_page(self):
-        self.src.start()
-        self.assertTrue(wait_for(lambda: kinds(self.seen, "needs.open"), 8), self.seen)
-        self.assertEqual(kinds(self.seen, "needs.open")[0]["ref"], "seed1")
-        self.assertTrue(wait_for(lambda: self.src._cron_sub is not None, 5))
-        self.gateway.emit("cron", {"action": "started", "jobId": "j1", "runAtMs": 7,
-                                   "job": {"id": "j1", "name": "Digest", "agentId": "main"}})
-        self.gateway.emit("cron", {"action": "finished", "jobId": "j1", "runAtMs": 7, "status": "ok",
-                                   "job": {"id": "j1", "name": "Digest", "agentId": "main"}})
-        self.gateway.emit("exec.approval.resolved", {"id": "seed1", "decision": "allow-once"})
-        self.gateway.emit("task", {"action": "upserted", "task": {"id": "t1", "runtime": "subagent",
-                                                                  "status": "running", "agentId": "main",
-                                                                  "sessionKey": "agent:main:main"}})
-        self.assertTrue(wait_for(lambda: kinds(self.seen, "cron.done") and kinds(self.seen, "needs.close")
-                                 and kinds(self.seen, "interns.set"), 8), self.seen)
-        self.assertEqual([(e["type"], e.get("ok")) for e in self.seen if e["type"].startswith("cron.")],
-                         [("cron.fire", None), ("cron.done", True)])
-        self.assertEqual(kinds(self.seen, "needs.close")[0]["outcome"], "answered")
-        self.assertEqual(kinds(self.seen, "interns.set")[0]["count"], 1)
-        self.assertEqual(len(self.gateway.calls("exec.approval.list")), 1)
-
-
-# ── end to end: Hermes serve on the fake Hermes ──────────────────────────
-from test_hp_hermes_adapter import CID, AdapterCase  # noqa: E402
-
-
-class TestHermesEndToEnd(AdapterCase):
-    def setUp(self):
-        self._poll = mock.patch.object(ha, "POLL_S", 0.3)
-        self._poll.start()
-        super().setUp()
-        self.hub = ph.ChatHub()
-        self.adapter.on_event(lambda e: route(self.hub)("hermes", e))
-        self.ctx, self.seen = make_ctx()
-        self.src = S.Sources(self.ctx, hub=self.hub, office_id=lambda cid, native: native).start()
-
-    def tearDown(self):
-        self.src.stop()
-        super().tearDown()
-        self._poll.stop()
-
-    def test_approval_question_and_subagent_from_real_adapter_events(self):
-        rid, key, _ = self.turn("please rm -rf /tmp/x")
-        self.assertTrue(wait_for(lambda: self.of(rid, "approval.requested"), 6))
-        self.assertTrue(wait_for(lambda: kinds(self.seen, "needs.open"), 4), self.seen)
-        need = kinds(self.seen, "needs.open")[0]
-        self.assertEqual((need["agent"], need["need"], need["session"], need["provider"]),
-                         ("default", "approval", key, "hermes"))
-        appr = self.of(rid, "approval.requested")[0]
-        self.adapter.approve(self.ref, key, rid, appr["approvalId"], "deny")     # (the fake Hermes only)
-        self.assertTrue(wait_for(lambda: kinds(self.seen, "needs.close"), 6), self.seen)
-        self.assertEqual(len(kinds(self.seen, "needs.open")), 1)
-        no = self.fake.spawn_subagent(key, "Find the bug")
-        self.assertTrue(wait_for(lambda: kinds(self.seen, "interns.set"), 6), self.seen)
-        self.assertEqual(kinds(self.seen, "interns.set")[0]["count"], 1)
-        self.assertTrue(no)
-
-    def test_telegram_and_cron_sessions_bring_a_visitor_and_an_alarm(self):
-        self.adapter.agents(CID)
-        rid, key, _ = self.turn("[[slow]] hello")       # first report = baseline
-        self.assertTrue(wait_for(lambda: [e for e in self.events if e["type"] == "agent.activity" and e["active"]], 6))
-        now = time.time()
-        for sid, source in (("tg_1", "telegram"), ("cron_1", "cron")):
-            self.fake.sessions[sid] = {"id": sid, "profile": "default", "source": source, "title": "",
-                                       "messages": [{"id": 1, "role": "user", "content": "x", "timestamp": now}],
-                                       "started": now - 5, "last": now - 1, "model": None}
-        self.assertTrue(wait_for(lambda: kinds(self.seen, "visitor") and kinds(self.seen, "cron.fire"), 8), self.seen)
-        self.assertEqual([(e["channel"], e["session"]) for e in kinds(self.seen, "visitor")], [("telegram", "tg_1")])
-        self.assertEqual(kinds(self.seen, "cron.fire")[0]["provider"], "hermes")
-        self.end_of(rid, 10)
-
-
-
 # ── 10. the L3 -> L4 contract end to end ─────────────────────────────────
 class TestSourcesDriveTheClock(unittest.TestCase):
-    """A fake Hermes serve run (hub frames through the server's own presence listener) and fake
-    OpenClaw runs (gateway frames, live session.tool shape) go through the real presence taps ->
+    """A fake Hermes run (the provider layer's bus events through the office's layer bridge,
+    provider_layer_life) and fake OpenClaw runs (gateway frames, live session.tool shape) go through the real presence taps ->
     Sources -> bus -> Scheduler (moods, need expiry) -> journal -> builders: the stand-up names both.
     Sources keep their own thread in the office; here ``drain()`` stands in for it (fake clock)."""
 
@@ -850,9 +562,12 @@ class TestSourcesDriveTheClock(unittest.TestCase):
         ctx.bus.add_event_listener(lambda ev: self.seen.append(dict(ev)))
         self.hub = ph.ChatHub()
         self.src = S.Sources(ctx, clock=self.clock, presence=presence, hub=self.hub,
-                             office_id=lambda cid, native: native)
+                             office_id=lambda cid, native: native, layer_office=lambda cid, native: native)
         self.src.attach()                                       # hub tap first, presence taps, bus listener
-        self.hub.add_listener(self.server._hp_presence_listener)  # the server's Hermes serve presence path
+        import provider_layer_life
+        # (the office's layer bridge: Office Life first, then presence, as for a real layer bus)
+        self.layer = provider_layer_life.LayerLife(presence=presence, office_for=lambda cid, native: native,
+                                                   sources=lambda: self.src)
         self._ids = mock.patch.object(agent_providers, "office_id_for", lambda cid, native: native)
         self._ids.start()
         self.sched = scheduler.Scheduler(ctx, clock=self.clock).install()
@@ -870,7 +585,8 @@ class TestSourcesDriveTheClock(unittest.TestCase):
         self.sched.tick()                   # the clock thread's turn
 
     def hermes(self, kind, **event):
-        self.hub.publish(ph.chat_key("lab", "hermy", "s1"), dict(event, type=kind), run="hr1")
+        self.layer.on_event(dict(event, type=kind, kind="hermes", connectionId="lab", agentKey="prov-lab-hermy",
+                                 sessionKey="s1", runId="hr1"))
 
     def openclaw_run(self, run_id, phase_end, tool=None):
         key = "agent:main:main"

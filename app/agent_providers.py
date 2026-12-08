@@ -1,30 +1,24 @@
-"""Agent Providers: Hermes and OpenClaw connections, their access level and the routes
-``/api/agent-providers/*`` (design .work/hermes-port/design.md 2.1, 2.2, 2.6, 2.7).
+"""Agent Providers, the office's own records: access levels, the older Hermes API-server connections and the
+migration of 0.10's records (design .work/hermes-port/design.md 2.1, 2.2, 2.7). The connections themselves (OpenClaw,
+`hermes serve`, Codex) and their routes ``/api/agent-providers/*`` are the provider layer's.
 
 Records live in ``<data>/agent-providers.json`` (0600, written only here):
 
     {"version": 1,
-     "connections": [{"id", "kind": "hermes", "transport": "serve", "name", "enabled", "access",
-                      "url", "auth", "username", "profileAgents": {}, "createdAt", "updatedAt"}],
+     "connections": [],   # (0.10's `hermes serve` rows: moved into the provider layer by its migration)
      "legacy":   {"<legacy hermes connection id>": {"access": "full", "profile": "", "replacedBy": ""}},
      "openclaw": {"access": "full"}}
 
-Secrets of these connections live in ``provider_secrets`` and never reach a page. The
-older Hermes API-server rows and OpenClaw's gateway address and token stay in
-``vo-config.json`` (other code reads them there); this module reads and writes them
-through hooks that ``server.py`` installs with ``configure()``.
-
-Adapters (Hermes link, OpenClaw) register themselves with ``register_adapter(kind, a)``.
-Until one does, a stub answers: status "offline", no agents.
+Secrets live in ``provider_secrets`` and never reach a page. The older Hermes API-server rows and OpenClaw's gateway
+address and token stay in ``vo-config.json`` (other code reads them there); this module reads and writes them through
+hooks that ``server.py`` installs with ``configure()``. ``/api/office/hermes-api`` (legacy_dispatch) edits those rows.
 """
 
 import copy
 import json
 import os
-import re
 import shutil
 import threading
-import time
 import urllib.parse
 
 import private_files
@@ -33,7 +27,6 @@ import provider_secrets
 
 FILE_NAME = "agent-providers.json"
 SECRETS_FILE = provider_secrets.FILE_NAME
-AUDIT_FILE = "provider-audit.log"
 BACKUP_SUFFIX = ".pre-hp"
 VERSION = 1
 BODY_MAX_BYTES = 64 * 1024
@@ -113,7 +106,7 @@ MANIFESTS = {
         "id": "hermes", "kind": "hermes", "transport": "serve", "label": "Hermes",
         "description": ("Hermes: connects to `hermes serve`. Every profile becomes an agent, with settings, "
                         "approvals, questions, files and the Bot Desktop."),
-        "single": False, "menu": "provider-menu-hermes.js",
+        "single": False,
         "detect": ["http://127.0.0.1:9119", "http://host.docker.internal:9119"],
         "fields": [
             {"key": "name", "label": "Name", "type": "text", "default": "Hermes", "placeholder": "Hermes",
@@ -175,7 +168,7 @@ MANIFESTS = {
     "openclaw": {
         "id": "openclaw", "kind": "openclaw", "transport": "gateway", "label": "OpenClaw",
         "description": "OpenClaw's gateway: its agents, their chats, approvals, automations and browser.",
-        "single": True, "menu": "provider-menu-openclaw.js",
+        "single": True,
         "fields": [
             {"key": "url", "label": "Gateway address", "type": "url", "default": "ws://127.0.0.1:18789",
              "required": True, "schemes": ["ws", "wss"],
@@ -198,26 +191,11 @@ MANIFESTS = {
 }
 
 
-def manifest_id(kind, transport):
-    if kind == "hermes":
-        return "hermes-api" if transport == "api" else "hermes"
-    return "openclaw" if kind == "openclaw" else ""
-
-
 def public_manifests():
     return copy.deepcopy(MANIFESTS)
 
 
 # ── small helpers ────────────────────────────────────────────────────────
-def _now_iso():
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-
-
-def slug(value, fallback=""):
-    text = re.sub(r"[^a-z0-9]+", "-", str(value or "").strip().lower()).strip("-")
-    return text[:40].strip("-") or fallback
-
-
 def _atomic_write_json(path, data):
     # private, keeps the owner (Docker runs as root; v0.10.1 upgrade fix)
     private_files.write_private(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
@@ -435,29 +413,9 @@ _ADAPTERS = {}
 _ADAPTERS_LOCK = threading.Lock()
 
 
-def register_adapter(kind, adapter):
-    """Install the adapter of a kind; its ``on_event`` stream (if any) feeds the ChatHub."""
-    with _ADAPTERS_LOCK:
-        _ADAPTERS[str(kind)] = adapter
-    _listen(str(kind), adapter)
-
-
 def adapter(kind):
     with _ADAPTERS_LOCK:
         return _ADAPTERS.get(str(kind)) or StubAdapter(str(kind))
-
-
-def _call(obj, name, *args, default=None):
-    fn = getattr(obj, name, None)
-    if not callable(fn):
-        return copy.deepcopy(default)
-    try:
-        return fn(*args)
-    except ProviderError:
-        raise
-    except Exception as exc:  # an adapter fault must not break the page
-        return {"state": "error", "code": "adapter_error", "detail": str(exc)[:300], "fix": ""} \
-            if name == "status" else copy.deepcopy(default)
 
 
 def find_connection(cid, data=None):
@@ -465,19 +423,6 @@ def find_connection(cid, data=None):
     for conn in data["connections"]:
         if conn.get("id") == cid:
             return conn
-    return None
-
-
-def adapter_for_agent(agent_id):
-    """``(adapter, connection, profile)`` for an agent of a full Hermes connection, else None.
-    (OpenClaw and legacy agents keep their existing paths until the chat routes land.)"""
-    agent_id = str(agent_id or "")
-    if not agent_id or STATE.store is None:
-        return None
-    for conn in load()["connections"]:
-        for profile, mapped in (conn.get("profileAgents") or {}).items():
-            if mapped == agent_id:
-                return adapter(conn.get("kind") or "hermes"), conn, profile
     return None
 
 
@@ -507,14 +452,6 @@ def require_manage(access):
     if getattr(access, "via_token", False) or not getattr(access, "can_manage", False):
         raise ProviderError("forbidden", FORBIDDEN_TEXT, status=403)
     return True
-
-
-def require_full(kind, cid=None, area="settings"):
-    """F: the connection has Full access, else 403 ``chat_only`` with the 3.6 text."""
-    if connection_access(kind, cid) == "full":
-        return True
-    text = chat_only_reason(kind, area)
-    raise ProviderError("chat_only", text, status=403, fix=FIX_FULL_ACCESS)
 
 
 def chat_only_reason(kind, area):
@@ -567,7 +504,6 @@ def agent_access(kind, cid):
     return legacy_access(cid)
 
 
-
 def require_recent(access, access_store=None):
     """R: when the office passcode is on and the caller is not this machine, the
     passcode must have been confirmed in this browser session in the last 10 minutes."""
@@ -580,45 +516,7 @@ def require_recent(access, access_store=None):
     raise ProviderError("reauth_required", REAUTH_TEXT, status=403)
 
 
-def audit(connection, kind, method):
-    """One line per settings write, never the parameters."""
-    if not STATE.data_dir:
-        return
-    path = os.path.join(STATE.data_dir, AUDIT_FILE)
-    line = json.dumps({"at": _now_iso(), "connection": str(connection), "kind": str(kind),
-                       "method": str(method)}) + "\n"
-    before = private_files.snapshot(path)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-    private_files.adopt(fd, path, before)
-    with os.fdopen(fd, "a", encoding="utf-8") as handle:
-        handle.write(line)
-
-
 # ── listing ──────────────────────────────────────────────────────────────
-def _serve_row(conn, data, vo_root=None):
-    kind = conn.get("kind") or "hermes"
-    cid = conn["id"]
-    status = _conn_status(conn)
-    try:
-        _rows, agents = _serve_view(conn, data, vo_root if vo_root is not None else _read_vo_config(), status)
-    except Exception:
-        agents = [{"id": agent_id, "name": profile, "emoji": "", "nativeId": profile, "hidden": False, "reason": ""}
-                  for profile, agent_id in (conn.get("profileAgents") or {}).items()]
-    auth = conn.get("auth") if conn.get("auth") in ("token", "password") else "token"
-    return {
-        "id": cid, "kind": kind, "transport": "serve", "manifest": manifest_id(kind, "serve"),
-        "name": conn.get("name") or "Hermes", "enabled": conn.get("enabled") is not False,
-        "access": conn.get("access") if conn.get("access") in ACCESS_LEVELS else "chat",
-        "status": status, "signsIn": auth == "password",
-        "fields": {"name": conn.get("name") or "", "url": conn.get("url") or "", "auth": auth,
-                   "username": conn.get("username") or "",
-                   "access": conn.get("access") if conn.get("access") in ACCESS_LEVELS else "chat"},
-        "secrets": STATE.secrets.flags(kind, cid) if STATE.secrets else {},
-        "agents": agents,
-        "createdAt": conn.get("createdAt") or "", "updatedAt": conn.get("updatedAt") or "",
-    }
-
-
 def _legacy_row(row, data, legacy_agents):
     cid = str(row.get("id")).strip()
     entry = data["legacy"].get(cid) if isinstance(data["legacy"].get(cid), dict) else {}
@@ -651,40 +549,6 @@ def _legacy_row(row, data, legacy_agents):
         "legacy": {"profile": entry.get("profile") or "", "replacedBy": entry.get("replacedBy") or "",
                    "guess": "default" if model == "hermes-agent" else model},
     }
-
-
-def _openclaw_row(data):
-    info = _hook("openclaw_info", default={}) or {}
-    access = data["openclaw"].get("access") if data["openclaw"].get("access") in ACCESS_LEVELS else "full"
-    status = info.get("status") if isinstance(info.get("status"), dict) else None
-    if status is None:
-        status = _call(adapter("openclaw"), "status", "openclaw", default=None) \
-            or StubAdapter("openclaw").status("openclaw")
-    agents = []
-    for item in info.get("agents") or []:
-        if isinstance(item, dict) and item.get("id"):
-            agents.append({"id": item.get("id"), "name": item.get("name") or item.get("id"),
-                           "emoji": item.get("emoji") or "", "nativeId": item.get("nativeId") or item.get("id"),
-                           "hidden": bool(item.get("hidden")), "reason": item.get("reason") or ""})
-    return {
-        "id": "openclaw", "kind": "openclaw", "transport": "gateway", "manifest": "openclaw",
-        "name": "OpenClaw", "enabled": True, "access": access, "status": status, "signsIn": False,
-        "fields": {"url": info.get("url") or "", "access": access},
-        "secrets": {"token": True} if info.get("tokenSet") else {},
-        "tokenSource": info.get("tokenSource") or "",
-        "agents": agents,
-        "device": info.get("device") if isinstance(info.get("device"), dict) else {"state": "off"},
-    }
-
-
-def list_providers():
-    data = load()
-    vo_root = _read_vo_config()
-    providers = [_serve_row(conn, data, vo_root) for conn in data["connections"]]
-    legacy_agents = _hook("legacy_agents", default={}) or {}
-    providers.extend(_legacy_row(row, data, legacy_agents) for row in _legacy_rows(vo_root))
-    providers.append(_openclaw_row(data))
-    return {"ok": True, "providers": providers, "manifests": public_manifests()}
 
 
 # ── save / enable / remove ───────────────────────────────────────────────
@@ -725,102 +589,6 @@ def _secret_value(values, key):
     if not value or len(value) > 8192 or any(ch in value for ch in "\r\n\x00"):
         raise _invalid(key, f"{key} is not a valid value.")
     return value
-
-
-def _access_value(values, existing):
-    value = values.get("access", existing)
-    if value not in ACCESS_LEVELS:
-        raise _invalid("access", "Choose Full access or Chat only.")
-    return value
-
-
-def _taken_ids(data, vo_root):
-    ids = {c.get("id") for c in data["connections"]}
-    ids.update(str(row.get("id")).strip() for row in _legacy_rows(vo_root))
-    ids.add("openclaw")
-    return ids
-
-
-def _new_serve_id(name, data, vo_root):
-    base = slug(name, "main")
-    if base.startswith("hermes-"):
-        base = base[len("hermes-"):] or "main"
-    if base == "hermes":
-        base = "main"
-    taken = _taken_ids(data, vo_root)
-    cid, n = base, 2
-    while cid in taken:
-        cid, n = f"{base}-{n}", n + 1
-    return cid
-
-
-def _save_serve(cid, values):
-    manifest = MANIFESTS["hermes"]
-    vo_root = _read_vo_config()
-    secrets = STATE.secrets
-    changes = {}
-
-    def _apply(data):
-        conn = find_connection(cid, data) if cid else None
-        if cid and conn is None:
-            raise ProviderError("not_found", "That connection does not exist any more.", status=404)
-        before = dict(conn or {})
-        name = _text(values, "name", manifest, before.get("name", "Hermes") if conn else "Hermes")
-        if not name:
-            raise _invalid("name", _field(manifest, "name")["error"])
-        url_raw = values.get("url", before.get("url") or _field(manifest, "url")["default"])
-        url = normalize_url(url_raw, ("http", "https"))
-        if not url:
-            raise _invalid("url", _field(manifest, "url")["error"])
-        auth = values.get("auth", before.get("auth") or "token")
-        if auth not in ("token", "password"):
-            raise _invalid("auth", "Choose Session token or Username and password.")
-        username = _text(values, "username", manifest, before.get("username", ""))
-        access = _access_value(values, before.get("access") or "full")
-        new_id = conn["id"] if conn else _new_serve_id(name, data, vo_root)
-        token = _secret_value(values, "token")
-        password = _secret_value(values, "password")
-        flags = secrets.flags("hermes", new_id) if conn else {}
-        same_address = conn is not None and before.get("url") == url and before.get("auth") == auth \
-            and (auth != "password" or before.get("username") == username)
-        if auth == "token" and not token and not flags.get("token"):
-            raise _invalid("token", _field(manifest, "token")["error"])
-        if auth == "password":
-            if not username:
-                raise _invalid("username", _field(manifest, "username")["error"])
-            signed_in = bool(flags.get("tokens")) and same_address
-            if not password and not flags.get("password") and not signed_in:
-                raise _invalid("password", _field(manifest, "password")["error"])
-        now = _now_iso()
-        record = conn if conn is not None else {"id": new_id, "kind": "hermes", "transport": "serve",
-                                                 "enabled": True, "profileAgents": {}, "createdAt": now}
-        record.update({"name": name, "url": url, "auth": auth, "username": username if auth == "password" else "",
-                       "access": access, "updatedAt": now})
-        if conn is None:
-            data["connections"].append(record)
-        changes.update({"id": new_id, "token": token, "password": password, "auth": auth,
-                        "drop_tokens": not same_address, "created": conn is None,
-                        "settings_changed": conn is None or any(before.get(k) != record.get(k)
-                                                                for k in ("url", "auth", "username", "access"))})
-        return new_id
-
-    new_id = _store().update(_apply)
-    # Secrets after the record: a failed record write never leaves a stray secret.
-    if changes["drop_tokens"]:
-        secrets.delete("hermes", new_id, "tokens")
-    if changes["auth"] == "token":
-        secrets.delete("hermes", new_id, "password")
-        secrets.delete("hermes", new_id, "tokens")
-        if changes["token"]:
-            secrets.set("hermes", new_id, "token", changes["token"])
-    else:
-        secrets.delete("hermes", new_id, "token")
-        if changes["password"]:
-            secrets.set("hermes", new_id, "password", changes["password"])
-    if not changes["created"] and (changes["settings_changed"] or changes["token"] or changes["password"]):
-        _close_connection("hermes", new_id, "The connection settings changed")
-    _call(adapter("hermes"), "reload", new_id)
-    return new_id
 
 
 def _save_legacy(cid, values):
@@ -882,147 +650,13 @@ def _save_legacy(cid, values):
     return cid
 
 
-def _save_openclaw(values):
-    manifest = MANIFESTS["openclaw"]
-    access = values.get("access")
-    if access is not None and access not in ACCESS_LEVELS:
-        raise _invalid("access", "Choose Full access or Chat only.")
-    url = None
-    if "url" in values:
-        url = normalize_url(values.get("url"), ("ws", "wss"))
-        if not url:
-            raise _invalid("url", _field(manifest, "url")["error"])
-    token = _secret_value(values, "token")
-    if url is not None or token is not None:
-        if not callable(STATE.hooks.get("update_vo_config")):
-            raise ProviderError("not_configured", "Saving is not available on this server.", status=503)
-
-        def _apply_vo(root):
-            oc = root.get("openclaw") if isinstance(root.get("openclaw"), dict) else {}
-            root["openclaw"] = oc
-            if url is not None and url != oc.get("gatewayUrl"):
-                oc["gatewayUrl"] = url
-                http = "http" + url[2:] if url.startswith("ws") else url
-                oc["gatewayHttp"] = http
-            if token is not None:
-                oc["gatewayToken"] = token
-        STATE.hooks["update_vo_config"](_apply_vo)
-    changed_access = {}
-
-    def _apply(data):
-        if access is not None and data["openclaw"].get("access") != access:
-            data["openclaw"]["access"] = access
-            changed_access["yes"] = True
-    _store().update(_apply)
-    if url is not None or token is not None or changed_access:
-        _hook("after_vo_config_change")
-    return "openclaw"
-
-
-def save(body):
-    if not isinstance(body, dict):
-        raise ProviderError("invalid", "The request body must be a JSON object.", status=400)
-    kind = str(body.get("kind") or "").strip()
-    transport = str(body.get("transport") or "").strip()
-    cid = str(body.get("id") or "").strip()
-    values = body.get("values") if isinstance(body.get("values"), dict) else {}
-    if "name" in body and "name" not in values:
-        values = dict(values, name=body.get("name"))
-    if kind == "openclaw":
-        new_id = _save_openclaw(values)
-    elif kind == "hermes" and transport in ("", "serve"):
-        if cid and find_connection(cid) is None and any(str(r.get("id")).strip() == cid for r in _legacy_rows()):
-            new_id = _save_legacy(cid, values)
-        else:
-            new_id = _save_serve(cid, values)
-    elif kind == "hermes" and transport == "api":
-        new_id = _save_legacy(cid, values)
-    else:
-        raise ProviderError("invalid", "Unknown connection type.", status=400, field="kind")
-    row = next((p for p in list_providers()["providers"] if p["id"] == new_id
-                and (p["kind"] == kind or kind == "")), None)
-    return {"ok": True, "id": new_id, "status": (row or {}).get("status") or {}}
-
-
-def enable(body):
-    cid = str((body or {}).get("id") or "").strip()
-    on = bool((body or {}).get("on", True))
-    if not cid:
-        raise _invalid("id", "Which connection?")
-    if cid == "openclaw":
-        raise ProviderError("unsupported", "OpenClaw's connection cannot be switched off here.", status=400)
-
-    def _apply(data):
-        conn = find_connection(cid, data)
-        if conn is None:
-            return False
-        conn["enabled"] = on
-        conn["updatedAt"] = _now_iso()
-        return True
-    if _store().update(_apply):
-        if not on:
-            _close_connection("hermes", cid, "The connection was switched off")
-        _call(adapter("hermes"), "reload", cid)
-    else:
-        if not callable(STATE.hooks.get("update_vo_config")):
-            raise ProviderError("not_found", "That connection does not exist any more.", status=404)
-
-        def _apply_vo(root):
-            rows = ((root.get("hermes") or {}).get("connections") or []) if isinstance(root.get("hermes"), dict) else []
-            row = next((r for r in rows if isinstance(r, dict) and str(r.get("id") or "").strip() == cid), None)
-            if row is None:
-                raise ProviderError("not_found", "That connection does not exist any more.", status=404)
-            row["enabled"] = on
-        STATE.hooks["update_vo_config"](_apply_vo)
-        _hook("after_vo_config_change")
-    row = next((p for p in list_providers()["providers"] if p["id"] == cid), None)
-    return {"ok": True, "status": (row or {}).get("status") or {}}
-
-
-def remove(body):
-    """Forget a full Hermes connection and its secrets; its agents leave the office,
-    their chats stay on disk. (API-server rows are removed in the office settings.)"""
-    cid = str((body or {}).get("id") or "").strip()
-    if not cid or cid == "openclaw":
-        raise ProviderError("unsupported", "This connection cannot be removed here.", status=400)
-    removed = {}
-
-    def _apply(data):
-        conn = find_connection(cid, data)
-        if conn is None:
-            return False
-        data["connections"] = [c for c in data["connections"] if c.get("id") != cid]
-        for entry in data["legacy"].values():
-            if isinstance(entry, dict) and entry.get("replacedBy") == cid:
-                entry.pop("replacedBy", None)
-        removed["kind"] = conn.get("kind") or "hermes"
-        return True
-    if not _store().update(_apply):
-        raise ProviderError("not_found", "That connection does not exist any more.", status=404)
-    _close_connection(removed["kind"], cid, "The connection was removed")
-    STATE.secrets.delete(removed["kind"], cid)
-    _forget_agents_cache(cid)
-    return {"ok": True, "agents": []}
-
-
-# ── adapter events -> ChatHub (design 2.5) ───────────────────────────────
-CHAT_EVENT_TYPES = frozenset({
-    "run.start", "run.status", "run.delta", "tool.start", "tool.update", "tool.end", "approval.requested",
-    "approval.resolved", "question.requested", "question.resolved", "plan.update", "plan.changed",
-    "usage.update", "run.end", "native", "session.card",
-})
-AGENT_EVENT_TYPES = frozenset({"agent.activity", "session.task"})
-_LISTENER_OFF = {}
-
-
 def _norm_session(kind, native, session):
+    """A chat's key as its provider writes it: OpenClaw's ``agent:<id>:<rest>`` in lower case (a bare key placed under
+    the agent), the others as they are."""
     session = str(session or "").strip()[:400]
     if kind == "openclaw" and session:
-        try:
-            import openclaw_adapter
-            return openclaw_adapter.norm_session_key(session, native)
-        except Exception:
-            return session
+        text, agent = session.lower(), str(native or "").strip().lower()
+        return f"agent:{agent}:{text}" if not text.startswith("agent:") and agent else text
     return session
 
 
@@ -1032,180 +666,6 @@ def office_id_for(cid, native):
         return str(native or "")
     conn = find_connection(cid)
     return str(((conn or {}).get("profileAgents") or {}).get(str(native or "")) or "")
-
-
-def publish_event(kind, event):
-    """Route one adapter event to its hub key. Adapters emit dicts with ``type`` plus
-    ``connectionId``, ``agentId`` (native id), ``sessionKey`` and ``runId`` where they apply;
-    media items with a provider-side ``ref``/``path`` get a signed office link."""
-    if not isinstance(event, dict):
-        return None
-    etype = str(event.get("type") or "")
-    cid = str(event.get("connectionId") or ("openclaw" if kind == "openclaw" else ""))
-    native = str(event.get("agentId") or event.get("profile") or "")
-    if not cid:
-        return None
-    if etype == "provider.status" or not native:
-        return provider_hub.HUB.publish(provider_hub.connection_key(cid), event) \
-            if etype == "provider.status" else None
-    session = _norm_session(kind, native, event.get("sessionKey"))
-    if etype in AGENT_EVENT_TYPES or not session or etype not in CHAT_EVENT_TYPES:
-        return provider_hub.HUB.publish(provider_hub.agent_key(cid, native), event)
-    if isinstance(event.get("media"), list):
-        office_id = office_id_for(cid, native)
-        media = []
-        for item in event["media"]:
-            if isinstance(item, dict) and not item.get("url") and (item.get("ref") or item.get("path")) and office_id:
-                item = dict(item, url=provider_hub.media_url(office_id, session, item.get("ref") or item.get("path")))
-            media.append(item)
-        event = dict(event, media=media)
-    return provider_hub.HUB.publish(provider_hub.chat_key(cid, native, session), event,
-                                    run=event.get("runId") or event.get("run"), observed=event.get("observed") is True)
-
-
-def _listen(kind, adapter_obj):
-    off = _LISTENER_OFF.pop(kind, None)
-    if callable(off):
-        try:
-            off()
-        except Exception:
-            pass
-    on_event = getattr(adapter_obj, "on_event", None)
-    if callable(on_event):
-        _LISTENER_OFF[kind] = on_event(lambda event, _kind=kind: publish_event(_kind, event))
-
-
-def _close_connection(kind, cid, reason):
-    """Close a connection's link and end its open runs (``run.end interrupted``)."""
-    _call(adapter(kind), "close", cid, reason)
-    provider_hub.HUB.end_runs(cid, reason)
-
-
-# ── Hermes serve agents: ids, cache, listing (design 2.2, 2.10) ──────────
-AGENTS_CACHE_FILE = "provider-agents-cache.json"
-_CACHE_LOCK = threading.Lock()
-
-
-def _cache_path():
-    return os.path.join(STATE.data_dir, AGENTS_CACHE_FILE) if STATE.data_dir else None
-
-
-def _read_agents_cache():
-    path = _cache_path()
-    try:
-        with open(path, "r", encoding="utf-8") as handle:
-            data = json.load(handle)
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError, TypeError):
-        return {}
-
-
-def _write_agents_cache(cid, profiles):
-    path = _cache_path()
-    if not path:
-        return
-    with _CACHE_LOCK:
-        cache = _read_agents_cache()
-        if (cache.get(cid) or {}).get("profiles") == profiles:
-            return
-        cache[cid] = {"at": _now_iso(), "profiles": profiles}
-        _atomic_write_json(path, cache)
-
-
-def _forget_agents_cache(cid):
-    path = _cache_path()
-    if not path:
-        return
-    with _CACHE_LOCK:
-        cache = _read_agents_cache()
-        if cache.pop(cid, None) is not None:
-            _atomic_write_json(path, cache)
-
-
-def _conn_status(conn):
-    kind = conn.get("kind") or "hermes"
-    if conn.get("enabled") is False:
-        return {"state": "offline", "code": "switched_off", "detail": "Switched off.",
-                "fix": "Switch it on to connect.", "version": ""}
-    return _call(adapter(kind), "status", conn["id"], default=None) or StubAdapter(kind).status(conn["id"])
-
-
-def serve_profiles(conn, status=None):
-    """The connection's profiles (``profiles.list`` through its adapter); the last good list
-    while it is offline, so agents do not vanish while Hermes restarts."""
-    import discovery
-    cid = conn["id"]
-    status = status or _conn_status(conn)
-    if status.get("state") == "connected":
-        fn = getattr(adapter(conn.get("kind") or "hermes"), "agents", None)
-        items = None
-        if callable(fn):
-            try:
-                items = fn(cid)
-            except Exception:
-                items = None
-        if isinstance(items, dict):
-            items = items.get("agents") or items.get("profiles")
-        if isinstance(items, list):
-            profiles = discovery.normalize_hermes_profiles(items)
-            _write_agents_cache(cid, profiles)
-            return profiles
-    return list((_read_agents_cache().get(cid) or {}).get("profiles") or [])
-
-
-def _safe_agent_part(value):
-    return re.sub(r"[^a-zA-Z0-9_.-]+", "-", str(value or "")).strip("-.") or "default"
-
-
-def _legacy_agent_ids(vo_root=None):
-    known = _hook("legacy_agents", default={}) or {}
-    out = {}
-    for row in _legacy_rows(vo_root):
-        lid = str(row.get("id")).strip()
-        listed = [a.get("id") for a in known.get(lid) or [] if isinstance(a, dict) and a.get("id")]
-        out[lid] = listed[0] if listed else f"hermes-{_safe_agent_part(lid)}"
-    return out
-
-
-def _agent_ids_taken(data, vo_root=None):
-    taken = set(_legacy_agent_ids(vo_root).values())
-    for conn in data["connections"]:
-        taken.update(v for v in (conn.get("profileAgents") or {}).values() if v)
-    return taken
-
-
-def _computed_agent_id(cid, profile, conn, taken, is_default):
-    base = f"hermes-{cid}" if is_default and not (conn.get("profileAgents") or {}) \
-        else f"hermes-{cid}-{slug(profile, 'profile')}"
-    new_id, n = base, 2
-    while new_id in taken:
-        new_id, n = f"{base}-{n}", n + 1
-    return new_id
-
-
-def ensure_profile_agents(cid, profiles):
-    """Give every listed profile its office agent id once (written, never recomputed)."""
-    conn = find_connection(cid)
-    if conn is None:
-        return {}
-    have = conn.get("profileAgents") or {}
-    if all(p["profile"] in have for p in profiles):
-        return dict(have)
-    vo_root = _read_vo_config()
-
-    def _apply(data):
-        record = find_connection(cid, data)
-        if record is None:
-            return {}
-        mapping = record.setdefault("profileAgents", {})
-        taken = _agent_ids_taken(data, vo_root)
-        for p in sorted(profiles, key=lambda item: (not item.get("default"), item["profile"])):
-            if p["profile"] not in mapping:
-                mapping[p["profile"]] = _computed_agent_id(cid, p["profile"], record, taken, p.get("default"))
-                taken.add(mapping[p["profile"]])
-        record["updatedAt"] = record.get("updatedAt") or _now_iso()
-        return dict(mapping)
-    return _store().update(_apply)
 
 
 def _seen_legacy_model(row, entry):
@@ -1257,138 +717,7 @@ def _legacy_model_ids(conn, legacy_rows, legacy_map):
     return out
 
 
-def _serve_view(conn, data, vo_root, status=None):
-    import discovery
-    status = status or _conn_status(conn)
-    profiles = serve_profiles(conn, status)
-    mapping = ensure_profile_agents(conn["id"], profiles) if profiles else dict(conn.get("profileAgents") or {})
-    legacy_rows = _legacy_rows(vo_root)
-    return discovery.hermes_serve_rows(
-        conn, profiles, mapping, legacy_rows, data["legacy"], caps=MANIFESTS["hermes"]["caps"],
-        status=status, legacy_model_ids=_legacy_model_ids(conn, legacy_rows, data["legacy"]))
-
-
-def discovery_rows():
-    """Office roster rows of every enabled serve connection (design 2.10); hidden profiles
-    (reached through an older API-server row) are left out."""
-    if STATE.store is None:
-        return []
-    data = load()
-    vo_root = _read_vo_config()
-    rows = []
-    for conn in data["connections"]:
-        if (conn.get("kind") or "hermes") != "hermes" or conn.get("enabled") is False:
-            continue
-        try:
-            found, _listing = _serve_view(conn, data, vo_root)
-        except Exception:
-            continue
-        rows.extend(found)
-    return rows
-
-
-def serve_agent_ids():
-    """Every office id a serve connection hands out (to drop stale discovery-cache rows)."""
-    if STATE.store is None:
-        return set()
-    return {v for conn in load()["connections"] for v in (conn.get("profileAgents") or {}).values() if v}
-
-
 # ── the switch (design 2.10) ─────────────────────────────────────────────
-def _set_legacy_enabled(lids, on):
-    if not lids or not callable(STATE.hooks.get("update_vo_config")):
-        return
-
-    def _apply_vo(root):
-        rows = ((root.get("hermes") or {}).get("connections") or []) if isinstance(root.get("hermes"), dict) else []
-        for row in rows:
-            if isinstance(row, dict) and str(row.get("id") or "").strip() in lids:
-                row["enabled"] = on
-    STATE.hooks["update_vo_config"](_apply_vo)
-    _hook("after_vo_config_change")
-
-
-def switch(body):
-    to = str((body or {}).get("to") or "").strip()
-    moves = (body or {}).get("moves")
-    conn = find_connection(to) if to else None
-    if conn is None or (conn.get("kind") or "hermes") != "hermes":
-        raise ProviderError("not_found", "That Hermes connection does not exist any more.", status=404, field="to")
-    if not isinstance(moves, list) or not moves or len(moves) > 50:
-        raise _invalid("moves", "Choose the agents to move.")
-    vo_root = _read_vo_config()
-    rows = {str(r.get("id")).strip(): r for r in _legacy_rows(vo_root)}
-    agent_ids = _legacy_agent_ids(vo_root)
-    profiles = {p["profile"] for p in serve_profiles(conn)}
-    data = load()
-    plan, seen_l, seen_p = [], set(), set()
-    for move in moves:
-        lid = str((move or {}).get("legacyId") or "").strip()
-        profile = str((move or {}).get("profile") or "").strip()
-        if lid not in rows:
-            raise ProviderError("not_found", f'The older connection "{lid}" does not exist any more.', status=404,
-                                field="legacyId")
-        if (data["legacy"].get(lid) or {}).get("replacedBy"):
-            raise ProviderError("conflict", f'"{rows[lid].get("name") or lid}" was already switched.', status=409)
-        if profile not in profiles:
-            raise _invalid("profile", f'Hermes has no profile named "{profile}" (or it is not reachable now).')
-        if lid in seen_l or profile in seen_p:
-            raise _invalid("moves", "Each agent and each profile can be moved once.")
-        seen_l.add(lid)
-        seen_p.add(profile)
-        plan.append((lid, profile, agent_ids[lid]))
-
-    def _apply(data):
-        record = find_connection(to, data)
-        mapping = record.setdefault("profileAgents", {})
-        for lid, profile, agent_id in plan:
-            entry = data["legacy"].setdefault(lid, {"access": "full"})
-            previous = mapping.get(profile)
-            if previous and previous != agent_id:
-                entry["computedId"] = previous
-            for other, mapped in list(mapping.items()):
-                if mapped == agent_id and other != profile:
-                    mapping.pop(other)
-            mapping[profile] = agent_id
-            entry.update({"replacedBy": to, "profile": profile})
-        record["updatedAt"] = _now_iso()
-    _store().update(_apply)
-    _set_legacy_enabled({lid for lid, _p, _a in plan}, False)
-    _hook("refresh_discovery")
-    return {"ok": True, "moved": [{"legacyId": lid, "agentId": agent_id, "profile": profile}
-                                  for lid, profile, agent_id in plan]}
-
-
-def switch_back(body):
-    lid = str((body or {}).get("legacyId") or "").strip()
-    data = load()
-    entry = data["legacy"].get(lid) if isinstance(data["legacy"].get(lid), dict) else None
-    if not entry or not entry.get("replacedBy"):
-        raise ProviderError("not_found", "That agent was not switched.", status=404, field="legacyId")
-    vo_root = _read_vo_config()
-    agent_id = _legacy_agent_ids(vo_root).get(lid) or f"hermes-{_safe_agent_part(lid)}"
-
-    def _apply(data):
-        item = data["legacy"][lid]
-        record = find_connection(item.get("replacedBy"), data)
-        profile = item.get("profile") or ""
-        if record is not None and profile:
-            mapping = record.setdefault("profileAgents", {})
-            if mapping.get(profile) == agent_id:
-                restored = item.get("computedId")
-                taken = _agent_ids_taken(data, vo_root)
-                if not restored or restored in taken:
-                    rest = dict(record, profileAgents={k: v for k, v in mapping.items() if k != profile})
-                    restored = _computed_agent_id(record["id"], profile, rest, taken, profile == "default")
-                mapping[profile] = restored
-        item.pop("replacedBy", None)
-        item.pop("computedId", None)
-    _store().update(_apply)
-    _set_legacy_enabled({lid}, True)
-    _hook("refresh_discovery")
-    return {"ok": True}
-
-
 # ── agents of the chat routes (design 2.6, 4.1) ──────────────────────────
 NOT_HERE_TEXT = "This agent's chat does not use the Agent Providers routes."
 GONE_TEXT = "This agent is not in the office any more."
@@ -1424,7 +753,7 @@ class Target:
 
 
 TRANSPORT_NAMES = {"claude-code": "claude-code", "claudecode": "claude-code", "claude": "claude-code",
-                   "codex": "codex", "opencode": "opencode", "antigravity": "antigravity", "builtin": "builtin"}
+                   "opencode": "opencode", "antigravity": "antigravity", "builtin": "builtin"}
 
 
 def resolve_agent(office_id):
@@ -1488,111 +817,6 @@ def _can_manage(access):
     return access is not None and not getattr(access, "via_token", False) and bool(getattr(access, "can_manage", False))
 
 
-_REGISTRY_CAPS = ("sessions", "history", "stop", "attachments", "approvals", "context", "tools")
-
-
-def _registry_can(target, manage):
-    """Agents that keep their own chat path (legacy Hermes API, Codex, Claude Code, ...):
-    the manifest is built from their registry flags (design 4.1 'others')."""
-    row = target.row or {}
-    raw = row.get("capabilities")
-    flags = set(raw) if isinstance(raw, list) else {k for k, v in (raw or {}).items() if v} if isinstance(raw, dict) else set()
-    overrides = row.get("capabilityOverrides") if isinstance(row.get("capabilityOverrides"), dict) else {}
-    on = lambda name, default=False: bool(overrides.get(name, name in flags or default))  # noqa: E731
-    approvals = on("approvals")
-    caps = {"stream": True, "sessions": on("sessions"), "sessionCreate": on("sessionCreate", on("sessions")),
-            "sessionRename": False, "sessionDelete": on("sessionDelete"), "history": on("history", on("sessions")),
-            "stop": True, "models": False, "effort": False, "context": target.transport == "hermes-api",
-            "attachments": on("attachments"), "files": False, "approvals": approvals,
-            "approvalOptions": ["allow-once", "deny"] if approvals else [], "questions": False, "secrets": False,
-            "plan": False, "progressCard": False, "tasks": False, "taskSteer": False, "queue": "local",
-            "observe": False, "presence": False, "titles": False, "media": False, "browser": False,
-            "screen": False, "computer": False, "computerWrite": False}
-    access = connection_access("hermes", target.cid) if target.kind == "hermes" else "full"
-    return {"ok": True, "agent": target.office_id, "kind": target.kind, "transport": target.transport,
-            "view": "default", "manage": manage, "access": access,
-            "connection": {"id": target.cid, "name": row.get("provider") or target.kind,
-                           "state": "connected" if row.get("available") is not False else "offline",
-                           "detail": "", "fix": ""},
-            "caps": caps, "locked": {}, "limits": {}, "prefs": {}}
-
-
-_FULL_ONLY_CAPS = {"browser": "browser", "screen": "screen", "computerWrite": "files"}
-
-
-def chat_can(target, session, access):
-    manage = _can_manage(access)
-    if target.adapter is None:
-        return _registry_can(target, manage)
-    try:
-        result = invoke(target, "can", target.ref, session or None, manage=manage)
-    except ProviderError as exc:
-        reason = "offline" if exc.status >= 500 else ("signin" if exc.code in ("signin_needed", "auth_rejected")
-                                                     else exc.code)
-        return {"ok": False, "reason": reason, "message": exc.message, "fix": exc.fix or ""}
-    if not isinstance(result, dict):
-        return {"ok": False, "reason": "offline", "message": "The agent platform did not answer.", "fix": ""}
-    if not result.get("ok", True):
-        return result
-    out = dict(result)
-    level = connection_access(target.kind, target.cid)
-    caps = dict(out.get("caps") or {})
-    locked = dict(out.get("locked") or {})
-    if level != "full":  # second line: Chat only never offers a Full-access feature
-        for cap, area in _FULL_ONLY_CAPS.items():
-            if caps.get(cap):
-                caps[cap] = False
-                locked.setdefault(cap, chat_only_reason(target.kind, area))
-    if not manage:
-        caps["sessionDelete"] = False
-    out.update({"ok": True, "agent": target.office_id, "kind": target.kind, "transport": target.transport,
-                "manage": manage, "access": level, "caps": caps, "locked": locked})
-    out.setdefault("view", "hermes" if target.transport == "hermes-serve" else "default")
-    if not isinstance(out.get("connection"), dict):
-        status = _target_status(target)
-        out["connection"] = {"id": target.cid, "name": (target.conn or {}).get("name") or target.kind,
-                             "state": status.get("state"), "detail": status.get("detail"), "fix": status.get("fix")}
-    out.setdefault("limits", {"attachmentBytes": 25 * 1024 * 1024, "maxFiles": 10})
-    out.setdefault("prefs", {})
-    return out
-
-
-def _target_status(target):
-    if target.transport == "hermes-serve":
-        return _conn_status(target.conn or {"id": target.cid, "kind": target.kind})
-    if target.adapter is not None:
-        return _call(target.adapter, "status", target.cid, default=None) or StubAdapter(target.kind).status(target.cid)
-    return {"state": "connected", "code": "", "detail": "", "fix": "", "version": ""}
-
-
-def chat_state(target, session):
-    key = target.key(session)
-    snap = provider_hub.HUB.snapshot(key)
-    extra = {}
-    if session:
-        try:
-            extra = invoke(target, "state", target.ref, key[2]) or {}
-        except ProviderError:
-            extra = {}
-    known = {run["runId"] for run in snap["runs"]}
-    for run in extra.get("runs") or []:
-        if isinstance(run, dict) and run.get("runId") and run["runId"] not in known:
-            snap["runs"].append(run)
-    for name in ("approvals", "questions"):
-        snap[name] = [x for x in extra.get(name) or [] if isinstance(x, dict)]
-    for name in ("plan", "queue", "model", "effort"):
-        if extra.get(name) is not None:
-            snap[name] = extra[name]
-    if extra.get("title") and not snap.get("title"):
-        snap["title"] = extra["title"]
-    if extra.get("usage") and not snap.get("usage"):
-        snap["usage"] = extra["usage"]
-    snap["working"] = bool(snap.get("working") or extra.get("working"))
-    snap["provider"] = {"status": _target_status(target)}
-    snap["ok"] = True
-    return snap
-
-
 # ── /api/agent-providers extras: test, detect, reconnect, sync, call ─────
 def _probe_hermes(url, timeout=2.5):
     """``{url, version, authRequired}`` when a Hermes backend answers its public status page."""
@@ -1652,125 +876,6 @@ def test_connection(body):
             "fix": "Save the connection; it signs in by itself."}
 
 
-def detect(body):
-    kind = str((body or {}).get("kind") or "hermes")
-    if kind != "hermes":
-        raise ProviderError("unsupported", "Finding works for Hermes only.", status=400)
-    candidates = list(MANIFESTS["hermes"].get("detect") or [])
-    for conn in load()["connections"]:
-        if conn.get("url") and conn["url"] not in candidates:
-            candidates.append(conn["url"])
-    candidates = candidates[:8]
-    fn = getattr(adapter("hermes"), "detect", None)
-    if callable(fn):
-        try:
-            result = fn(candidates)
-            found = result.get("found") if isinstance(result, dict) else result
-            if isinstance(found, list):
-                return {"ok": True, "found": [f for f in found if isinstance(f, dict)]}
-        except Exception:
-            pass
-    results = [None] * len(candidates)
-
-    def _one(i, url):
-        results[i] = _probe_hermes(url)
-    threads = [threading.Thread(target=_one, args=(i, u), daemon=True) for i, u in enumerate(candidates)]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join(timeout=4)
-    return {"ok": True, "found": [r for r in results if r]}
-
-
-def _provider_kind_of(cid):
-    if cid == "openclaw":
-        return "openclaw", None
-    conn = find_connection(cid)
-    if conn is not None:
-        return conn.get("kind") or "hermes", conn
-    if any(str(r.get("id")).strip() == cid for r in _legacy_rows()):
-        return "hermes-api", None
-    raise ProviderError("not_found", "That connection does not exist any more.", status=404)
-
-
-def reconnect(body):
-    cid = str((body or {}).get("id") or "").strip()
-    kind, conn = _provider_kind_of(cid)
-    if kind == "openclaw":
-        _hook("openclaw_reconnect")
-        return {"ok": True, "status": _call(adapter("openclaw"), "status", "openclaw", default={}) or {}}
-    if kind == "hermes-api":
-        _hook("legacy_reset_status", cid)
-        return {"ok": True, "status": {"state": "connecting", "code": "checking",
-                                       "detail": "Checking the API server...", "fix": "", "version": ""}}
-    if conn.get("enabled") is False:
-        raise ProviderError("offline", "This connection is switched off.", status=409, fix="Switch it on first.")
-    adp = adapter(kind)
-    if callable(getattr(adp, "reconnect", None)):
-        _call(adp, "reconnect", cid)
-    else:
-        _close_connection(kind, cid, "Reconnecting")
-        _call(adp, "reload", cid)
-    return {"ok": True, "status": _conn_status(conn)}
-
-
-def device(body):
-    """OpenClaw device pairing: ``{"id": "openclaw", "action": "repair" | "forget"}``."""
-    cid = str((body or {}).get("id") or "").strip()
-    action = str((body or {}).get("action") or "").strip()
-    kind, _conn = _provider_kind_of(cid)
-    if kind != "openclaw":
-        raise ProviderError("invalid", "Only the OpenClaw connection pairs as a device.", status=400, field="id")
-    if action not in ("repair", "forget"):
-        raise _invalid("action", "Choose repair or forget.")
-    public = _hook("openclaw_device", action, default=None)
-    if public is None:
-        raise ProviderError("not_available", "Device pairing is not available on this server.", status=409)
-    return {"ok": True, "device": public}
-
-
-def sync(body):
-    cid = str((body or {}).get("id") or "").strip()
-    kind, conn = _provider_kind_of(cid)
-    if kind != "hermes":
-        _hook("refresh_discovery")
-        rows = [p for p in list_providers()["providers"] if p["id"] == cid]
-        return {"ok": True, "agents": rows[0]["agents"] if rows else []}
-    _rows, listing = _serve_view(conn, load(), _read_vo_config())
-    _hook("refresh_discovery")
-    return {"ok": True, "agents": listing}
-
-
-_METHOD_RE = re.compile(r"^[A-Za-z][\w.]{0,79}$")
-
-
-def menu_call(body, access):
-    cid = str((body or {}).get("id") or "").strip()
-    method = str((body or {}).get("method") or "").strip()
-    params = (body or {}).get("params")
-    params = params if isinstance(params, dict) else {}
-    if not _METHOD_RE.match(method):
-        raise _invalid("method", "Unknown settings call.")
-    kind, conn = _provider_kind_of(cid)
-    if kind == "hermes-api":
-        raise ProviderError("unsupported", "The older API-server connection has no settings menu.", status=400)
-    manifest = MANIFESTS["openclaw" if kind == "openclaw" else "hermes"]
-    if method in manifest.get("menuWrite") or []:
-        require_full(kind, cid, "settings")
-        require_recent(access)
-        audit(cid, kind, method)
-    elif kind == "openclaw":
-        try:
-            import openclaw_adapter
-            if method in openclaw_adapter.MENU_ADMIN_READS:
-                require_full(kind, cid, "admin")
-        except ImportError:
-            pass
-    target = Target(kind, "openclaw" if kind == "openclaw" else "hermes-serve", cid, "", "", adapter(kind), conn)
-    result = invoke(target, "menu", cid, method, params)
-    return {"ok": True, "result": result}
-
-
 # ── /api/office/chat-sessions branch for serve agents (design 2.6) ──────────────
 def is_serve_agent(office_id):
     """True when the office agent lives on a `hermes serve` connection (cheap: the record only)."""
@@ -1782,103 +887,20 @@ def is_serve_agent(office_id):
         return False
 
 
-def _session_deletable(target, key, manage):
-    """Whether the drawer may offer Delete for one chat: a browser session (or this machine), an adapter that has
-    session_op, and for OpenClaw Full access (its sessions.delete is a settings write) and never the main chat."""
-    if not manage or not callable(getattr(target.adapter, "session_op", None)):
-        return False
-    if target.kind == "openclaw":
-        return connection_access(target.kind, target.cid) == "full" and not str(key).endswith(":main")
-    return True
-
-
-def _drawer_rows(target, rows, limit, manage):
-    out = []
-    for row in (rows if isinstance(rows, list) else [])[:limit]:
-        if not isinstance(row, dict):
-            continue
-        key = str(row.get("key") or row.get("id") or row.get("sessionKey") or "")[:400]
-        if not key:
-            continue
-        out.append(dict(row, id=key, key=key, title=str(row.get("title") or "")[:200],
-                        deletable=_session_deletable(target, key, manage)))
-    return out
-
-
-def chat_session_rows(target, access, limit=100):
-    """GET /api/agent-chat/sessions?agent: the platform's own chat list for the drawer, read-only (design 2.9:
-    OpenClaw sessions.list titles + hasActiveRun; Hermes serve the same rows as /api/office/chat-sessions). A platform
-    that does not answer -> 200 {ok:false, reason, sessions:[]} so the drawer keeps its own list."""
-    if target.adapter is None:
-        raise ProviderError("unsupported", NOT_HERE_TEXT, status=400)
-    manage = _can_manage(access)
-    try:
-        result = invoke(target, "sessions", target.ref)
-    except ProviderError as exc:
-        if exc.status < 500 and exc.code not in ("signin_needed", "auth_rejected", "not_connected"):
-            raise
-        reason = "signin" if exc.code in ("signin_needed", "auth_rejected") else "offline"
-        return {"ok": False, "reason": reason, "message": exc.message, "fix": exc.fix or "", "sessions": []}
-    rows = result.get("sessions") if isinstance(result, dict) else result
-    sessions = _drawer_rows(target, rows, max(1, min(int(limit or 100), 200)), manage)
-    for row in sessions:
-        flags = (row.pop("hasActiveRun", None), row.pop("active", None))  # OpenClaw rows name it `active`
-        row["hasActiveRun"] = any(bool(flag) for flag in flags)
-    return {"ok": True, "agent": target.office_id, "kind": target.kind, "transport": target.transport,
-            "sessions": sessions, "working": [row["key"] for row in sessions if row["hasActiveRun"]]}
-
-
-def chat_sessions(agent_id, limit=40, manage=False):
-    """``(payload, status)`` for a serve agent's drawer, or None for every other agent. Rows carry `deletable`
-    (delete = the adapter closes the live chat, then deletes it on Hermes)."""
-    if STATE.store is None:
-        return None
-    try:
-        target = resolve_agent(agent_id)
-    except ProviderError:
-        return None
-    if target.transport != "hermes-serve":
-        return None
-    try:
-        result = invoke(target, "sessions", target.ref)
-    except ProviderError as exc:
-        return dict(exc.payload(), sessions=[]), (exc.status if exc.status < 500 else 200)
-    rows = result.get("sessions") if isinstance(result, dict) else result
-    sessions = _drawer_rows(target, rows, max(1, min(int(limit or 40), 100)), manage)
-    return {"ok": True, "sessions": sessions, "provider": "hermes", "transport": "hermes-serve"}, 200
-
-
-def chat_session_delete(agent_id, session):
-    if STATE.store is None:
-        return None
-    try:
-        target = resolve_agent(agent_id)
-    except ProviderError:
-        return None
-    if target.transport != "hermes-serve":
-        return None
-    try:
-        invoke(target, "session_op", target.ref, "delete", str(session or ""), {})
-    except ProviderError as exc:
-        return exc.payload(), exc.status
-    return {"ok": True, "deleted": True}, 200
-
-
-# ── HTTP dispatch ────────────────────────────────────────────────────────
-PREFIXES = ("/api/agent-providers", "/api/agent-chat")
-QUEUE_MODES = ("", "redirect", "later", "steer", "followup")
-APPROVAL_CHOICES = ("allow-once", "allow-session", "allow-always", "deny")
-TEXT_MAX = 100_000
-FILES_MAX = 10
-
-
-def handles(path):
-    return any(path == p or path.startswith(p + "/") for p in PREFIXES)
-
-
 def _send(handler, payload, status=200):
     handler._send_json(payload, status)
     return True
+
+
+# ── /api/agent-chat/* for the agents not on the provider layer ───────────────────────────────────────────────────
+# (the layer answers its own agents' chat routes: server._pl_layer_chat.) The office's agent menu and Agent Workspace
+# read an agent's capability manifest at GET /api/agent-chat/can; these agents chat in the provider layer's window
+# (the office bridge), so every other chat route answers "unsupported".
+CHAT_PREFIX = "/api/agent-chat"
+
+
+def chat_handles(path):
+    return path == CHAT_PREFIX or path.startswith(CHAT_PREFIX + "/")
 
 
 def _q(query, name, default=""):
@@ -1888,240 +910,53 @@ def _q(query, name, default=""):
     return str(value if value is not None else default)[:2000]
 
 
-def _send_image(handler, frame):
-    if not isinstance(frame, dict) or not isinstance(frame.get("data"), (bytes, bytearray)):
-        handler.send_response(204)
-        handler.send_header("Cache-Control", "no-store")
-        handler.end_headers()
-        return True
-    data = bytes(frame["data"])
-    mime = str(frame.get("mime") or "image/jpeg")
-    if mime not in ("image/jpeg", "image/png", "image/webp"):
-        mime = "application/octet-stream"
-    handler.send_response(200)
-    handler.send_header("Content-Type", mime)
-    handler.send_header("Content-Length", str(len(data)))
-    handler.send_header("Cache-Control", "no-store")
-    handler.send_header("X-Content-Type-Options", "nosniff")
-    handler.send_header("Content-Security-Policy", "sandbox")
-    handler.end_headers()
-    handler.wfile.write(data)
-    return True
+_REGISTRY_CAPS = ("sessions", "history", "stop", "attachments", "approvals", "context", "tools")
 
 
-def _files_of(body):
-    files = body.get("files")
-    if files in (None, ""):
-        return []
-    if not isinstance(files, list) or len(files) > FILES_MAX:
-        raise _invalid("files", f"Attach up to {FILES_MAX} files.")
-    out = []
-    for ref in files:
-        resolved = _hook("resolve_upload", ref, default=None) if callable(STATE.hooks.get("resolve_upload")) else ref
-        if not resolved:
-            raise _invalid("files", "An attached file is no longer on the office server: attach it again.")
-        out.append(resolved)
-    return out
+def _registry_can(target, manage):
+    """Agents that keep their own chat path (legacy Hermes API, Claude Code, ...):
+    the manifest is built from their registry flags (design 4.1 'others')."""
+    row = target.row or {}
+    raw = row.get("capabilities")
+    flags = set(raw) if isinstance(raw, list) else {k for k, v in (raw or {}).items() if v} if isinstance(raw, dict) else set()
+    overrides = row.get("capabilityOverrides") if isinstance(row.get("capabilityOverrides"), dict) else {}
+    on = lambda name, default=False: bool(overrides.get(name, name in flags or default))  # noqa: E731
+    approvals = on("approvals")
+    caps = {"stream": True, "sessions": on("sessions"), "sessionCreate": on("sessionCreate", on("sessions")),
+            "sessionRename": False, "sessionDelete": on("sessionDelete"), "history": on("history", on("sessions")),
+            "stop": True, "models": False, "effort": False, "context": target.transport == "hermes-api",
+            "attachments": on("attachments"), "files": False, "approvals": approvals,
+            "approvalOptions": ["allow-once", "deny"] if approvals else [], "questions": False, "secrets": False,
+            "plan": False, "progressCard": False, "tasks": False, "taskSteer": False, "queue": "local",
+            "observe": False, "presence": False, "titles": False, "media": False, "browser": False,
+            "screen": False, "computer": False, "computerWrite": False}
+    access = connection_access("hermes", target.cid) if target.kind == "hermes" else "full"
+    return {"ok": True, "agent": target.office_id, "kind": target.kind, "transport": target.transport,
+            "view": "default", "manage": manage, "access": access,
+            "connection": {"id": target.cid, "name": row.get("provider") or target.kind,
+                           "state": "connected" if row.get("available") is not False else "offline",
+                           "detail": "", "fix": ""},
+            "caps": caps, "locked": {}, "limits": {}, "prefs": {}}
 
 
-CHAT_GET_ROUTES = frozenset({"/can", "/state", "/events", "/history", "/models", "/sessions", "/progress", "/tasks",
-                             "/tasks/one",
-                             "/tasks/history", "/browser", "/browser/frame", "/screen", "/screen/thumb", "/files",
-                             "/files/read"})
-CHAT_POST_ROUTES = frozenset({"/prefs", "/runs", "/stop", "/approvals", "/questions", "/watch", "/session",
-                              "/tasks/cancel", "/tasks/steer", "/progress", "/browser", "/screen", "/files"})
-
-
-def _chat_get(handler, path, query, access):
-    route = path[len("/api/agent-chat"):]
-    if route == "/media":
-        def fetch(agent, session, ref):
-            target = resolve_agent(agent)
-            return invoke(target, "media", target.ref, _norm_session(target.kind, target.native, session), ref)
-        return provider_hub.serve_media(handler, _q(query, "t"), fetch)
-    if route not in CHAT_GET_ROUTES:
-        raise ProviderError("not_found", "This Agent Providers call is not available.", status=404)
-    target = resolve_agent(_q(query, "agent"))
-    session = _q(query, "session")[:400]
-    key = target.key(session)[2]
-    if route == "/can":
-        return _send(handler, chat_can(target, key, access))
-    if route == "/state":
-        return _send(handler, chat_state(target, key))
-    if route == "/sessions":
-        try:
-            limit = int(_q(query, "limit", "100") or 100)
-        except ValueError:
-            limit = 100
-        return _send(handler, chat_session_rows(target, access, limit))
-    if route == "/events":
-        if target.adapter is None:
-            raise ProviderError("unsupported", NOT_HERE_TEXT, status=400)
-        if target.kind == "openclaw":
-            _hook("openclaw_start")
-        keys = [provider_hub.agent_key(target.cid, target.native), provider_hub.connection_key(target.cid)]
-        if key:
-            keys.insert(0, target.key(key))
-        since = provider_hub.parse_since(handler.headers.get("Last-Event-ID")) \
-            if handler.headers.get("Last-Event-ID") else provider_hub.parse_since(_q(query, "since"))
-        provider_hub.serve_sse(handler, keys, since, client=provider_hub.stream_client(handler, query))
-        return True
-    if route == "/history":
-        return _send(handler, dict(invoke(target, "history", target.ref, key, _q(query, "before") or None) or {},
-                                   ok=True))
-    if route == "/models":
-        return _send(handler, dict(invoke(target, "models", target.ref, key or None) or {}, ok=True))
-    if route == "/progress":
-        return _send(handler, dict(invoke(target, "progress", target.ref, key, "get") or {}, ok=True))
-    scope = _q(query, "scope", "chat")
-    if route == "/tasks":
-        return _send(handler, dict(invoke(target, "tasks", target.ref, key or None, scope) or {}, ok=True))
-    if route == "/tasks/one":
-        return _send(handler, dict(invoke(target, "task", target.ref, _q(query, "task"), key or None, scope) or {},
-                                   ok=True))
-    if route == "/tasks/history":
-        return _send(handler, dict(invoke(target, "task_history", target.ref, _q(query, "task"), key or None,
-                                          scope) or {}, ok=True))
-    if route in ("/browser", "/browser/frame"):
-        require_manage(access)
-        require_full(target.kind, target.cid, "browser")
-        if route == "/browser/frame":
-            return _send_image(handler, invoke(target, "browser", target.ref, "frame", {"tab": _q(query, "tab")}))
-        return _send(handler, _as_dict(invoke(target, "browser", target.ref, _q(query, "op", "state"), {})))
-    if route in ("/screen", "/screen/thumb"):
-        require_manage(access)
-        require_full(target.kind, target.cid, "screen")
-        if route == "/screen/thumb":
-            return _send_image(handler, invoke(target, "screen_thumb", target.ref))
-        return _send(handler, _as_dict(invoke(target, "screen_state", target.ref)))
-    if route in ("/files", "/files/read"):
-        require_manage(access)
-        op = "read" if route == "/files/read" else (_q(query, "op", "list") or "list")
-        if op not in ("list", "read", "docs", "doc"):
-            raise _invalid("op", "Unknown file call.")
-        params = {"path": _q(query, "path"), "name": _q(query, "name")}
-        return _send(handler, _as_dict(invoke(target, "files", target.ref, op, params)))
-    raise ProviderError("not_found", "This Agent Providers call is not available.", status=404)
-
-
-def _as_dict(result):
-    return dict(result, ok=result.get("ok", True)) if isinstance(result, dict) else {"ok": True, "result": result}
-
-
-def _chat_post(handler, path, body, access):
-    route = path[len("/api/agent-chat"):]
-    if route not in CHAT_POST_ROUTES:
-        raise ProviderError("not_found", "This Agent Providers call is not available.", status=404)
-    require_manage(access)
-    target = resolve_agent(body.get("agent"))
-    session = str(body.get("session") or "")[:400]
-    key = target.key(session)[2]
-    run_id = str(body.get("run") or "")[:200] or None
-    if route == "/prefs":
-        kwargs = {name: body.get(name) for name in ("model", "effort") if name in body}
-        return _send(handler, _as_dict(invoke(target, "set_prefs", target.ref, key, **kwargs)))
-    if route == "/runs":
-        text = body.get("text") if isinstance(body.get("text"), str) else ""
-        if len(text) > TEXT_MAX:
-            raise _invalid("text", "The message is too long.")
-        files = _files_of(body)
-        if not text.strip() and not files:
-            raise _invalid("text", "Write a message or attach a file.")
-        mode = str(body.get("queue") or "")
-        if mode not in QUEUE_MODES:
-            raise _invalid("queue", "Unknown queue mode.")
-        result = _as_dict(invoke(target, "run", target.ref, key, text, files, mode or None))
-        if body.get("clientId"):
-            result["clientId"] = str(body["clientId"])[:200]
-        return _send(handler, result)
-    if route == "/stop":
-        return _send(handler, _as_dict(invoke(target, "stop", target.ref, key, run_id)))
-    if route == "/approvals":
-        decision = str(body.get("decision") or "")
-        if decision not in APPROVAL_CHOICES:
-            raise _invalid("decision", "Choose one of the offered answers.")
-        return _send(handler, _as_dict(invoke(target, "approve", target.ref, key, run_id,
-                                              str(body.get("approval") or ""), decision)))
-    if route == "/questions":
-        answers = body.get("answers") if isinstance(body.get("answers"), (dict, list)) else None
-        return _send(handler, _as_dict(invoke(target, "answer", target.ref, key, run_id,
-                                              str(body.get("question") or ""), answers, bool(body.get("cancel")))))
-    if route == "/watch":
-        return _send(handler, _as_dict(invoke(target, "watch", target.ref, key, bool(body.get("on", True)))))
-    if route == "/session":
-        op = str(body.get("op") or "")
-        if op not in ("rename", "create", "delete"):
-            raise _invalid("op", "Unknown chat change.")
-        args = {"title": str(body.get("title") or "")[:200]} if op == "rename" else {}
-        return _send(handler, _as_dict(invoke(target, "session_op", target.ref, op, key, args)))
-    if route == "/tasks/cancel":
-        return _send(handler, _as_dict(invoke(target, "cancel_task", target.ref, str(body.get("task") or ""),
-                                              key or None, str(body.get("scope") or "chat"))))
-    if route == "/tasks/steer":
-        text = str(body.get("text") or "")[:TEXT_MAX]
-        return _send(handler, _as_dict(invoke(target, "steer_task", target.ref, str(body.get("task") or ""), text)))
-    if route == "/progress":
-        op = str(body.get("op") or "")
-        if op not in ("refresh", "dismiss"):
-            raise _invalid("op", "Unknown progress card change.")
-        kwargs = {k: body.get(n) for k, n in (("revision", "revision"), ("idempotency_key", "idempotencyKey"))
-                  if body.get(n) is not None}
-        return _send(handler, _as_dict(invoke(target, "progress", target.ref, key, op, **kwargs)))
-    if route == "/browser":
-        require_full(target.kind, target.cid, "browser")
-        op = str(body.get("op") or "")
-        params = {k: v for k, v in body.items() if k not in ("agent", "session", "op")}
-        return _send(handler, _as_dict(invoke(target, "browser", target.ref, op, params)))
-    if route == "/screen":
-        require_full(target.kind, target.cid, "screen")
-        params = {k: v for k, v in body.items() if k not in ("agent", "session", "op")}
-        return _send(handler, _as_dict(invoke(target, "screen_act", target.ref, str(body.get("op") or ""), params)))
-    if route == "/files":
-        op = str(body.get("op") or "")
-        if op not in ("write", "mkdir", "remove", "docSet"):
-            raise _invalid("op", "Unknown file change.")
-        require_full(target.kind, target.cid, "files")
-        params = {k: v for k, v in body.items() if k not in ("agent", "session", "op")}
-        return _send(handler, _as_dict(invoke(target, "files", target.ref, op, params)))
-    raise ProviderError("not_found", "This Agent Providers call is not available.", status=404)
-
-
-_PROVIDER_POSTS = {"save": save, "enable": enable, "remove": remove, "test": test_connection, "detect": detect,
-                   "reconnect": reconnect, "sync": sync, "switch": switch, "switch-back": switch_back,
-                   "device": device}
-
-
-def dispatch(handler, method, path, query=None, body=None):
-    """Answer ``/api/agent-providers*`` and ``/api/agent-chat/*``. True when answered."""
-    if not handles(path):
-        return False
+def chat_dispatch(handler, method, path, query=None):
+    """Answer ``/api/agent-chat/*`` for an agent the provider layer does not run. True when answered."""
     access = handler._vo_access()
     try:
-        if path == "/api/agent-providers" and method == "GET":
-            require_manage(access)
-            return _send(handler, list_providers())
-        if path.startswith("/api/agent-chat/") and method in ("GET", "HEAD"):
-            return _chat_get(handler, path, query, access)
+        if method in ("GET", "HEAD"):
+            if path != CHAT_PREFIX + "/can":
+                raise ProviderError("unsupported", NOT_HERE_TEXT, status=400)
+            return _send(handler, _registry_can(resolve_agent(_q(query, "agent")), _can_manage(access)))
         if method == "POST":
-            if path.startswith("/api/agent-providers/"):
-                require_manage(access)
-            if body is None:
-                body = handler._read_json_body(
-                    max_bytes=RUN_BODY_MAX_BYTES if path == "/api/agent-chat/runs" else BODY_MAX_BYTES)
+            body = handler._read_json_body(max_bytes=RUN_BODY_MAX_BYTES if path == CHAT_PREFIX + "/runs" else BODY_MAX_BYTES)
             if not isinstance(body, dict):
                 raise ProviderError("invalid", "The request body must be a JSON object.", status=400)
-            if path.startswith("/api/agent-chat/"):
-                return _chat_post(handler, path, body, access)
-            action = path[len("/api/agent-providers/"):]
-            if action == "call":
-                return _send(handler, menu_call(body, access))
-            if action in _PROVIDER_POSTS:
-                return _send(handler, _PROVIDER_POSTS[action](body))
+            require_manage(access)
+            resolve_agent(body.get("agent"))   # (an unknown agent: 404)
+            raise ProviderError("unsupported", NOT_HERE_TEXT, status=400)
         raise ProviderError("not_found", "This Agent Providers call is not available.", status=404)
     except ProviderError as exc:
         return _send(handler, exc.payload(), exc.status)
-    except provider_secrets.SecretStoreError as exc:
-        return _send(handler, {"ok": False, "error": "store_unreadable", "message": str(exc)}, 409)
 
 
 # ── v0.11: Hermes API-server connections beside the copied provider layer ─

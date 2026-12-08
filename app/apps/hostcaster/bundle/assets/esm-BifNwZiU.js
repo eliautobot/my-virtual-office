@@ -1,0 +1,2 @@
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./web-TAsiFlxh.js","./dist-BgWkr7jk.js","./rolldown-runtime-XKyaHtl9.js"])))=>i.map(i=>d[i]);
+import{n as e}from"./rolldown-runtime-XKyaHtl9.js";import{s as t}from"./dist-BgWkr7jk.js";import{t as n}from"./preload-helper-CRzLMJPS.js";var r=e({Browser:()=>i}),i=t(`Browser`,{web:()=>n(()=>import(`./web-TAsiFlxh.js`).then(e=>new e.BrowserWeb),__vite__mapDeps([0,1,2]),import.meta.url)});export{r as n,i as t};

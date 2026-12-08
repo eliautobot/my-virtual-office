@@ -710,9 +710,8 @@
       box.appendChild(el('p', 'hp-side-fix', P.view?.lockedFix || FULL_ACCESS_FIX));
       if (t.action || P.manage) {
         const a = el('a', 'hp-side-open-providers', 'Open Agent Providers');
-        a.href = 'providers.html';
-        a.target = '_blank';
-        a.rel = 'noopener';
+        a.href = '/?agent-providers=';
+        a.dataset.apManage = '';
         box.appendChild(a);
       }
       body.appendChild(box);

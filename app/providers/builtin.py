@@ -11,12 +11,10 @@ import copy
 import inspect
 import os
 import re
-import time
 from pathlib import Path
 from typing import Any
 
 from .claude_code import ClaudeCodeProvider
-from .codex import CodexProvider
 from .file_safety import backup_files
 from .hermes import HermesProvider, discover_api_connections
 from .path_mapping import is_windows_absolute, map_host_path_to_container, normalize_host_path
@@ -159,7 +157,7 @@ def _creation_schema(
 
 
 # Agents the office launches itself, whose Permissions mode (agent_permissions.py) every run must get
-AGENT_PERMISSION_KINDS = ("codex", "claude-code")
+AGENT_PERMISSION_KINDS = ("claude-code",)
 
 def _field(key: str, label: str, field_type: str = "text", **extra: Any) -> dict[str, Any]:
     """Build a browser-safe provider settings field declaration."""
@@ -421,17 +419,9 @@ class OpenClawOfficeProvider:
                         "fields": [
                             _field("homePath", "OpenClaw home", "path", required=True),
                             _endpoint_mode_field(),
-                            _field("gatewayUrl", "Preferred or custom Gateway WebSocket URL", "url", required=True, placeholder="ws://host.docker.internal:18789"),
+                            _field("gatewayUrl", "Preferred or custom Gateway WebSocket URL", "url", required=True, placeholder="ws://host.docker.internal:18789", perConnection=True),
                             _field("gatewayHttp", "Gateway HTTP URL", "url", placeholder="http://127.0.0.1:18789"),
-                            _field("gatewayToken", "Gateway token", "secret", secret=True, placeholder="Keep existing token"),
-                        ],
-                    },
-                    {
-                        "id": "models",
-                        "label": "Models",
-                        "description": "OpenClaw model providers and per-agent model choices continue to use the full native model editor.",
-                        "fields": [
-                            _field("nativeModelEditor", "Open native model editor", "link", href="/models.html#openclaw", actionLabel="Manage OpenClaw models"),
+                            _field("gatewayToken", "Gateway token", "secret", secret=True, placeholder="Keep existing token", perConnection=True),
                         ],
                     },
                     _session_settings(),
@@ -1064,6 +1054,7 @@ def build_provider_registry(context: dict[str, Any]) -> ProviderRegistry:
                                 "connections",
                                 "Native Hermes gateways",
                                 "connection-list",
+                                perConnection=True,
                                 minItems=0,
                                 maxItems=20,
                                 itemLabel="Hermes connection",
@@ -1101,83 +1092,10 @@ def build_provider_registry(context: dict[str, Any]) -> ProviderRegistry:
                             _field("runHistoryMaxMessageChars", "Per-message character limit", "number", default=32000, min=1000, max=200000, step=1000),
                         ],
                     },
-                    {
-                        "id": "models",
-                        "label": "Models",
-                        "description": "Hermes models belong to native profiles and are edited through the native model editor.",
-                        "fields": [
-                            _field("nativeModelEditor", "Open native model editor", "link", href="/models.html#hermes", actionLabel="Manage Hermes profile models"),
-                        ],
-                    },
                     _session_settings(),
                 ],
             },
         ),
-    ))
-
-    codex_cfg = cfg.get("codex") or {}
-    codex = CodexProvider(
-        home_path=codex_cfg.get("homePath"),
-        binary=codex_cfg.get("binary"),
-        workspace_root=codex_cfg.get("workspaceRoot"),
-        enabled=codex_cfg.get("enabled", True),
-        timeout_sec=int(codex_cfg.get("timeoutSec") or 900),
-        model=codex_cfg.get("model") or "",
-        sandbox=codex_cfg.get("sandbox") or "workspace-write",
-        approval_policy=codex_cfg.get("approvalPolicy") or "untrusted",
-        prefer_app_server=codex_cfg.get("preferAppServer", True),
-        main_workspace=codex_cfg.get("mainWorkspace"),
-        include_main=codex_cfg.get("includeMain", True),
-        include_native_agents=codex_cfg.get("includeNativeAgents", True),
-        register_native_agents=codex_cfg.get("registerNativeAgents", True),
-    )
-    registry.register(NativeOfficeProvider(
-        codex,
-        _manifest(
-            "codex", "Codex CLI", "⌨️", "Codex App Server and CLI workspaces.",
-            {
-                "discover": True, "health": True, "chat": True, "streaming": True, "sessions": True,
-                "sessionCreate": True, "sessionDelete": True, "sessionSwitch": True, "interrupt": True,
-                "approvals": True, "agentCreate": True, "agentDelete": True, "profileEdit": True,
-                "resourcesRead": True, "resourcesWrite": True, "skills": True, "models": True,
-                "projects": True, "meetings": True, "agentToAgent": True, "attachments": True, "tools": True,
-            },
-            COMMON_RESOURCE_SCHEMA + [
-                {"id": "nativeAgent", "label": "Native agent definition", "paths": [".codex/agents/*.toml"], "runtimeActive": True, "writable": True},
-                {"id": "config", "label": "Managed Codex configuration", "paths": [".codex/config.toml"], "runtimeActive": True, "writable": False, "generated": True, "managedBy": "Connections"},
-                {"id": "skills", "label": "Codex project skills", "paths": [".agents/skills/**/SKILL.md"], "runtimeActive": True, "writable": True, "deletable": False},
-                SAFE_DOCUMENT_RESOURCE,
-            ],
-            skill_schema=_skill_root(
-                ".agents/skills", "Codex project skills",
-                shared_roots=["$HOME/.agents/skills", "/etc/codex/skills"],
-            ),
-            settings_schema=_cli_settings_schema(
-                provider_id="codex",
-                permission_fields=[
-                    _field("sandbox", "Sandbox", "select", default="workspace-write", options=[
-                        {"value": "read-only", "label": "Read only"},
-                        {"value": "workspace-write", "label": "Workspace write"},
-                        {"value": "danger-full-access", "label": "Full access"},
-                    ]),
-                    _field("approvalPolicy", "Starting approval for new agents", "select", default="untrusted",
-                           help="Only for agents nobody has set yet. What you pick in an agent's chat window (Permissions) is kept and wins over this.",
-                           options=[
-                        {"value": "untrusted", "label": "Untrusted"},
-                        {"value": "on-request", "label": "On request"},
-                        {"value": "on-failure", "label": "On failure"},
-                        {"value": "never", "label": "Never"},
-                    ]),
-                    _field("preferAppServer", "Prefer Codex app-server", "boolean", default=True),
-                ],
-                discovery_fields=[
-                    _field("includeMain", "Include main agent", "boolean", default=True),
-                    _field("includeNativeAgents", "Discover native agents", "boolean", default=True),
-                    _field("registerNativeAgents", "Register created agents natively", "boolean", default=True),
-                ],
-            ),
-        ),
-        context,
     ))
 
     claude_cfg = cfg.get("claudeCode") or {}

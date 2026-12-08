@@ -1,0 +1,1787 @@
+diff --git a/app/public/sw-remote.js b/app/public/sw-remote.js
+index a430d4b..b5254ee 100644
+--- a/app/public/sw-remote.js
++++ b/app/public/sw-remote.js
+@@ -12,7 +12,9 @@
+ (function (scope) {
+   'use strict';
+ 
+-  const PREFIX = '/_hc_remote/';
++  // the folder this worker serves + _hc_remote/: '/' on the web, '/apps/hostcaster/' in My Virtual Office (sw-office.js)
++  const BASE = scope.registration && scope.registration.scope ? new URL(scope.registration.scope).pathname : '/';
++  const PREFIX = `${BASE.endsWith('/') ? BASE : `${BASE}/`}_hc_remote/`;
+   /** bridge protocol version; the page checks it with {type: 'hc-remote-ping'} */
+   const VERSION = 2; // sw.js imports sw-remote.js?v=<VERSION>: change both together
+   // the last word for a page that stopped answering: the page's own limits (8 s link check, 20 s file limit on the
+diff --git a/app/scripts/build-office.mjs b/app/scripts/build-office.mjs
+new file mode 100644
+index 0000000..f3ba311
+--- /dev/null
++++ b/app/scripts/build-office.mjs
+@@ -0,0 +1,116 @@
++#!/usr/bin/env node
++// Builds the copy of Host-Caster built into My Virtual Office (core/native/office.ts): the web app with
++// VITE_HOSTCASTER_SHELL=office and relative paths (the office serves it at /apps/hostcaster/), an office.json that
++// names it, and a .tar.gz with its size and SHA-256 for the website's office manifest:
++//   <site>/download/office/latest.json
++//   { "version", "versionCode", "released", "notes": [...], "minimumSupported", "page",
++//     "files": { "office-web": { "url", "size", "sha256", "name" } } }
++// My Virtual Office downloads the file over https, checks size and SHA-256, unpacks it into its data folder and opens
++// the new copy. Usage: node app/scripts/build-office.mjs [--out <dir>] [--url-base <release download url>]
++import { execFileSync } from 'node:child_process';
++import { createHash } from 'node:crypto';
++import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
++import { dirname, join, relative, resolve } from 'node:path';
++import { fileURLToPath } from 'node:url';
++
++const here = dirname(fileURLToPath(import.meta.url));
++const appDir = resolve(here, '..');
++const args = process.argv.slice(2);
++const opt = (name, fallback) => {
++  const i = args.indexOf(name);
++  return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
++};
++const outRoot = resolve(opt('--out', join(appDir, '..', 'release', 'office')));
++const urlBase = opt('--url-base', '');
++
++const pkg = JSON.parse(readFileSync(join(appDir, 'package.json'), 'utf8'));
++const version = String(pkg.version);
++const m = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
++if (!m) throw new Error(`package.json version ${version} is not x.y.z`);
++const versionCode = Number(m[1]) * 1e6 + Number(m[2]) * 1e4 + Number(m[3]) * 100;
++
++const name = `host-caster-office-${version}`;
++const dist = join(outRoot, name);
++rmSync(dist, { recursive: true, force: true });
++mkdirSync(outRoot, { recursive: true });
++
++execFileSync('npx', ['vite', 'build', '--base', './', '--outDir', dist, '--emptyOutDir', '--logLevel', 'warn'], {
++  cwd: appDir,
++  stdio: 'inherit',
++  env: { ...process.env, VITE_HOSTCASTER_SHELL: 'office', HOSTCASTER_SOURCEMAP: '0' },
++});
++
++// the web app's service worker caches its shell for offline use: not in the office, which serves whole copies. Its
++// Your devices bridge (sw-remote.js) stays, in a worker of its own scoped to the app's folder (main.tsx registers it)
++rmSync(join(dist, 'sw.js'), { force: true });
++writeFileSync(
++  join(dist, 'sw-office.js'),
++  `// Host-Caster in My Virtual Office: only Your devices' songs (<scope>_hc_remote/<device>/<song>, sw-remote.js), read
++// through the page that plays them. No cache: the office serves whole copies of the app. Built by build-office.mjs.
++importScripts('sw-remote.js?v=2');
++self.addEventListener('install', () => self.skipWaiting());
++self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
++self.addEventListener('fetch', (event) => {
++  const req = event.request;
++  if (req.method !== 'GET') return;
++  const url = new URL(req.url);
++  if (url.origin !== self.location.origin || !url.pathname.startsWith(self.hcRemote.PREFIX)) return;
++  let settle;
++  const over = new Promise((resolve) => (settle = resolve));
++  if (typeof event.waitUntil === 'function') event.waitUntil(over);
++  const bridge = self.hcRemote;
++  const noPage = () => {
++    settle();
++    return bridge.failResponse(503, 'No Host-Caster window to read the song');
++  };
++  event.respondWith(
++    bridge
++      .findClient(self.clients, event.clientId)
++      .then((client) => (client ? bridge.respond(req, client, { onSettled: settle }) : noPage()))
++      .catch(noPage),
++  );
++});
++self.addEventListener('message', (event) => self.hcRemote.answerPing(event));
++`,
++);
++
++const files = [];
++const walk = (dir) => {
++  for (const e of readdirSync(dir, { withFileTypes: true })) {
++    const p = join(dir, e.name);
++    if (e.isDirectory()) walk(p);
++    else files.push(relative(dist, p).split('\\').join('/'));
++  }
++};
++walk(dist);
++if (!files.includes('index.html')) throw new Error('the build has no index.html');
++const index = readFileSync(join(dist, 'index.html'), 'utf8');
++// every file the page loads must be relative: the office serves the app under /apps/hostcaster/
++if (/(?:src|href)="\/(?!\/)/.test(index)) throw new Error('index.html still has absolute paths (build with --base ./)');
++
++const manifest = {
++  app: 'hostcaster',
++  shell: 'office',
++  protocol: 1,
++  version,
++  versionCode,
++  builtAt: new Date().toISOString(),
++  files: files.length,
++};
++writeFileSync(join(dist, 'office.json'), `${JSON.stringify(manifest, null, 2)}\n`);
++
++const tarName = `${name}.tar.gz`;
++const tarPath = join(outRoot, tarName);
++rmSync(tarPath, { force: true });
++// flat: the archive holds the app's files themselves (index.html at its top), owned by nobody in particular
++execFileSync('tar', ['--owner=0', '--group=0', '--numeric-owner', '-czf', tarPath, '-C', dist, '.'], { stdio: 'inherit' });
++const bytes = readFileSync(tarPath);
++const entry = {
++  url: urlBase ? `${urlBase.replace(/\/+$/, '')}/${tarName}` : tarName,
++  size: statSync(tarPath).size,
++  sha256: createHash('sha256').update(bytes).digest('hex'),
++  name: tarName,
++};
++writeFileSync(join(outRoot, `${name}.json`), `${JSON.stringify({ version, versionCode, files: { 'office-web': entry } }, null, 2)}\n`);
++if (!existsSync(tarPath)) throw new Error('no archive');
++console.log(JSON.stringify({ dir: dist, archive: tarPath, ...entry }, null, 2));
+diff --git a/app/src/core/ai/http.ts b/app/src/core/ai/http.ts
+index 1bbdc33..0538eca 100644
+--- a/app/src/core/ai/http.ts
++++ b/app/src/core/ai/http.ts
+@@ -1,7 +1,8 @@
+ // Small fetch helpers for brains and voices on the 'device' transport. On Android/iOS requests go through
+ // core/native nativeFetch (CapacitorHttp: no CORS, LAN hosts work, binary answers like TTS mp3 stay intact). In the
+-// desktop app they go through its local helper (desktopFetch), which gives the same.
+-import { desktopFetch, isDesktop, isNative, nativeFetch, PROXY_ERROR_HEADER } from '../native';
++// desktop app they go through its local helper (desktopFetch), which gives the same; in My Virtual Office an address
++// on the home network goes through the office (officeFetch).
++import { desktopFetch, isDesktop, isNative, isOffice, nativeFetch, officeFetch, PROXY_ERROR_HEADER } from '../native';
+ import { untilAborted } from '../util/abort';
+ import type { OnActivity } from './stream';
+ 
+@@ -33,10 +34,12 @@ export interface FetchOpts {
+   activity?: OnActivity;
+ }
+ 
+-/** This device's own fetch for providers: native HTTP on Android/iOS, the desktop helper, else fetch. */
++/** This device's own fetch for providers: native HTTP on Android/iOS, the desktop helper, the office, else fetch. */
+ export function deviceFetch(url: string, init: RequestInit & { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<Response> {
+   const { timeoutMs, ...rest } = init;
+-  return isNative ? nativeFetch(url, { ...rest, timeoutMs }) : isDesktop ? desktopFetch(url, rest) : fetch(url, rest);
++  if (isNative) return nativeFetch(url, { ...rest, timeoutMs });
++  if (isDesktop) return desktopFetch(url, rest);
++  return isOffice ? officeFetch(url, rest) : fetch(url, rest);
+ }
+ 
+ /**
+@@ -109,11 +112,13 @@ async function send(url: string, init: RequestInit, opts: FetchOpts): Promise<Re
+     throw new ProviderError(
+       isNative || isDesktop
+         ? `Could not reach ${new URL(url).host}. Check the address, that it is running, and that this ${isDesktop ? 'computer' : 'phone'} is on its network.`
+-        : `Could not reach ${new URL(url).host}. Check the address, that it is running, and that it allows this app (CORS).`,
++        : isOffice
++          ? `Could not reach ${new URL(url).host}. Check the address and that it is running. An address on your home network goes through My Virtual Office, which needs Full access there.`
++          : `Could not reach ${new URL(url).host}. Check the address, that it is running, and that it allows this app (CORS).`,
+     );
+   }
+   if (res.headers.get(PROXY_ERROR_HEADER)) {
+-    // the desktop helper could not reach the provider: its message says why
++    // the desktop helper (or My Virtual Office) could not reach the provider: its message says why
+     const body = (await res.json().catch(() => undefined)) as { error?: { message?: string } } | undefined;
+     throw new ProviderError(body?.error?.message ?? `Could not reach ${new URL(url).host}`);
+   }
+diff --git a/app/src/core/api/auth.test.ts b/app/src/core/api/auth.test.ts
+index ab80a5c..8624674 100644
+--- a/app/src/core/api/auth.test.ts
++++ b/app/src/core/api/auth.test.ts
+@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+ const opened: string[] = [];
+ vi.mock('../native', () => ({
+   isNative: true,
++  isOffice: false,
+   onDeepLink: () => () => undefined,
+   openAuthUrl: async (url: string) => {
+     opened.push(url);
+diff --git a/app/src/core/api/auth.ts b/app/src/core/api/auth.ts
+index 1e1b22e..469b927 100644
+--- a/app/src/core/api/auth.ts
++++ b/app/src/core/api/auth.ts
+@@ -1,9 +1,12 @@
+ // Sign-in flows (owner: server agent). Web: OAuth redirects + httpOnly cookie. Native (or a web app talking to a
+ // server on another origin): system browser -> hostcaster://auth?code= deep link -> /api/auth/exchange -> bearer token
+-// kept in kv. Signed out = local-only mode: signing out removes the account's data from this device (core/db/account.ts).
++// kept in kv. My Virtual Office (a web page on the office's own address): a new tab signs in, the server asks there
++// whether to finish in the office at this address, and this page collects the result with its verifier
++// (/api/auth/office/claim, servers 0.1.27+). Signed out = local-only mode: signing out removes the account's data from
++// this device (core/db/account.ts).
+ import { clearAccountData } from '../db/account';
+ import { kvDelete, kvGet, kvSet } from '../db/kv';
+-import { isNative, onDeepLink, openAuthUrl } from '../native';
++import { isNative, isOffice, onDeepLink, openAuthUrl } from '../native';
+ import type { ApiSession, ApiUser, SignInProvider } from '../types';
+ import { createEmitter } from '../util/emitter';
+ import { api, ApiError, request } from './client';
+@@ -27,11 +30,16 @@ const b64url = (bytes: Uint8Array): string =>
+  * hostcaster://auth code to whoever opens the deep link, but turns it into a session only for the verifier, so another
+  * app that registered the scheme cannot use it, and a code this app did not ask for cannot sign it in.
+  */
+-async function newAppChallenge(): Promise<string> {
++async function makeChallenge(): Promise<{ verifier: string; challenge: string }> {
+   const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
+   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
++  return { verifier, challenge: b64url(hash) };
++}
++
++async function newAppChallenge(): Promise<string> {
++  const { verifier, challenge } = await makeChallenge();
+   await kvSet(PKCE_KEY, { verifier, at: Date.now() });
+-  return b64url(hash);
++  return challenge;
+ }
+ 
+ /** The verifier of a sign-in started here in the last 10 minutes (used once). */
+@@ -88,6 +96,9 @@ const ERROR_TEXT: Record<string, string> = {
+   provider_disabled: 'That sign-in is not set up on this server.',
+   state_invalid: 'The sign-in link expired. Try again.',
+   app_outdated: 'Update the Host-Caster app to sign in.',
++  popup_blocked: 'Your browser blocked the sign-in tab. Allow pop-ups for My Virtual Office, then try again.',
++  office_unsupported: 'This Host-Caster server cannot finish that sign-in in My Virtual Office yet. Sign in with your email instead.',
++  cancelled: 'The sign-in was not finished. Try again.',
+   not_started: 'That sign-in was not started in this app. Try again from here.',
+   link_expired: 'The link expired. Try again.',
+   token_revoked: 'The provider refused the sign-in. Try again.',
+@@ -158,8 +169,109 @@ function startUrl(provider: OAuthProvider, params: Record<string, string | undef
+ /** Current hash route, used as the return target after a web redirect. */
+ const currentRoute = (): string => (typeof location !== 'undefined' ? location.hash.replace(/^#/, '') || '/' : '/');
+ 
++/** My Virtual Office: this server can hand a Google, X or Apple sign-in back to the office (0.1.27+). */
++export const officeSignInHere = (): boolean => isOffice && api.config?.office?.signIn === true;
++
++const OFFICE_POLL_MS = 1500;
++const OFFICE_GIVE_UP_MS = 10 * 60_000;
++/** after the office window is looked at again, how long an unfinished sign-in may still finish before it counts as left */
++const OFFICE_BACK_GRACE_MS = 25_000;
++
++let officeCancel: (() => void) | undefined;
++
++/**
++ * My Virtual Office: the sign-in runs in a new tab (opened now, inside the click, so pop-up blockers let it through).
++ * The server asks there "Finish signing in to My Virtual Office at <this address>?"; this page asks for the result
++ * every 1.5 s with the verifier only it holds, then finishes like the apps do (exchange, or the link's finish).
++ */
++async function officeOauth(provider: OAuthProvider, scopes: string | undefined, link: boolean): Promise<ApiSession | undefined> {
++  if (!officeSignInHere()) throw new ApiError(400, 'office_unsupported', signInErrorText('office_unsupported'));
++  officeCancel?.();
++  const tab = window.open('', '_blank');
++  if (!tab) throw new ApiError(0, 'popup_blocked', signInErrorText('popup_blocked'));
++  try {
++    tab.opener = null;
++  } catch {
++    // a browser that does not allow it: the sign-in page never uses its opener anyway
++  }
++  let linkTicket: string | undefined;
++  let pair: { verifier: string; challenge: string };
++  try {
++    if (link) linkTicket = (await request<{ ticket: string }>('POST', '/api/auth/link-ticket')).ticket;
++    pair = await makeChallenge();
++    tab.location.href = startUrl(provider, { app: 'office', cc: pair.challenge, scopes, link: linkTicket, origin: location.origin });
++  } catch (err) {
++    tab.close();
++    throw err;
++  }
++  const started = Date.now();
++  return new Promise<ApiSession | undefined>((resolve, reject) => {
++    let done = false;
++    let away = false;
++    let backAt = 0;
++    let timer: ReturnType<typeof setTimeout> | undefined;
++    const finish = (fn: () => void) => {
++      if (done) return;
++      done = true;
++      if (timer) clearTimeout(timer);
++      window.removeEventListener('blur', onAway);
++      window.removeEventListener('focus', onBack);
++      document.removeEventListener('visibilitychange', onBack);
++      if (officeCancel === cancel) officeCancel = undefined;
++      fn();
++    };
++    const cancel = () => finish(() => reject(new ApiError(0, 'cancelled', signInErrorText('cancelled'))));
++    officeCancel = cancel;
++    // the person went to the sign-in tab and came back: an unfinished sign-in gets a little longer, then counts as left
++    const onAway = () => {
++      away = true;
++    };
++    const onBack = () => {
++      if (document.visibilityState === 'hidden') away = true;
++      else if (away && !backAt) backAt = Date.now();
++    };
++    window.addEventListener('blur', onAway);
++    window.addEventListener('focus', onBack);
++    document.addEventListener('visibilitychange', onBack);
++    const poll = async () => {
++      if (done) return;
++      try {
++        const r = await request<{ pending?: boolean; code?: string; linkcode?: string; linked?: string; error?: string }>(
++          'POST',
++          '/api/auth/office/claim',
++          { verifier: pair.verifier },
++        );
++        if (r.error) return finish(() => reject(new ApiError(400, errorCode(r.error!), signInErrorText(r.error!))));
++        if (r.code) {
++          const session = await request<ApiSession>('POST', '/api/auth/exchange', { code: r.code, verifier: pair.verifier });
++          await setSession(session);
++          return finish(() => resolve(session));
++        }
++        if (r.linkcode) {
++          await request('POST', '/api/auth/link/finish', { code: r.linkcode, verifier: pair.verifier });
++          const me = await auth.me();
++          return finish(() => resolve(me));
++        }
++        if (r.linked) {
++          const me = await auth.me();
++          return finish(() => resolve(me));
++        }
++      } catch (err) {
++        // a sign-in the server no longer knows (expired) or refused: say so; a network blip: try again
++        if (err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 429) {
++          return finish(() => reject(err));
++        }
++      }
++      if (Date.now() - started > OFFICE_GIVE_UP_MS || (backAt && Date.now() - backAt > OFFICE_BACK_GRACE_MS)) return cancel();
++      timer = setTimeout(() => void poll(), OFFICE_POLL_MS);
++    };
++    timer = setTimeout(() => void poll(), OFFICE_POLL_MS);
++  });
++}
++
+ async function oauth(provider: OAuthProvider, opts: { scopes?: GoogleService[]; link?: boolean; returnTo?: string }) {
+   const scopes = opts.scopes?.join(',');
++  if (isOffice) return officeOauth(provider, scopes, Boolean(opts.link || (scopes && api.session)));
+   if (!usesBearer()) {
+     // Web, same origin: the server sets the cookie and redirects back into the app.
+     const url = startUrl(provider, { scopes, link: opts.link ? '1' : undefined, return: opts.returnTo });
+diff --git a/app/src/core/api/index.ts b/app/src/core/api/index.ts
+index 1a17097..21caf46 100644
+--- a/app/src/core/api/index.ts
++++ b/app/src/core/api/index.ts
+@@ -1,5 +1,5 @@
+ export { api, request, ApiError, isOffline, type RequestOptions } from './client';
+-export { auth, handleDeepLink, listenForDeepLinks, signInErrorText, usesBearer, type GoogleService } from './auth';
++export { auth, handleDeepLink, listenForDeepLinks, officeSignInHere, signInErrorText, usesBearer, type GoogleService } from './auth';
+ export { sync, readLocalDoc, type JoinChoice, type SyncNotice, type SyncState, type SyncStatus } from './sync';
+ export type { JoinAdds } from './merge';
+ export {
+diff --git a/app/src/core/api/online.ts b/app/src/core/api/online.ts
+index 399dabf..fd66209 100644
+--- a/app/src/core/api/online.ts
++++ b/app/src/core/api/online.ts
+@@ -1,7 +1,7 @@
+ // The hosted Host-Caster service (online edition): email sign-in codes, Sign in with Apple, plans (Stripe Checkout and
+ // Customer Portal, opened in the browser), usage meters and the admin summary. Self-hosted servers have none of it.
+ import { kvDelete, kvGet, kvSet } from '../db/kv';
+-import { isDesktop, isNative, openAuthUrl, sellsPlans } from '../native';
++import { isDesktop, isNative, isOffice, openAuthUrl, sellsPlans } from '../native';
+ import type { ApiSession, PlanInfo } from '../types';
+ import { api, request } from './client';
+ import { auth, usesBearer } from './auth';
+@@ -103,14 +103,14 @@ export const online = {
+   /** Opens Stripe Checkout for a new plan (this tab on web, the browser on phones and computers). from = where it returns. */
+   async checkout(plan: PlanId, from: 'plans' | 'settings' = 'settings'): Promise<void> {
+     if (!sellsPlans) throw new Error('Plans are not sold in this app.');
+-    const { url } = await request<{ url: string }>('POST', '/api/billing/checkout', { plan, app: isNative || isDesktop, from });
++    const { url } = await request<{ url: string }>('POST', '/api/billing/checkout', { plan, app: billingApp(), from });
+     await openExternal(url);
+   },
+ 
+   /** The Stripe Customer Portal: change plan, card or cancel (cancel = at the end of the period). */
+   async portal(opts: { flow?: 'cancel' | 'change'; plan?: PlanId } = {}): Promise<void> {
+     if (!sellsPlans) throw new Error('Plan changes are not available in this app.');
+-    const { url } = await request<{ url: string }>('POST', '/api/billing/portal', { ...opts, app: isNative || isDesktop });
++    const { url } = await request<{ url: string }>('POST', '/api/billing/portal', { ...opts, app: billingApp() });
+     await openExternal(url);
+   },
+ 
+@@ -149,10 +149,23 @@ export const online = {
+   },
+ };
+ 
++/**
++ * Where Checkout and the plan portal end: the apps (hostcaster://billing), My Virtual Office (a page that sends people
++ * back to the office, servers 0.1.27+; an older server ends on its web app), or this web page itself.
++ */
++function billingApp(): boolean | 'office' {
++  if (isOffice) return api.config?.office?.billing ? 'office' : false;
++  return isNative || isDesktop;
++}
++
+ async function openExternal(url: string): Promise<void> {
+-  // the desktop app: Stripe opens in the system browser and hands back with hostcaster://billing, like the phones
++  // the desktop app: Stripe opens in the system browser and hands back with hostcaster://billing, like the phones;
++  // My Virtual Office: a new tab, and coming back to the office reads the plan again
+   if (isNative || isDesktop) await openAuthUrl(url);
+-  else window.location.assign(url);
++  else if (isOffice) {
++    handedOffAt = Date.now();
++    await openAuthUrl(url);
++  } else window.location.assign(url);
+ }
+ 
+ /** "about 430 hours" style text for a meter. */
+diff --git a/app/src/core/devices/bridges/sw.test.ts b/app/src/core/devices/bridges/sw.test.ts
+index 250d7b1..c741214 100644
+--- a/app/src/core/devices/bridges/sw.test.ts
++++ b/app/src/core/devices/bridges/sw.test.ts
+@@ -128,6 +128,16 @@ class FakeContainer implements SwMessageSource {
+   };
+ }
+ 
++describe('sw-remote.js under My Virtual Office (a worker scoped to the app folder)', () => {
++  it('serves <scope>_hc_remote/ and still reads the device and song', () => {
++    const office = loadRemote({ registration: { scope: 'https://office.example:8085/apps/hostcaster/' } } as never);
++    expect(office.PREFIX).toBe('/apps/hostcaster/_hc_remote/');
++    expect(office.parseRemotePath('/apps/hostcaster/_hc_remote/dev%201/song-2')).toEqual({ device: 'dev 1', song: 'song-2' });
++    expect(office.parseRemotePath('/_hc_remote/dev/song')).toBeNull();
++    expect(loadRemote({}).PREFIX).toBe('/_hc_remote/');
++  });
++});
++
+ describe('sw-remote.js helpers', () => {
+   it('parseRemotePath reads /_hc_remote/<deviceId>/<songId>, decoded', () => {
+     expect(hc.parseRemotePath('/_hc_remote/dev-1/s123')).toEqual({ device: 'dev-1', song: 's123' });
+diff --git a/app/src/core/devices/bridges/sw.ts b/app/src/core/devices/bridges/sw.ts
+index 42e22b0..8da107c 100644
+--- a/app/src/core/devices/bridges/sw.ts
++++ b/app/src/core/devices/bridges/sw.ts
+@@ -6,6 +6,7 @@
+ // Watchdog: when bytes wait in the worker and no credit came for 45 s, the page asks {ping: n} on the port; a worker
+ // that does not answer {pong: n} within 5 s is gone (stopped, crashed), and the read is cancelled, so the other device
+ // does not keep a stream open for nobody.
++import { isOffice } from '../../native/office';
+ import type { RangeRequest, RangeSink } from '../types';
+ 
+ export type RangeHandler = (req: RangeRequest, sink: RangeSink, signal: AbortSignal) => Promise<void>;
+@@ -58,7 +59,9 @@ function serviceWorker(): ServiceWorkerContainer | undefined {
+ 
+ /** The URL a media element plays for a song on another device (the service worker answers it). */
+ export function swRemoteUrl(deviceId: string, songId: string): string {
+-  return '/_hc_remote/' + encodeURIComponent(deviceId) + '/' + encodeURIComponent(songId);
++  // My Virtual Office serves the app (and its worker, sw-office.js) under /apps/hostcaster/: the song is there too
++  const base = isOffice && typeof document !== 'undefined' ? new URL('./', document.baseURI).pathname : '/';
++  return `${base}_hc_remote/` + encodeURIComponent(deviceId) + '/' + encodeURIComponent(songId);
+ }
+ 
+ /**
+diff --git a/app/src/core/devices/index.ts b/app/src/core/devices/index.ts
+index ad4ad39..2308361 100644
+--- a/app/src/core/devices/index.ts
++++ b/app/src/core/devices/index.ts
+@@ -5,7 +5,7 @@ import { api } from '../api/client';
+ import { sync } from '../api/sync';
+ import { setSyncKeySource, syncKeysChanged } from '../api/syncLock';
+ import { devicePlatform } from '../library/device/scanners';
+-import { desktop, desktopOsName, hasPlugin, isDesktop, isNative, onForeground, platform } from '../native';
++import { desktop, desktopOsName, hasPlugin, isDesktop, isNative, isOffice, onForeground, platform } from '../native';
+ import { createDevicesClient } from './api';
+ import type { ArtFetcher } from './catalog';
+ import { cryptoSupported } from './crypto';
+@@ -91,6 +91,8 @@ async function defaultName(): Promise<string> {
+   } catch {
+     // the plain names below
+   }
++  // My Virtual Office: the name its notice asks people to approve on their phone or computer (ui/office)
++  if (isOffice) return `My Virtual Office (${browserDeviceName()})`;
+   return browserDeviceName();
+ }
+ 
+diff --git a/app/src/core/library/device/office.ts b/app/src/core/library/device/office.ts
+new file mode 100644
+index 0000000..7b5a876
+--- /dev/null
++++ b/app/src/core/library/device/office.ts
+@@ -0,0 +1,85 @@
++// My Virtual Office: music folders on the computer the office runs on (core/native/office.ts). The office lists the
++// files and serves them at <office>/api/apps/hostcaster/music/file/<folder>/<path> with byte ranges, like the desktop
++// app's app://host-caster/_device/; tags come from the first bytes of each new or changed file, as there. Folders are
++// added in the office's own folder chooser (Full access in the office), so everyone using the office hears the same
++// music. Track.ref: 'office:<folder id>/<path in the folder>'.
++import { officeMusic, officeMusicFileUrl, type OfficeMusicFile, type OfficeMusicFolder } from '../../native/office';
++import { readSongMetaFromHead } from '../metadata';
++import { fromDesktop, gapsOf, tagBytes } from './desktop';
++import type { DeviceRoot, DeviceScanner, DeviceSong, ScanGaps } from './types';
++
++const PREFIX = 'office:';
++const FIRST_BYTES = 128 * 1024;
++
++const root = (f: OfficeMusicFolder): DeviceRoot => ({ id: f.id, label: f.path });
++const toOffice = (ref: string): string => (ref.startsWith('desktop:') ? `${PREFIX}${ref.slice('desktop:'.length)}` : ref);
++
++/** A file the office found, as a song of this library (the desktop app's shape, 'office:' refs). */
++export function fromOffice(f: OfficeMusicFile, folders: Map<string, string>): DeviceSong {
++  const song = fromDesktop(f, folders);
++  return { ...song, ref: toOffice(song.ref) };
++}
++
++/** The office's scan problems as 'office:' ref prefixes. */
++export function officeGaps(problems: { folder: string; rel: string; file?: boolean }[], folders: Map<string, string>): ScanGaps {
++  const g = gapsOf(problems, folders);
++  return { unreachable: g.unreachable.map(toOffice), missing: g.missing };
++}
++
++/** 'office:<folder id>/<rel>' -> where the office serves the file */
++export function officeUrlOf(ref: string): string {
++  const rest = ref.slice(PREFIX.length);
++  const slash = rest.indexOf('/');
++  return officeMusicFileUrl(rest.slice(0, slash), rest.slice(slash + 1));
++}
++
++async function readRange(url: string, from: number, to: number): Promise<Uint8Array> {
++  const res = await fetch(url, { headers: { Range: `bytes=${from}-${to}` }, credentials: 'same-origin' });
++  if (!res.ok) throw new Error(`could not read ${url}`);
++  return new Uint8Array(await res.arrayBuffer());
++}
++
++async function folderMap(): Promise<Map<string, string>> {
++  return new Map((await officeMusic.folders()).map((f) => [f.id, f.path]));
++}
++
++export const officeScanner: DeviceScanner = {
++  platform: 'office',
++  access: async () => ((await officeMusic.folders()).length ? 'granted' : 'prompt'),
++  requestAccess: async () => ((await officeMusic.folders()).length ? 'granted' : 'prompt'),
++  scan: async () => {
++    const folders = await folderMap();
++    return (await officeMusic.scanReport()).files.map((f) => fromOffice(f, folders));
++  },
++  scanFull: async () => {
++    const folders = await folderMap();
++    const r = await officeMusic.scanReport();
++    return { songs: r.files.map((f) => fromOffice(f, folders)), gaps: officeGaps(r.problems, folders), unsupported: r.unsupported ?? [] };
++  },
++  readTags: async (song) => {
++    const url = officeUrlOf(song.ref);
++    let head: Uint8Array;
++    try {
++      const first = await readRange(url, 0, Math.min(FIRST_BYTES, Math.max(1, song.size)) - 1);
++      const want = tagBytes(song.name, first, song.size || first.length);
++      if (want > first.length) {
++        const rest = await readRange(url, first.length, want - 1);
++        head = new Uint8Array(first.length + rest.length);
++        head.set(first);
++        head.set(rest, first.length);
++      } else head = first;
++    } catch {
++      throw new Error(`${song.name} could not be read`);
++    }
++    const meta = await readSongMetaFromHead(head, song, url);
++    const { picture, ...tags } = meta;
++    return { ...song, ...tags, needsTags: false, picture };
++  },
++  url: async (ref) => officeUrlOf(ref),
++  roots: async () => (await officeMusic.folders()).map(root),
++  addRoot: async () => {
++    const f = await officeMusic.addFolder();
++    return f ? root(f) : undefined;
++  },
++  removeRoot: (id) => officeMusic.removeFolder(id),
++};
+diff --git a/app/src/core/library/device/scanners.ts b/app/src/core/library/device/scanners.ts
+index 34e7244..f9a804c 100644
+--- a/app/src/core/library/device/scanners.ts
++++ b/app/src/core/library/device/scanners.ts
+@@ -1,12 +1,12 @@
+-// Which scanner this app has: Android (MediaStore), the desktop app (music folders), or Chrome/Edge on a computer (a
+-// folder the browser keeps access to). Elsewhere (Safari, Firefox, phone browsers, iPhone) there is none and the option
+-// stays hidden. Scanners load on first use.
+-import { desktop, hasPlugin, isDesktop, isNative, platform } from '../../native';
++// Which scanner this app has: Android (MediaStore), the desktop app (music folders), Chrome/Edge on a computer (a
++// folder the browser keeps access to), or My Virtual Office (the music folders of the computer it runs on). Elsewhere
++// (Safari, Firefox, phone browsers, iPhone) there is none and the option stays hidden. Scanners load on first use.
++import { desktop, hasPlugin, isDesktop, isNative, isOffice, platform } from '../../native';
+ import type { DevicePlatform, DeviceScanner } from './types';
+ 
+ /** Chrome and Edge on a computer: a folder picker whose access the browser can keep. */
+ export function webFoldersSupported(): boolean {
+-  if (typeof window === 'undefined' || isNative || isDesktop) return false;
++  if (typeof window === 'undefined' || isNative || isDesktop || isOffice) return false;
+   const w = window as unknown as { showDirectoryPicker?: unknown; isSecureContext?: boolean };
+   let top = true;
+   try {
+@@ -21,6 +21,7 @@ export function webFoldersSupported(): boolean {
+ export function devicePlatform(): DevicePlatform | undefined {
+   if (isNative) return platform === 'android' && hasPlugin('HostCasterDeviceMusic') ? 'android' : undefined;
+   if (isDesktop) return desktop?.music ? 'desktop' : undefined;
++  if (isOffice) return 'office';
+   return webFoldersSupported() ? 'web' : undefined;
+ }
+ 
+@@ -34,6 +35,8 @@ export async function scannerFor(p: string | undefined = devicePlatform()): Prom
+       return (await import('./desktop')).desktopScanner;
+     case 'web':
+       return (await import('./web')).webScanner;
++    case 'office':
++      return (await import('./office')).officeScanner;
+     default:
+       return undefined;
+   }
+diff --git a/app/src/core/library/device/types.ts b/app/src/core/library/device/types.ts
+index 0c9ebf7..81a96e4 100644
+--- a/app/src/core/library/device/types.ts
++++ b/app/src/core/library/device/types.ts
+@@ -1,8 +1,9 @@
+ // Music already on this device, added to the library as references to the files where they are (no copy, no upload).
+-// One scanner per platform: Android (MediaStore), the desktop app (music folders) and Chrome/Edge (a folder the
+-// browser keeps access to). Device songs never sync to other devices (TrackSource 'device', not in SYNCED_SOURCES).
++// One scanner per platform: Android (MediaStore), the desktop app (music folders), Chrome/Edge (a folder the browser
++// keeps access to) and My Virtual Office (music folders of the computer the office runs on). Device songs never sync to
++// other devices (TrackSource 'device', not in SYNCED_SOURCES).
+ 
+-export type DevicePlatform = 'android' | 'desktop' | 'web';
++export type DevicePlatform = 'android' | 'desktop' | 'web' | 'office';
+ 
+ /** Access to the music: Android's audio permission, or the browser's permission for a stored folder. */
+ export type DeviceAccess = 'granted' | 'prompt' | 'denied' | 'blocked' | 'unsupported';
+diff --git a/app/src/core/native/index.ts b/app/src/core/native/index.ts
+index fbf1365..31099ac 100644
+--- a/app/src/core/native/index.ts
++++ b/app/src/core/native/index.ts
+@@ -47,4 +47,18 @@ export {
+   type DesktopUpdateCheck,
+   type DesktopWindowState,
+ } from './desktop';
++export {
++  isOffice,
++  inOfficeWindow,
++  officeConfig,
++  officeFetch,
++  officeMusic,
++  officeMusicFileUrl,
++  officeRequest,
++  officeUpdates,
++  openOfficeSettings,
++  OfficeError,
++  type OfficeConfig,
++  type OfficeUpdate,
++} from './office';
+ export type { MediaActionEvent, MediaActionName, MediaActionReason, FocusState } from './plugin';
+diff --git a/app/src/core/native/links.ts b/app/src/core/native/links.ts
+index e68a536..162a2f1 100644
+--- a/app/src/core/native/links.ts
++++ b/app/src/core/native/links.ts
+@@ -2,16 +2,24 @@
+ import { App } from '@capacitor/app';
+ import { Browser } from '@capacitor/browser';
+ import { desktop } from './desktop';
++import { isOffice } from './office';
+ import { isNative, platform } from './platform';
+ 
+ export const APP_SCHEME = 'hostcaster';
+ 
+-/** Native: in-app browser tab (Custom Tabs / SFSafariViewController). Desktop: the system browser. Web: same-window navigation. */
++/**
++ * Native: in-app browser tab (Custom Tabs / SFSafariViewController). Desktop: the system browser. My Virtual Office: a
++ * new tab (the office's window must stay where it is). Web: same-window navigation.
++ */
+ export async function openAuthUrl(url: string): Promise<void> {
+   if (desktop) {
+     await desktop.openExternal(url);
+     return;
+   }
++  if (isOffice) {
++    if (typeof window !== 'undefined') window.open(url, '_blank', 'noopener');
++    return;
++  }
+   if (isNative) {
+     await Browser.open({ url, presentationStyle: 'popover', toolbarColor: '#0a0a0b' });
+     return;
+diff --git a/app/src/core/native/office.test.ts b/app/src/core/native/office.test.ts
+new file mode 100644
+index 0000000..c5da97d
+--- /dev/null
++++ b/app/src/core/native/office.test.ts
+@@ -0,0 +1,76 @@
++// My Virtual Office (core/native/office.ts): which calls go through the office, where its API is, the outside level
++// on the mixer, and the office's music references.
++import { describe, expect, it } from 'vitest';
++import { Mixer } from '../player/mixer';
++import { officeGaps, fromOffice, officeUrlOf } from '../library/device/office';
++import { isHomeNetworkHost, officeMusicFileUrl, officeUrl } from './office';
++
++describe('office: home network addresses', () => {
++  it('private, loopback, link-local, Tailscale and local names are home network', () => {
++    for (const h of ['localhost', '127.0.0.1', '10.1.2.3', '172.16.0.9', '172.31.255.1', '192.168.86.68', '169.254.1.1', '100.64.0.1', '100.127.9.9', '::1', '[::1]', 'fd12::1', 'fe80::1', 'nas.local', 'box.lan', 'x.home.arpa']) {
++      expect(isHomeNetworkHost(h), h).toBe(true);
++    }
++  });
++  it('public addresses and names are not', () => {
++    for (const h of ['8.8.8.8', '172.32.0.1', '100.128.0.1', '11.0.0.1', 'api.openai.com', 'app.host-caster.com', '2001:4860::8888']) {
++      expect(isHomeNetworkHost(h), h).toBe(false);
++    }
++  });
++});
++
++describe('office: its API next to the app', () => {
++  it('resolves from where the app is served (any base path)', () => {
++    // the test document is not the office page: officeUrl falls back to a fixed base
++    expect(officeUrl('config')).toMatch(/\/api\/apps\/hostcaster\/config$/);
++    expect(officeUrl('/music/scan')).toMatch(/\/api\/apps\/hostcaster\/music\/scan$/);
++  });
++  it('encodes music file paths piece by piece', () => {
++    const u = officeMusicFileUrl('f1', 'Rock & Roll/01 #1 Song?.mp3');
++    expect(u).toMatch(/\/api\/apps\/hostcaster\/music\/file\/f1\/Rock%20%26%20Roll\/01%20%231%20Song%3F\.mp3$/);
++  });
++});
++
++describe('office: music folder songs', () => {
++  const folders = new Map([['abc', '/music/Collection']]);
++  it("files become 'office:' songs named like the desktop app's", () => {
++    const s = fromOffice({ folder: 'abc', rel: 'Jazz/Blue.mp3', size: 1234, modifiedAt: 5 }, folders);
++    expect(s.ref).toBe('office:abc/Jazz/Blue.mp3');
++    expect(s.folder).toBe('Collection/Jazz');
++    expect(s.path).toBe('Collection/Jazz/Blue.mp3');
++    expect(s.mime).toBe('audio/mpeg');
++    expect(s.needsTags).toBe(true);
++    expect(officeUrlOf(s.ref)).toMatch(/\/music\/file\/abc\/Jazz\/Blue\.mp3$/);
++  });
++  it("scan problems become 'office:' prefixes", () => {
++    const g = officeGaps(
++      [
++        { folder: 'abc', rel: '' },
++        { folder: 'abc', rel: 'Jazz' },
++        { folder: 'abc', rel: 'Jazz/x.mp3', file: true },
++      ],
++      folders,
++    );
++    expect(g.unreachable).toEqual(['office:abc/', 'office:abc/Jazz/', 'office:abc/Jazz/x.mp3']);
++    expect(g.missing).toEqual(['/music/Collection']);
++  });
++});
++
++describe('mixer: the outside level (the office, while an agent talks)', () => {
++  it('scales the master without changing the person’s volume, and comes back', () => {
++    const m = new Mixer(null, 0.8);
++    const calls: number[] = [];
++    m.attach({ volume: (v: number) => calls.push(v) } as never);
++    m.setOutside(0.25, 0);
++    expect(m.volume).toBe(0.8);
++    expect(m.heard()).toBeCloseTo(0.2, 5);
++    expect(m.master.target).toBeCloseTo(0.2, 5);
++    m.setVolume(0.4, false, 0);
++    expect(m.heard()).toBeCloseTo(0.1, 5);
++    m.setOutside(1, 0);
++    expect(m.heard()).toBeCloseTo(0.4, 5);
++    m.setVolume(0.4, true, 0);
++    expect(m.heard()).toBe(0);
++    m.setOutside(Number.NaN, 0);
++    expect(m.outside).toBe(1);
++  });
++});
+diff --git a/app/src/core/native/office.ts b/app/src/core/native/office.ts
+new file mode 100644
+index 0000000..914e234
+--- /dev/null
++++ b/app/src/core/native/office.ts
+@@ -0,0 +1,254 @@
++// My Virtual Office: Host-Caster built into the office, in a window of its own. The office serves this web app (built
++// with VITE_HOSTCASTER_SHELL=office, relative paths: app/scripts/build-office.mjs) at /apps/hostcaster/ and shows it in
++// a frame of its page (same origin). Like the desktop app's preload, the office adds what a web page cannot do:
++//   - the music folders of the computer the office runs on (served by the office with byte ranges: 'office' songs);
++//   - calls to AI and voices at addresses on the home network (the office passes them on, like the desktop helper);
++//   - updates of this copy (the office downloads and checks a new one from host-caster.com, then reloads this frame).
++// Everything else (account, plans, sync, stations, hosts) is the web app talking to its Host-Caster server with a
++// bearer session, as the phone and desktop apps do.
++//
++// The office answers at <office>/api/apps/hostcaster/* with its own session (same origin, the office's access rules).
++// The page around this one (window.parent, same origin) shows the Host-Caster icon: this app posts what plays
++// ('status') and the office asks it to play quieter while one of its agents talks ('duck'). Messages carry
++// source 'hostcaster' (from here) or 'vo' (from the office) and are taken only from this origin and that window.
++
++export const isOffice: boolean = import.meta.env.VITE_HOSTCASTER_SHELL === 'office';
++
++/** the protocol of the messages between this app and the office page (both sides check it) */
++export const OFFICE_PROTOCOL = 1;
++
++export class OfficeError extends Error {
++  override name = 'OfficeError';
++  constructor(
++    readonly status: number,
++    readonly code: string,
++    message: string,
++  ) {
++    super(message);
++  }
++}
++
++/** The office's address for this app's calls: /api/apps/hostcaster/<path> next to /apps/hostcaster/ (any base path). */
++export function officeUrl(path: string): string {
++  const base = typeof document !== 'undefined' ? document.baseURI : 'http://office.invalid/apps/hostcaster/';
++  return new URL(`../../api/apps/hostcaster/${path.replace(/^\/+/, '')}`, base).href;
++}
++
++/** A call to the office (JSON both ways). Its errors arrive as { error: { code, message } }. */
++export async function officeRequest<T>(method: string, path: string, body?: unknown, opts: { timeoutMs?: number } = {}): Promise<T> {
++  const ctl = new AbortController();
++  const timer = setTimeout(() => ctl.abort(), opts.timeoutMs ?? 20_000);
++  let res: Response;
++  try {
++    res = await fetch(officeUrl(path), {
++      method,
++      headers: body === undefined ? { accept: 'application/json' } : { accept: 'application/json', 'content-type': 'application/json' },
++      body: body === undefined ? undefined : JSON.stringify(body),
++      credentials: 'same-origin',
++      cache: 'no-store',
++      signal: ctl.signal,
++    });
++  } catch {
++    throw new OfficeError(0, 'offline', 'My Virtual Office is not answering. Check that it is running.');
++  } finally {
++    clearTimeout(timer);
++  }
++  const data = (await res.json().catch(() => ({}))) as { error?: { code?: string; message?: string } | string };
++  if (!res.ok) {
++    const err = typeof data.error === 'object' ? data.error : { message: data.error };
++    throw new OfficeError(res.status, err?.code || 'office_error', err?.message || `My Virtual Office answered ${res.status}`);
++  }
++  return data as T;
++}
++
++// ---- what the office offers ----------------------------------------------------------------------------------------
++
++export interface OfficeUpdate {
++  /** the version this copy is */
++  current: string;
++  /** the newest office copy host-caster.com offers (when it was read) */
++  latest?: string;
++  available: boolean;
++  notes: string[];
++  checkedAt?: number;
++  /** the last check failed (plain words) */
++  error?: string;
++  /** an update is being downloaded or installed */
++  installing?: boolean;
++}
++
++export interface OfficeConfig {
++  /** My Virtual Office's own version */
++  office: string;
++  /** this person may change the office's Host-Caster settings (music folders, updates): Full access in the office */
++  manage: boolean;
++  music: { folders: number };
++  /** the office passes calls to AI and voices on the home network (Full access) */
++  relay: boolean;
++  update?: OfficeUpdate;
++}
++
++let configCache: { at: number; value: OfficeConfig } | undefined;
++
++/** The office's answer about this app (kept 30 s). */
++export async function officeConfig(force = false): Promise<OfficeConfig> {
++  if (!force && configCache && Date.now() - configCache.at < 30_000) return configCache.value;
++  const value = await officeRequest<OfficeConfig>('GET', 'config');
++  configCache = { at: Date.now(), value };
++  return value;
++}
++
++// ---- music folders of the computer the office runs on ---------------------------------------------------------------
++
++export interface OfficeMusicFolder {
++  id: string;
++  path: string;
++}
++
++export interface OfficeMusicFile {
++  folder: string;
++  rel: string;
++  size: number;
++  modifiedAt: number;
++}
++
++export interface OfficeScanReport {
++  files: OfficeMusicFile[];
++  problems: { folder: string; rel: string; code: string; file?: boolean }[];
++  unsupported?: { folder: string; ext: string; count: number }[];
++}
++
++export const officeMusic = {
++  async folders(): Promise<OfficeMusicFolder[]> {
++    return (await officeRequest<{ folders: OfficeMusicFolder[] }>('GET', 'music/folders')).folders;
++  },
++  /** The office's folder chooser (Full access there): the chosen folder, or null (cancelled or not allowed). */
++  addFolder(): Promise<OfficeMusicFolder | null> {
++    return askOffice<{ folder: OfficeMusicFolder | null }>('pick-folder', {}, 30 * 60_000).then((r) => r.folder ?? null);
++  },
++  async removeFolder(id: string): Promise<void> {
++    await officeRequest('DELETE', `music/folders/${encodeURIComponent(id)}`);
++  },
++  scanReport(): Promise<OfficeScanReport> {
++    return officeRequest<OfficeScanReport>('GET', 'music/scan', undefined, { timeoutMs: 10 * 60_000 });
++  },
++};
++
++/** The address a song file of a music folder plays from (the office answers byte ranges). */
++export function officeMusicFileUrl(folder: string, rel: string): string {
++  return officeUrl(`music/file/${encodeURIComponent(folder)}/${rel.split('/').map(encodeURIComponent).join('/')}`);
++}
++
++// ---- AI and voices on the home network --------------------------------------------------------------------------------
++
++/** 10.x, 172.16-31.x, 192.168.x, 100.64-127.x (Tailscale and other carrier-grade NAT), loopback, link-local, .local */
++export function isHomeNetworkHost(host: string): boolean {
++  const h = host.replace(/^\[|\]$/g, '').toLowerCase();
++  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.lan') || h.endsWith('.home.arpa')) return true;
++  if (h === '::1' || h.startsWith('fe80:') || h.startsWith('fc') || h.startsWith('fd')) return true;
++  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
++  if (!m) return false;
++  const [a, b] = [Number(m[1]), Number(m[2])];
++  return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
++}
++
++/**
++ * fetch() for brains and voices that leave from this device: an address on the home network (or plain http, which a
++ * page served over https may not call) goes through the office, which reaches it from the computer it runs on; any
++ * other address is called from here.
++ */
++export function officeFetch(input: string | URL, init: RequestInit = {}): Promise<Response> {
++  const url = String(input);
++  let target: URL;
++  try {
++    target = new URL(url);
++  } catch {
++    return fetch(input, init);
++  }
++  const sameOrigin = typeof location !== 'undefined' && target.origin === location.origin;
++  const viaOffice = !sameOrigin && (target.protocol === 'http:' || isHomeNetworkHost(target.hostname));
++  if (!isOffice || !viaOffice) return fetch(input, init);
++  return fetch(officeUrl(`relay?url=${encodeURIComponent(url)}`), { ...init, credentials: 'same-origin', cache: 'no-store' });
++}
++
++// ---- updates of this copy ---------------------------------------------------------------------------------------------
++
++export const officeUpdates = {
++  /** Asks the office (which asks host-caster.com at most every few hours, or now with `now`). */
++  check: (now = false) => officeRequest<OfficeUpdate>('GET', `update${now ? '?now=1' : ''}`, undefined, { timeoutMs: 60_000 }),
++  /** Full access in the office: downloads, checks and puts the new copy in place; the office then reloads this frame. */
++  install: () => officeRequest<{ ok: boolean; version: string }>('POST', 'update/install', {}, { timeoutMs: 10 * 60_000 }),
++};
++
++// ---- the office page around this one ------------------------------------------------------------------------------------
++
++function officePage(): Window | undefined {
++  if (typeof window === 'undefined' || window.parent === window) return undefined;
++  try {
++    // same origin only: the office serves this app itself
++    return window.parent.location.origin === window.location.origin ? window.parent : undefined;
++  } catch {
++    return undefined;
++  }
++}
++
++/** Host-Caster opened inside the office's window (not on its own in a tab). */
++export const inOfficeWindow = (): boolean => isOffice && Boolean(officePage());
++
++/** Posts a message to the office page (no-op when this app is not inside it). */
++export function postToOffice(type: string, data: Record<string, unknown> = {}): void {
++  const page = officePage();
++  if (!page) return;
++  page.postMessage({ ...data, source: 'hostcaster', protocol: OFFICE_PROTOCOL, type }, window.location.origin);
++}
++
++type Handler = (data: Record<string, unknown>) => void;
++const handlers = new Map<string, Set<Handler>>();
++let listening = false;
++
++function listen(): void {
++  if (listening || typeof window === 'undefined') return;
++  listening = true;
++  window.addEventListener('message', (e: MessageEvent) => {
++    const page = officePage();
++    if (!page || e.source !== page || e.origin !== window.location.origin) return;
++    const data = e.data as Record<string, unknown> | null;
++    if (!data || typeof data !== 'object' || data.source !== 'vo' || typeof data.type !== 'string') return;
++    for (const h of handlers.get(data.type) ?? []) h(data);
++  });
++}
++
++/** Listens to the office's messages of one type; returns the stop function. */
++export function onOffice(type: string, cb: Handler): () => void {
++  listen();
++  let set = handlers.get(type);
++  if (!set) handlers.set(type, (set = new Set()));
++  set.add(cb);
++  return () => set.delete(cb);
++}
++
++let askSeq = 0;
++/** A question to the office page that it answers with `${type}:answer` and the same id. */
++function askOffice<T>(type: string, data: Record<string, unknown>, timeoutMs: number): Promise<T> {
++  if (!officePage()) return Promise.reject(new OfficeError(0, 'not_in_office', 'Open Host-Caster from My Virtual Office to do this.'));
++  const id = `${Date.now().toString(36)}-${++askSeq}`;
++  return new Promise<T>((resolve, reject) => {
++    const timer = setTimeout(() => {
++      off();
++      reject(new OfficeError(0, 'timeout', 'My Virtual Office did not answer. Try again.'));
++    }, timeoutMs);
++    const off = onOffice(`${type}:answer`, (msg) => {
++      if (msg.id !== id) return;
++      clearTimeout(timer);
++      off();
++      if (typeof msg.error === 'string' && msg.error) reject(new OfficeError(403, String(msg.code || 'refused'), msg.error));
++      else resolve(msg as T);
++    });
++    postToOffice(type, { ...data, id });
++  });
++}
++
++/** Opens the office's own settings for Host-Caster (music folders, updates, the icon). */
++export function openOfficeSettings(): void {
++  postToOffice('open-settings');
++}
+diff --git a/app/src/core/office/shell.ts b/app/src/core/office/shell.ts
+new file mode 100644
+index 0000000..73ebf4c
+--- /dev/null
++++ b/app/src/core/office/shell.ts
+@@ -0,0 +1,64 @@
++// Host-Caster inside My Virtual Office (core/native/office.ts): what this app tells the office page and what it takes
++// from it. The office shows the Host-Caster icon in its corner and makes it glow while music plays and brighter while a
++// host talks ('status'); while one of the office's own agents speaks it asks Host-Caster to play quieter ('duck').
++// Started once at boot (main.tsx); nothing happens outside the office build or outside the office's window.
++import { inOfficeWindow, isOffice, onOffice, postToOffice } from '../native/office';
++import { player } from '../player';
++import { radio } from '../radio';
++
++export interface OfficeStatus {
++  /** music is playing (or a host is on air between songs) */
++  playing: boolean;
++  /** a host is talking right now (a break on air, or a voice line) */
++  talking: boolean;
++  title?: string;
++  artist?: string;
++  version: string;
++}
++
++/** What the office is told right now (exported for tests). */
++export function officeStatus(): OfficeStatus {
++  const p = player.state;
++  const r = radio.state;
++  let voice = false;
++  try {
++    voice = player.levels().voicePlaying;
++  } catch {
++    voice = false;
++  }
++  const talking = r.phase === 'talking' || voice;
++  return {
++    playing: p.status === 'playing' || talking,
++    talking,
++    ...(p.track ? { title: p.track.title, artist: p.track.artist } : {}),
++    version: __APP_VERSION__,
++  };
++}
++
++let started = false;
++
++export function startOfficeShell(): void {
++  if (!isOffice || started || !inOfficeWindow()) return;
++  started = true;
++  let last = '';
++  const send = (force = false) => {
++    const s = officeStatus();
++    const key = JSON.stringify(s);
++    if (!force && key === last) return;
++    last = key;
++    postToOffice('status', { ...s });
++  };
++  player.on('state', () => send());
++  radio.on('state', () => send());
++  // voice lines outside a break (a call with a host) start and end without a player state change: look every second
++  setInterval(() => send(), 1000);
++  // the office page (re)asks: after it loaded, or after it put the window back
++  onOffice('hello', () => send(true));
++  onOffice('duck', (m) => {
++    const level = typeof m.level === 'number' ? m.level : 1;
++    const ms = typeof m.ms === 'number' && m.ms >= 0 && m.ms <= 5000 ? m.ms : 400;
++    player.setOutsideLevel(level, ms);
++  });
++  postToOffice('ready', { version: __APP_VERSION__ });
++  send(true);
++}
+diff --git a/app/src/core/player/mixer.ts b/app/src/core/player/mixer.ts
+index 0fce5a2..0d0922a 100644
+--- a/app/src/core/player/mixer.ts
++++ b/app/src/core/player/mixer.ts
+@@ -32,6 +32,11 @@ export class Mixer {
+   private timer?: ReturnType<typeof setInterval>;
+   volume: number;
+   muted = false;
++  /**
++   * A level the app's surroundings set over the person's volume (My Virtual Office plays Host-Caster quieter while one
++   * of its agents talks): 0..1, 1 = as the person set it. Never saved, never shown on the volume slider.
++   */
++  outside = 1;
+ 
+   constructor(
+     private graph: AudioGraph | null,
+@@ -73,7 +78,18 @@ export class Mixer {
+   setVolume(volume: number, muted = this.muted, ms = 120): void {
+     this.volume = Math.max(0, Math.min(1, volume));
+     this.muted = muted;
+-    this.rampMaster(this.muted ? 0 : this.volume, ms);
++    this.rampMaster(this.heard(), ms);
++  }
++
++  /** See `outside`. */
++  setOutside(level: number, ms = 400): void {
++    this.outside = Number.isFinite(level) ? Math.max(0, Math.min(1, level)) : 1;
++    this.rampMaster(this.heard(), ms);
++  }
++
++  /** the master level: the person's volume (0 when muted) times the outside level */
++  heard(): number {
++    return this.muted ? 0 : this.volume * this.outside;
+   }
+ 
+   setDuck(level: number, ms: number): void {
+diff --git a/app/src/core/player/player.ts b/app/src/core/player/player.ts
+index dd1a040..83b2cd7 100644
+--- a/app/src/core/player/player.ts
++++ b/app/src/core/player/player.ts
+@@ -288,12 +288,20 @@ export class Player {
+     this.set({ ducked: false });
+   }
+ 
++  /**
++   * The level the app's surroundings set over the person's volume (My Virtual Office, while one of its agents talks):
++   * 0..1, ramped; music and voices alike. Not saved and not shown on the volume slider.
++   */
++  setOutsideLevel(level: number, rampMs = 400): void {
++    this.mixer.setOutside(level, rampMs);
++  }
++
+   /** Play a voice clip over the music; resolves when it finishes (or is stopped). */
+   async playVoice(src: Blob | string, onCompleted?: () => void): Promise<void> {
+     this.voiceChannel ??= new VoiceChannel(
+       this.graph,
+       () => this.holds.activity(),
+-      () => (this.mixer.muted ? 0 : this.mixer.volume),
++      () => this.mixer.heard(),
+     );
+     this.holds.activity();
+     await this.voiceChannel.play(src,onCompleted);
+@@ -307,7 +315,7 @@ export class Player {
+     this.stingChannel ??= new VoiceChannel(
+       this.graph,
+       () => this.holds.activity(),
+-      () => (this.mixer.muted ? 0 : this.mixer.volume),
++      () => this.mixer.heard(),
+     );
+     this.holds.activity();
+     await this.stingChannel.play(src);
+diff --git a/app/src/core/types.ts b/app/src/core/types.ts
+index e6a3335..28f78a4 100644
+--- a/app/src/core/types.ts
++++ b/app/src/core/types.ts
+@@ -975,6 +975,12 @@ export interface ServerConfig {
+   online?: OnlineInfo;
+   /** Your devices: the server passes songs between a person's devices when a direct link fails (older servers: none) */
+   devices?: { relay: boolean };
++  /**
++   * My Virtual Office (servers 0.1.27+): a Google, X or Apple sign-in started in the office finishes there
++   * (/api/auth/office/claim), and Checkout or the plan portal opened from the office ends on a page that sends people
++   * back to it. Older servers leave it out.
++   */
++  office?: { signIn: boolean; billing: boolean };
+ }
+ 
+ export interface PlanInfo {
+diff --git a/app/src/main.tsx b/app/src/main.tsx
+index 3c10b82..5fcf14b 100644
+--- a/app/src/main.tsx
++++ b/app/src/main.tsx
+@@ -2,7 +2,7 @@ import { StrictMode } from 'react';
+ import { createRoot } from 'react-dom/client';
+ import { api } from '@/core/api';
+ import { getSettings, initDb } from '@/core/db';
+-import { isDesktop, isNative, startNativeShell } from '@/core/native';
++import { isDesktop, isNative, isOffice, startNativeShell } from '@/core/native';
+ import { captureSpotifyRedirect } from '@/core/services/spotify/redirect';
+ import { startStores } from '@/state';
+ import { App, BootError } from './App';
+@@ -37,15 +37,25 @@ async function boot() {
+   }
+   // Android/iOS: hide the splash after the first paint, theme the system bars, back button, deep links
+   void startNativeShell({ onBack: handleNativeBack });
++  // My Virtual Office: the icon's glow and the office's "quieter while an agent talks"
++  if (isOffice) void import('@/core/office/shell').then((m) => m.startOfficeShell());
+ }
+ 
+ void boot();
+ 
+ // a browser tab whose screens' files a newer version replaced (the server was updated): reload once, not a dead screen
+-if (import.meta.env.PROD && !isNative && !isDesktop) reloadOnStaleFiles();
++if (import.meta.env.PROD && !isNative && !isDesktop && !isOffice) reloadOnStaleFiles();
+ 
+-// the desktop app has its files inside; no service worker there
+-if (import.meta.env.PROD && !isNative && !isDesktop && 'serviceWorker' in navigator) {
++// My Virtual Office: a worker for Your devices' songs only (they stream from the other device as they play); the office
++// serves whole copies of the app, so nothing is cached
++if (import.meta.env.PROD && isOffice && 'serviceWorker' in navigator) {
++  window.addEventListener('load', () => {
++    navigator.serviceWorker.register('./sw-office.js', { scope: './' }).catch((err: unknown) => console.warn('[hostcaster] sw', err));
++  });
++}
++
++// the desktop app carries its own files; no service worker there
++if (import.meta.env.PROD && !isNative && !isDesktop && !isOffice && 'serviceWorker' in navigator) {
+   window.addEventListener('load', () => {
+     navigator.serviceWorker.register('/sw.js').catch((err: unknown) => console.warn('[hostcaster] sw', err));
+   });
+diff --git a/app/src/state/plan.ts b/app/src/state/plan.ts
+index bef7c34..bc4ae25 100644
+--- a/app/src/state/plan.ts
++++ b/app/src/state/plan.ts
+@@ -81,7 +81,8 @@ export function startPlanStore(): void {
+   if (started || typeof window === 'undefined') return;
+   started = true;
+   const tick = () => void usePlan.getState().refresh();
+-  window.addEventListener('focus', tick);
++  // back to this window (also from the Checkout tab My Virtual Office opened: then the plan is read from Stripe)
++  window.addEventListener('focus', () => void refreshOnReturn());
+   // phones: back from the browser (Custom Tab) or the app switcher; 'focus' does not fire there
+   onForeground(() => void refreshOnReturn());
+   setInterval(tick, 5 * 60_000);
+diff --git a/app/src/ui/library/DeviceMusicSheet.tsx b/app/src/ui/library/DeviceMusicSheet.tsx
+index 99a7fed..88920a6 100644
+--- a/app/src/ui/library/DeviceMusicSheet.tsx
++++ b/app/src/ui/library/DeviceMusicSheet.tsx
+@@ -24,6 +24,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString
+ export function deviceMusicLabel(platform: DeviceMusicState['platform']): string | undefined {
+   if (platform === 'android') return 'Find music on this device';
+   if (platform === 'desktop' || platform === 'web') return 'Add a music folder';
++  if (platform === 'office') return 'Music folders of the office';
+   return undefined;
+ }
+ 
+@@ -31,7 +32,7 @@ export function DeviceMusicSheet({ open }: { open: boolean }) {
+   const s = useDeviceMusic();
+   const [asked, setAsked] = useState(false);
+   const phone = s.platform === 'android';
+-  const folders = s.platform === 'desktop' || s.platform === 'web';
++  const folders = s.platform === 'desktop' || s.platform === 'web' || s.platform === 'office';
+ 
+   // opening: access and folders again, then a fresh look when it is allowed
+   useEffect(() => {
+@@ -152,7 +153,7 @@ export function DeviceMusicSheet({ open }: { open: boolean }) {
+         </>
+       );
+   } else if (folders && !s.roots.length) {
+-    body = <FolderIntro suggested={s.suggested} web={s.platform === 'web'} />;
++    body = <FolderIntro suggested={s.suggested} web={s.platform === 'web'} office={s.platform === 'office'} />;
+     footer = (
+       <>
+         {s.suggested ? (
+@@ -271,17 +272,22 @@ function PhoneAccess({ access, asked }: { access: DeviceMusicState['access']; as
+   );
+ }
+ 
+-function FolderIntro({ suggested, web }: { suggested?: string; web: boolean }) {
++function FolderIntro({ suggested, web, office }: { suggested?: string; web: boolean; office?: boolean }) {
+   return (
+     <div className="aw-devmusic__intro">
+       <span className="aw-devmusic__badge" aria-hidden>
+         <Folder />
+       </span>
+-      <p>Add the folder where you keep your music. Host-Caster plays the songs from there and keeps your library up to date when you add or delete songs.</p>
++      <p>
++        {office
++          ? 'Add a music folder of the computer My Virtual Office runs on. Host-Caster plays the songs from there, on any device you open the office on, and keeps your library up to date.'
++          : 'Add the folder where you keep your music. Host-Caster plays the songs from there and keeps your library up to date when you add or delete songs.'}
++      </p>
+       <ul className="aw-devmusic__points">
+         <li>Nothing is copied or uploaded.</li>
+         <li>Only music files are added.</li>
+         {web && <li>Your browser asks once for access to the folder.</li>}
++        {office && <li>Adding a folder needs Full access in the office.</li>}
+       </ul>
+       {suggested && <p className="aw-devmusic__path">{suggested}</p>}
+     </div>
+diff --git a/app/src/ui/library/EmptyLibrary.tsx b/app/src/ui/library/EmptyLibrary.tsx
+index dfa5cd9..02fcab5 100644
+--- a/app/src/ui/library/EmptyLibrary.tsx
++++ b/app/src/ui/library/EmptyLibrary.tsx
+@@ -15,7 +15,9 @@ export function EmptyLibrary({ pickers }: { pickers: ReturnType<typeof usePicker
+     { icon: FileMusic, title: 'Songs from this device', desc: 'MP3, M4A, FLAC, OGG, WAV', onClick: pickers.pickFiles, primary: true },
+     ...(device === 'android'
+       ? [{ icon: FolderSearch, title: 'Music on this phone', desc: 'Finds the songs already here', onClick: dialogs.deviceMusic }]
+-      : device
++      : device === 'office'
++        ? [{ icon: FolderSearch, title: 'Music of the office computer', desc: 'Folders of the computer My Virtual Office runs on', onClick: dialogs.deviceMusic }]
++        : device
+         ? [{ icon: FolderSearch, title: 'Your music folder', desc: 'Plays from where it is, kept up to date', onClick: dialogs.deviceMusic }]
+         : []),
+     ...(pickers.canPickFolder ? [{ icon: FolderOpen, title: 'A whole folder', desc: 'Keeps albums and playlists', onClick: pickers.pickFolder }] : []),
+diff --git a/app/src/ui/screens/SignIn.tsx b/app/src/ui/screens/SignIn.tsx
+index 6c376c5..4002f19 100644
+--- a/app/src/ui/screens/SignIn.tsx
++++ b/app/src/ui/screens/SignIn.tsx
+@@ -1,8 +1,8 @@
+ import { useState } from 'react';
+ import { ArrowLeft, Mail, Server, TriangleAlert } from 'lucide-react';
+-import { api, auth, signInErrorText, usesBearer } from '@/core/api';
++import { api, auth, officeSignInHere, signInErrorText, usesBearer } from '@/core/api';
+ import { getSettings } from '@/core/db';
+-import { isDesktop, isNative } from '@/core/native';
++import { isDesktop, isNative, isOffice } from '@/core/native';
+ import type { ApiSession } from '@/core/types';
+ import { back, navigate } from '@/state/router';
+ import { useSession, waitForFirstSync } from '@/state/session';
+@@ -106,7 +106,7 @@ function ServerField({ onDone }: { onDone: () => void }) {
+         autoCorrect="off"
+         spellCheck={false}
+         icon={Server}
+-        hint={isNative || isDesktop ? 'Your own server, or the one a friend runs for you. Leave empty for Host-Caster.' : 'Leave empty for the server this page came from.'}
++        hint={isNative || isDesktop || isOffice ? 'Your own server, or the one a friend runs for you. Leave empty for Host-Caster.' : 'Leave empty for the server this page came from.'}
+       />
+       <Button type="submit" size="lg" block loading={busy}>
+         Connect
+@@ -120,15 +120,15 @@ export default function SignIn({ query }: ScreenProps) {
+   const config = useSession((s) => s.config);
+   const available = useSession((s) => s.available);
+   const session = useSession((s) => s.session);
+-  const [mode, setMode] = useState<'buttons' | 'local' | 'server'>(available || api.baseUrl || !(isNative || isDesktop) ? 'buttons' : 'server');
++  const [mode, setMode] = useState<'buttons' | 'local' | 'server'>(available || api.baseUrl || !(isNative || isDesktop || isOffice) ? 'buttons' : 'server');
+   const [busy, setBusy] = useState<string>();
+   // the hosted Host-Caster service: email codes, Google, Apple, X; an account is required
+   if (config?.edition === 'online') return <OnlineSignIn error={query.error} />;
+   const then = query.then;
+   const error = query.error ? signInErrorText(query.error) : undefined;
+-  // OAuth needs a redirect back to this origin (or the app's hostcaster:// link: phones and the desktop app); a web page
+-  // pointed at another server can only use passwords there.
+-  const oauthHere = isNative || isDesktop || !usesBearer();
++  // OAuth needs a redirect back to this origin (or the app's hostcaster:// link: phones and the desktop app; or a server
++  // that hands it back to My Virtual Office); a web page pointed at another server can only use passwords there.
++  const oauthHere = isNative || isDesktop || officeSignInHere() || (!isOffice && !usesBearer());
+   const google = available && config?.signIn.google && oauthHere;
+   const x = available && config?.signIn.x && oauthHere;
+   const local = available && config?.signIn.local;
+@@ -200,7 +200,7 @@ export default function SignIn({ query }: ScreenProps) {
+                   )}
+                   {!available && (
+                     <p className="aw-signin__note">
+-                      {api.baseUrl || !(isNative || isDesktop) ? `${serverLabel() || 'The server'} is not answering right now.` : 'No server set yet.'}
++                      {api.baseUrl || !(isNative || isDesktop || isOffice) ? `${serverLabel() || 'The server'} is not answering right now.` : 'No server set yet.'}
+                     </p>
+                   )}
+                   {none && <p className="aw-signin__note">This server has no sign-in set up yet. Its owner can add Google, X or local accounts.</p>}
+diff --git a/app/src/ui/screens/settings/Account.tsx b/app/src/ui/screens/settings/Account.tsx
+index b0fba5d..a3ea6fd 100644
+--- a/app/src/ui/screens/settings/Account.tsx
++++ b/app/src/ui/screens/settings/Account.tsx
+@@ -1,6 +1,6 @@
+ import { useState, type ReactNode } from 'react';
+ import { Cloud, CloudOff, CreditCard, KeyRound, LogOut, MonitorSmartphone, RefreshCw, UserRound } from 'lucide-react';
+-import { isDesktop, isNative, sellsPlans } from '@/core/native';
++import { isDesktop, isNative, isOffice, sellsPlans } from '@/core/native';
+ import { usePlan } from '@/state/plan';
+ import { dateText, planName } from '../../online/parts';
+ import { auth, request, sync } from '@/core/api';
+@@ -318,7 +318,7 @@ export default function Account() {
+         </SectionCard>
+       )}
+       {/* the hosted web app always talks to its own service */}
+-      {(!onlineEd || isNative || isDesktop) && <ServerCard />}
++      {(!onlineEd || isNative || isDesktop || isOffice) && <ServerCard />}
+     </div>
+   );
+ }
+diff --git a/app/src/ui/screens/settings/Office.tsx b/app/src/ui/screens/settings/Office.tsx
+new file mode 100644
+index 0000000..5918594
+--- /dev/null
++++ b/app/src/ui/screens/settings/Office.tsx
+@@ -0,0 +1,134 @@
++// Settings, My Virtual Office (the copy built into the office, core/native/office.ts): this copy's version and its
++// updates (the office downloads and checks them; Full access there), the music folders of the computer the office runs
++// on, and the office's own Host-Caster settings (the icon, its glow, quieter while agents talk).
++import { useEffect, useState } from 'react';
++import { Building2, FolderOpen, RefreshCw, Settings2 } from 'lucide-react';
++import { officeConfig, officeUpdates, openOfficeSettings, inOfficeWindow, type OfficeConfig, type OfficeUpdate } from '@/core/native';
++import { dialogs } from '../../library/dialogs';
++import { Button, toast } from '../../components';
++import { Actions, Hint, SectionCard } from './account/parts';
++import './account/account.css';
++
++export default function OfficeSettings() {
++  const [config, setConfig] = useState<OfficeConfig>();
++  const [update, setUpdate] = useState<OfficeUpdate>();
++  const [failed, setFailed] = useState<string>();
++  const [checking, setChecking] = useState(false);
++  const [installing, setInstalling] = useState(false);
++
++  useEffect(() => {
++    let alive = true;
++    void officeConfig(true)
++      .then((c) => {
++        if (!alive) return;
++        setConfig(c);
++        if (c.update) setUpdate(c.update);
++      })
++      .catch((err: unknown) => alive && setFailed(err instanceof Error ? err.message : 'My Virtual Office is not answering.'));
++    return () => {
++      alive = false;
++    };
++  }, []);
++
++  const check = async () => {
++    setChecking(true);
++    try {
++      const u = await officeUpdates.check(true);
++      setUpdate(u);
++      if (u.error) toast.error('Could not check for updates', u.error);
++      else if (!u.available) toast({ title: `You have the latest version (${u.current})` });
++    } catch (err) {
++      toast.error('Could not check for updates', err instanceof Error ? err.message : undefined);
++    } finally {
++      setChecking(false);
++    }
++  };
++
++  const install = async () => {
++    setInstalling(true);
++    try {
++      const r = await officeUpdates.install();
++      toast({ tone: 'success', title: `Updated to ${r.version}`, description: 'Host-Caster opens again in a moment.' });
++      // the office reloads this window with the new copy; on its own tab, this page does it
++      setTimeout(() => location.reload(), 1500);
++    } catch (err) {
++      toast.error('Could not update Host-Caster', err instanceof Error ? err.message : undefined);
++      setInstalling(false);
++    }
++  };
++
++  const manage = config?.manage ?? false;
++  return (
++    <div className="aw-desktop-settings">
++      <SectionCard
++        icon={Building2}
++        tone="warm"
++        title="Host-Caster in My Virtual Office"
++        status={`Version ${__APP_VERSION__}${config ? `, in My Virtual Office ${config.office}` : ''}. Your account, stations and hosts sync with Host-Caster on the web, your phone and your computer.`}
++        badge={update?.available ? { label: 'Update ready', tone: 'warm', dot: true } : undefined}
++      >
++        {failed && <Hint>{failed}</Hint>}
++        {update?.available ? (
++          <>
++            <p className="aw-acct-card__status">
++              Host-Caster {update.latest} is ready.{' '}
++              {manage ? 'The office downloads it, checks it and opens Host-Caster again.' : 'Someone with Full access in the office can update it.'}
++            </p>
++            {update.notes.length > 0 && (
++              <ul className="aw-update__notes">
++                {update.notes.slice(0, 5).map((n) => (
++                  <li key={n}>{n}</li>
++                ))}
++              </ul>
++            )}
++            <Actions>
++              {manage && (
++                <Button variant="primary" loading={installing} onClick={() => void install()}>
++                  Update now
++                </Button>
++              )}
++              <Button variant="ghost" icon={RefreshCw} loading={checking} onClick={() => void check()}>
++                Check again
++              </Button>
++            </Actions>
++          </>
++        ) : (
++          <Actions>
++            <Button variant="secondary" icon={RefreshCw} loading={checking} onClick={() => void check()}>
++              Check for updates
++            </Button>
++          </Actions>
++        )}
++      </SectionCard>
++
++      <SectionCard
++        icon={FolderOpen}
++        title="Music of the office's computer"
++        status={
++          config
++            ? config.music.folders
++              ? `${config.music.folders} music folder${config.music.folders === 1 ? '' : 's'} of the computer My Virtual Office runs on.`
++              : 'No music folders of the office computer yet.'
++            : 'The music folders of the computer My Virtual Office runs on.'
++        }
++      >
++        <Hint>Songs play from there on any device you open the office on. Nothing is copied or uploaded.{manage ? '' : ' Adding a folder needs Full access in the office.'}</Hint>
++        <Actions>
++          <Button variant="secondary" icon={FolderOpen} onClick={() => dialogs.deviceMusic()}>
++            Music folders
++          </Button>
++        </Actions>
++      </SectionCard>
++
++      {inOfficeWindow() && (
++        <SectionCard icon={Settings2} title="In the office" status="The Host-Caster icon, its glow colour, pausing the office's music and playing quieter while agents talk.">
++          <Actions>
++            <Button variant="secondary" icon={Settings2} onClick={() => openOfficeSettings()}>
++              Office settings for Host-Caster
++            </Button>
++          </Actions>
++        </SectionCard>
++      )}
++    </div>
++  );
++}
+diff --git a/app/src/ui/screens/settings/account/ServerCard.tsx b/app/src/ui/screens/settings/account/ServerCard.tsx
+index effea30..05a46db 100644
+--- a/app/src/ui/screens/settings/account/ServerCard.tsx
++++ b/app/src/ui/screens/settings/account/ServerCard.tsx
+@@ -1,7 +1,7 @@
+ import { useState } from 'react';
+ import { Server } from 'lucide-react';
+ import { api } from '@/core/api';
+-import { isDesktop, isNative } from '@/core/native';
++import { isDesktop, isNative, isOffice } from '@/core/native';
+ import { useSession } from '@/state/session';
+ import { runAction } from '../../../actions';
+ import { Button, TextField, toast } from '../../../components';
+@@ -53,7 +53,7 @@ export function ServerCard() {
+             autoCapitalize="off"
+             autoCorrect="off"
+             spellCheck={false}
+-            hint={isNative || isDesktop ? 'The address you open Host-Caster at in a browser. Leave empty for Host-Caster.' : 'Leave empty to use the server this page came from.'}
++            hint={isNative || isDesktop || isOffice ? 'The address you open Host-Caster at in a browser. Leave empty for Host-Caster.' : 'Leave empty to use the server this page came from.'}
+             onKeyDown={(e) => e.key === 'Enter' && void save()}
+           />
+           <Actions>
+diff --git a/app/src/ui/screens/settings/account/server.ts b/app/src/ui/screens/settings/account/server.ts
+index 875ce11..e0bd0d7 100644
+--- a/app/src/ui/screens/settings/account/server.ts
++++ b/app/src/ui/screens/settings/account/server.ts
+@@ -1,7 +1,7 @@
+ // Which Host-Caster server this device talks to (settings.serverUrl). '' on web = the server that served the app.
+ import { api } from '@/core/api';
+ import { saveSettings } from '@/core/db';
+-import { desktop, isNative } from '@/core/native';
++import { desktop, isNative, isOffice } from '@/core/native';
+ import type { ServerConfig } from '@/core/types';
+ import { signOutHere } from '../../../account/signOut';
+ 
+@@ -15,7 +15,7 @@ export const DEFAULT_NATIVE_SERVER = (import.meta.env.VITE_HOSTCASTER_SERVER ??
+  * Where this device talks to when no server was picked: the default on the phone apps, the one the desktop app was
+  * built for (the hosted service unless its build says otherwise), the page's own server on web.
+  */
+-export const defaultServerUrl = (): string => (desktop ? desktop.defaultServer : isNative ? DEFAULT_NATIVE_SERVER : '');
++export const defaultServerUrl = (): string => (desktop ? desktop.defaultServer : isNative || isOffice ? DEFAULT_NATIVE_SERVER : '');
+ 
+ /** A host on this device, a home or private network, or a tailnet (where plain http is acceptable). */
+ export function isPrivateHost(hostname: string): boolean {
+diff --git a/app/src/ui/screens/settings/pages.ts b/app/src/ui/screens/settings/pages.ts
+index 3f48a6e..bdc20af 100644
+--- a/app/src/ui/screens/settings/pages.ts
++++ b/app/src/ui/screens/settings/pages.ts
+@@ -2,8 +2,8 @@
+ import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
+ import { AudioLines, BrainCircuit, Database, Palette, Plug, UserRound, Contact, type LucideIcon } from 'lucide-react';
+ import { Headphones, ListMusic, Mic } from 'lucide-react';
+-import { BookHeart, Eye, Monitor, MonitorSmartphone, Smartphone } from 'lucide-react';
+-import { desktopOsName, isDesktop, isNative, sellsPlans } from '@/core/native';
++import { BookHeart, Building2, Eye, Monitor, MonitorSmartphone, Smartphone } from 'lucide-react';
++import { desktopOsName, isDesktop, isNative, isOffice, sellsPlans } from '@/core/native';
+ import { CreditCard, ServerCog, ShieldCheck } from 'lucide-react';
+ import { isServerOwner } from '@/core/api/serverUpdate';
+ import { api, isOnline } from '@/core/api';
+@@ -68,6 +68,9 @@ export const settingsPages: SettingsPageDef[] = [
+   // the desktop app only (desktop/ in the repo)
+   ...(isDesktop ? [{ id: 'desktop', title: 'Desktop app', description: `ChatGPT plan, updates and Host-Caster for ${desktopOsName()}`,
+     icon: Monitor, group: 'App' as const, screen: lazy(() => import('./Desktop')) }] : []),
++  // the copy built into My Virtual Office (core/native/office.ts)
++  ...(isOffice ? [{ id: 'office', title: 'My Virtual Office', description: 'Updates and the music of the office computer',
++    icon: Building2, group: 'App' as const, screen: lazy(() => import('./Office')) }] : []),
+ ];
+ 
+ export function getSettingsPage(id: string | undefined): SettingsPageDef | undefined {
+diff --git a/app/src/ui/screens/signin/OnlineSignIn.tsx b/app/src/ui/screens/signin/OnlineSignIn.tsx
+index aa63caf..ed55af3 100644
+--- a/app/src/ui/screens/signin/OnlineSignIn.tsx
++++ b/app/src/ui/screens/signin/OnlineSignIn.tsx
+@@ -2,8 +2,8 @@
+ // web, Android and iPhone. An account without a confirmed email (X) confirms one here before anything else.
+ import { useState } from 'react';
+ import { ArrowLeft, Mail, TriangleAlert } from 'lucide-react';
+-import { api, auth, online, signInErrorText } from '@/core/api';
+-import { isDesktop, isNative, sellsPlans } from '@/core/native';
++import { api, auth, officeSignInHere, online, signInErrorText } from '@/core/api';
++import { isDesktop, isNative, isOffice, sellsPlans } from '@/core/native';
+ import { navigate } from '@/state/router';
+ import { useSession } from '@/state/session';
+ import { runAction } from '../../actions';
+@@ -123,9 +123,11 @@ export function OnlineSignIn({ error: errorCode }: { error?: string }) {
+   const [emailMode, setEmailMode] = useState(false);
+   const confirming = Boolean(session && !session.user.emailVerified);
+   const error = errorCode ? signInErrorText(errorCode) : undefined;
+-  const google = config?.signIn.google;
+-  const x = config?.signIn.x;
+-  const apple = config?.online?.signIn.apple;
++  // My Virtual Office: Google, Apple and X only where the server can hand the sign-in back to the office (0.1.27+)
++  const viaTab = !isOffice || officeSignInHere();
++  const google = config?.signIn.google && viaTab;
++  const x = config?.signIn.x && viaTab;
++  const apple = config?.online?.signIn.apple && viaTab;
+ 
+   const oauth = async (provider: 'google' | 'x' | 'apple') => {
+     setBusy(provider);
+@@ -158,9 +160,11 @@ export function OnlineSignIn({ error: errorCode }: { error?: string }) {
+           <>
+             <h1 className="aw-bare__title">Sign in to Host-Caster</h1>
+             <p className="aw-bare__lead">
+-              {isDesktop
+-                ? 'Your personal AI radio. The same account as on the web and your phone.'
+-                : 'Your personal AI radio. One account for the web, Android and iPhone.'}
++              {isOffice
++                ? 'Your personal AI radio, in My Virtual Office. The same account as on the web, your phone and computer.'
++                : isDesktop
++                  ? 'Your personal AI radio. The same account as on the web and your phone.'
++                  : 'Your personal AI radio. One account for the web, Android and iPhone.'}
+             </p>
+             {error && (
+               <p className="aw-signin__error" role="alert">
+@@ -199,6 +203,11 @@ export function OnlineSignIn({ error: errorCode }: { error?: string }) {
+                   <Button size="lg" block icon={Mail} variant={google || apple || x ? 'secondary' : 'primary'} onClick={() => setEmailMode(true)}>
+                     Continue with email
+                   </Button>
++                  {!viaTab && (
++                    <p className="aw-bare__fine">
++                      In My Virtual Office, sign in with the email of your Host-Caster account, also if you made it with Google, Apple or X.
++                    </p>
++                  )}
+                 </>
+               )}
+             </div>
+@@ -206,7 +215,7 @@ export function OnlineSignIn({ error: errorCode }: { error?: string }) {
+               {api.available
+                 ? `New here? Signing in creates your account.${sellsPlans ? ' Free to start, cancel a plan anytime.' : ''}`
+                 : 'Host-Caster is not answering right now. Try again in a moment.'}
+-              {isNative || isDesktop ? ` · ${api.baseUrl}` : ''}
++              {isNative || isDesktop || isOffice ? ` · ${api.baseUrl}` : ''}
+             </p>
+             <SignInAgreement />
+           </>
+diff --git a/app/src/ui/update/UpdateNotice.tsx b/app/src/ui/update/UpdateNotice.tsx
+index 90827f8..ab3dd2c 100644
+--- a/app/src/ui/update/UpdateNotice.tsx
++++ b/app/src/ui/update/UpdateNotice.tsx
+@@ -6,7 +6,19 @@
+ import { useEffect, useId, useState, type ReactNode } from 'react';
+ import { App } from '@capacitor/app';
+ import { Download, RotateCw } from 'lucide-react';
+-import { desktop, distribution, isNative, onAppResume, openExternal, platform, type DesktopUpdate } from '@/core/native';
++import {
++  desktop,
++  distribution,
++  isNative,
++  isOffice,
++  officeConfig,
++  officeUpdates,
++  onAppResume,
++  openExternal,
++  platform,
++  type DesktopUpdate,
++  type OfficeUpdate,
++} from '@/core/native';
+ import { checkForUpdate, snoozeUpdate, type ReleaseManifest, type UpdateDecision } from '@/core/update/directUpdate';
+ import { snoozeDesktopUpdate, takeDesktopUpdated, useDesktop } from '@/state/desktop';
+ import { Button, toast } from '../components';
+@@ -16,7 +28,9 @@ import './UpdateNotice.css';
+ 
+ export const checksForUpdates = isNative && platform === 'android' && distribution === 'direct';
+ /** a browser tab: it asks its server whether a newer Host-Caster runs there (webUpdate.ts) */
+-const webTab = !isNative && !desktop;
++const webTab = !isNative && !desktop && !isOffice;
++/** My Virtual Office asks host-caster.com for a newer office copy (at most every few hours) */
++const OFFICE_EVERY_MS = 3 * 60 * 60_000;
+ /** the web tab asks at most this often (and when it comes back after a while) */
+ const WEB_EVERY_MS = 30 * 60_000;
+ 
+@@ -55,6 +69,29 @@ export function UpdateNotice() {
+   // the web tab: the newer version its server runs, and the one put away (Later) in this tab
+   const [webNewer, setWebNewer] = useState<string>();
+   const [webLater, setWebLater] = useState<string>();
++  // My Virtual Office: the newer copy the office found, whether this person may install it, and the one put away
++  const [officeNewer, setOfficeNewer] = useState<{ update: OfficeUpdate; manage: boolean }>();
++  const [officeLater, setOfficeLater] = useState<string>();
++  const [officeBusy, setOfficeBusy] = useState(false);
++  useEffect(() => {
++    if (!isOffice) return;
++    let live = true;
++    const ask = async () => {
++      try {
++        const [update, config] = await Promise.all([officeUpdates.check(), officeConfig()]);
++        if (live) setOfficeNewer(update.available && update.latest ? { update, manage: config.manage } : undefined);
++      } catch {
++        // quiet: the office may be restarting; the next look tries again
++      }
++    };
++    const first = setTimeout(() => void ask(), 20_000);
++    const every = setInterval(() => void ask(), OFFICE_EVERY_MS);
++    return () => {
++      live = false;
++      clearTimeout(first);
++      clearInterval(every);
++    };
++  }, []);
+   useEffect(() => {
+     if (!webTab) return;
+     let live = true;
+@@ -125,6 +162,46 @@ export function UpdateNotice() {
+       />
+     );
+   }
++  if (isOffice && officeNewer && officeNewer.update.latest !== officeLater) {
++    const { update, manage } = officeNewer;
++    const version = update.latest ?? '';
++    const install = async () => {
++      setOfficeBusy(true);
++      try {
++        await officeUpdates.install();
++        location.reload();
++      } catch (err) {
++        setOfficeBusy(false);
++        toast.error('Could not update Host-Caster', err instanceof Error ? err.message : undefined);
++      }
++    };
++    return (
++      <UpdateCard
++        release={{ version, versionCode: 0, url: '', sha256: '', notes: update.notes, minimumSupported: 0 }}
++        required={false}
++        text={`Host-Caster ${version} is ready.`}
++        hint={
++          manage
++            ? 'My Virtual Office downloads it, checks it and opens Host-Caster again. Your stations, hosts and settings stay.'
++            : 'Someone with Full access in the office can update it (Settings, My Virtual Office).'
++        }
++        onDownload={() => void install()}
++        onLater={() => setOfficeLater(version)}
++        actions={
++          <div className="aw-update__actions">
++            {manage && (
++              <Button variant="primary" size="sm" icon={Download} loading={officeBusy} onClick={() => void install()}>
++                Update now
++              </Button>
++            )}
++            <Button variant="ghost" size="sm" onClick={() => setOfficeLater(version)}>
++              Later
++            </Button>
++          </div>
++        }
++      />
++    );
++  }
+   if (webTab && webNewer && webNewer !== webLater) {
+     return (
+       <UpdateCard
+diff --git a/app/src/vite-env.d.ts b/app/src/vite-env.d.ts
+index 4ea442a..64adb40 100644
+--- a/app/src/vite-env.d.ts
++++ b/app/src/vite-env.d.ts
+@@ -2,3 +2,8 @@
+ 
+ /** package.json version, injected by vite.config.ts */
+ declare const __APP_VERSION__: string;
++
++interface ImportMetaEnv {
++  /** 'office' = the copy built into My Virtual Office (app/scripts/build-office.mjs, core/native/office.ts) */
++  readonly VITE_HOSTCASTER_SHELL?: string;
++}

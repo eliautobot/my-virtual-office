@@ -8,7 +8,7 @@ import { APP, launch, openPage, reporter } from './test_v10_ui_lib.mjs';
 const NAME = 'test_v10_ui_type';
 const r = reporter();
 const CSS = ['ui-modern.css', 'projects.css', 'hp-chat.css', 'v08-chat.css', 'v08-panels.css', 'office-life/life.css', 'office-life/paper.css',
-    'ui-themes.css', 'agent-providers.css', 'provider-settings.css', 'office-layouts.css', 'ui-standalone.css', 'session-progress.css', 'v10-ui.css', 'style.css'];
+    'ui-themes.css', 'agent-providers.css', 'office-layouts.css', 'ui-standalone.css', 'session-progress.css', 'v10-ui.css', 'style.css'];
 const stripVars = v => v.replace(/var\([^()]*(?:\([^()]*\)[^()]*)*\)/g, '');
 const bad = [], small = [];
 for (const f of CSS) {

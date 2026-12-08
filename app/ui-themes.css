@@ -475,8 +475,7 @@ html[data-ui-preset] :where(
   .mtg-meta-item,
   .mtg-section-text,
   .skl-card-desc,
-  .agent-create-platform-note,
-  .agent-create-codex-note
+  .agent-create-platform-note
 ) {
   color: var(--theme-text-3) !important;
 }

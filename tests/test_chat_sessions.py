@@ -52,7 +52,6 @@ def load_server(tmpdir):
     os.environ["VO_OPENCLAW_PATH"] = str(openclaw_dir)
     os.environ["VO_CLAUDE_CODE_HOME"] = str(claude_home)
     os.environ["CLAUDE_CONFIG_DIR"] = str(claude_home)
-    os.environ["VO_CODEX_INCLUDE_NATIVE_AGENTS"] = "0"
     os.environ["VO_CLAUDE_CODE_INCLUDE_NATIVE_AGENTS"] = "0"
     os.environ["_VO_INT"] = "1"
 
@@ -67,7 +66,6 @@ def load_server(tmpdir):
     module._discovered_roster = [
         {"id": "adler", "statusKey": "adler", "name": "Adler", "providerKind": "openclaw", "providerAgentId": "adler", "profile": "adler", "emoji": "A", "workspace": str(openclaw_dir / "agents" / "adler")},
         {"id": "hermes-default", "statusKey": "hermes-default", "name": "Hermes", "providerKind": "hermes", "providerAgentId": "default", "profile": "default", "emoji": "H"},
-        {"id": "codex-main", "statusKey": "codex-main", "name": "Codex", "providerKind": "codex", "providerAgentId": "main", "profile": "main", "emoji": "C"},
         {"id": "claude-main", "statusKey": "claude-main", "name": "Claude", "providerKind": "claude-code", "providerAgentId": "main", "profile": "main", "emoji": "L"},
     ]
     module._discovered_at = time.time()
@@ -100,27 +98,6 @@ class FakeHermesApiClient:
         return {"ok": True, "deleted": True}
 
 
-class FakeCodexProvider:
-    def __init__(self):
-        self.deleted = []
-
-    def list_threads(self, profile, limit=40):
-        return {"ok": True, "sessions": [
-            {"id": "codex-thread-1", "title": "Codex Current", "preview": "latest", "updatedAt": "2026-07-07T14:00:00Z", "archived": False},
-            {"id": "codex-thread-archived", "title": "Archived", "preview": "old", "updatedAt": "2026-07-01T14:00:00Z", "archived": True},
-        ][:limit], "profile": profile}
-
-    def read_thread(self, profile, thread_id):
-        return {"ok": True, "thread": {"id": thread_id, "turns": [{"items": [
-            {"type": "userMessage", "content": [{"text": "build it"}]},
-            {"type": "agentMessage", "text": "built it"},
-        ]}]}}
-
-    def delete_thread(self, profile, thread_id):
-        self.deleted.append((profile, thread_id))
-        return {"ok": True, "deleted": True}
-
-
 def main():
     with tempfile.TemporaryDirectory(prefix="vo-chat-sessions-") as raw_tmp:
         server, _data_dir, openclaw_dir, claude_home = load_server(Path(raw_tmp))
@@ -138,13 +115,10 @@ def main():
             return {"ok": False, "error": f"unexpected gateway method {method}"}
 
         fake_hermes = FakeHermesApiClient()
-        fake_codex = FakeCodexProvider()
         server._gateway_rpc_call = fake_gateway
         server._hermes_api_client_for_profile = lambda agent=None: fake_hermes
-        server._codex_provider = lambda: fake_codex
 
         server._save_hermes_state("default", {"messages": [], "sessionId": "hermes-session-1"})
-        server._save_codex_state("main", {"messages": [], "sessionId": "codex-thread-1"})
 
         adam_sessions_dir = openclaw_dir / "agents" / "adler" / "sessions"
         adam_sessions_dir.mkdir(parents=True, exist_ok=True)
@@ -250,14 +224,6 @@ def main():
         check("Hermes switch reads API messages", status == 200 and len(switched.get("messages") or []) == 3 and switched["messages"][0]["text"] == "hello" and switched["messages"][1]["text"] == "hi from hermes" and switched["messages"][2]["tools"][0]["result"] == "hidden" and server._get_hermes_session_id("default") == "hermes-session-1")
         deleted, status = server.handle_chat_session_delete("hermes-default", "hermes-session-1")
         check("Hermes delete clears active session", status == 200 and deleted.get("deleted") and server._get_hermes_session_id("default") == "")
-
-        codex_payload, codex_status = server.handle_chat_sessions_list("codex-main")
-        codex_sessions = codex_payload.get("sessions") or []
-        check("Codex list filters archived threads", codex_status == 200 and len(codex_sessions) == 1 and codex_sessions[0].get("id") == "codex-thread-1")
-        switched, status = server.handle_chat_session_switch("codex-main", "codex-thread-1")
-        check("Codex switch reads thread messages", status == 200 and len(switched.get("messages") or []) == 2 and server._get_codex_session_id("main") == "codex-thread-1")
-        deleted, status = server.handle_chat_session_delete("codex-main", "codex-thread-1")
-        check("Codex delete clears active thread", status == 200 and deleted.get("deleted") and server._get_codex_session_id("main") == "")
 
         claude_payload, claude_status = server.handle_chat_sessions_list("claude-main")
         claude_sessions = claude_payload.get("sessions") or []

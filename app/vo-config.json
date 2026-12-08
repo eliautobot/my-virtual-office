@@ -1,5 +1,5 @@
 {
-  "_comment": "Default Virtual Office config — customize during setup or via environment variables",
+  "_comment": "Default Virtual Office config \u2014 customize during setup or via environment variables",
   "office": {
     "name": "Virtual Office",
     "port": 8090,
@@ -55,21 +55,6 @@
     "twilioAccountSid": null,
     "twilioAuthToken": null,
     "fromNumber": null
-  },
-  "codex": {
-    "enabled": true,
-    "homePath": "~/.codex",
-    "binary": "codex",
-    "workspaceRoot": "/data/codex-agents",
-    "mainWorkspace": "/data/codex-main",
-    "timeoutSec": 900,
-    "model": "",
-    "sandbox": "workspace-write",
-    "approvalPolicy": "never",
-    "preferAppServer": true,
-    "includeMain": true,
-    "includeNativeAgents": true,
-    "registerNativeAgents": true
   },
   "claudeCode": {
     "enabled": true,

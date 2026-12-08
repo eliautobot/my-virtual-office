@@ -1,4 +1,4 @@
-"""The office's OpenClaw and Hermes provider layer (app/provider-layer, from My Virtual World): process and proxy.
+"""The office's provider layer (app/provider-layer, from My Virtual World: OpenClaw, Hermes, Codex): process and proxy.
 
 server.py starts ``node provider-layer/vo-host.mjs`` on a free loopback port, watches it (restarts with backoff,
 0.5 s .. 30 s) and stops it on shutdown. Requests for the layer's paths pass through here after the office's own
@@ -7,8 +7,6 @@ checks (passcode, agent token, host, same origin): the request is forwarded as i
 back (Range, Content-Disposition and CSP headers included). WebSocket upgrades for the layer's sockets are relayed
 byte for byte. The layer's event bus arrives here as server-sent events (counted only, for now).
 
-On by default (v0.11); ``VO_PROVIDER_LAYER=0`` (or false / no / off) keeps 0.10's Python OpenClaw and Hermes path for
-one release (legacy).
 """
 
 import base64
@@ -52,14 +50,6 @@ _STATIC_TYPES = {".js": "text/javascript; charset=utf-8", ".mjs": "text/javascri
 _HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "trailers",
         "transfer-encoding", "upgrade", "host", "content-length", "cookie", "authorization", "x-agent-token",
         "x-vo-principal"}
-_TRUE = {"1", "true", "yes", "on"}
-_FALSE = {"0", "false", "no", "off"}
-
-
-def enabled(env=None) -> bool:
-    """The layer runs OpenClaw and Hermes unless VO_PROVIDER_LAYER says 0 / false / no / off (the legacy path)."""
-    env = os.environ if env is None else env
-    return str(env.get("VO_PROVIDER_LAYER") or "").strip().lower() not in _FALSE
 
 
 def is_layer_path(path: str) -> bool:
@@ -115,6 +105,36 @@ def _free_port():
         s.close()
 
 
+def _ensure_account(uid, gid, home, log=print):
+    """In a container the office runs as root and starts the layer as the data folder's owner, a user id the image may not
+    know. Programs the layer runs need it to have an account entry — OpenSSH's client refuses to start without one ("No user
+    exists for uid …": Agent Providers' Codex over SSH). Root adds one (a no-login entry, its home the layer's folder) when
+    there is none; nothing changes where the id is known or outside a container."""
+    try:
+        import pwd
+        import grp
+    except ImportError:
+        return
+    if not (os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv")) or not private_files._running_as_root():
+        return
+    try:
+        pwd.getpwuid(uid)
+        known = True
+    except KeyError:
+        known = False
+    try:
+        if not known:
+            with open("/etc/passwd", "a", encoding="utf-8") as f:
+                f.write(f"vo-layer-{uid}:x:{int(uid)}:{int(gid)}:My Virtual Office provider layer:{home}:/usr/sbin/nologin\n")
+        try:
+            grp.getgrgid(gid)
+        except KeyError:
+            with open("/etc/group", "a", encoding="utf-8") as f:
+                f.write(f"vo-layer-{gid}:x:{int(gid)}:\n")
+    except OSError as exc:
+        log(f"[pl] could not add an account entry for uid {uid}: {exc}")
+
+
 def _readable_by(path, uid, gid):
     try:
         st = os.stat(path)
@@ -156,7 +176,7 @@ class ProviderLayer:
         self.node = detect_node(self.node_bin)
         if not self.node["ok"]:
             self.message = self.node["message"]
-            self.log(f"[pl] OpenClaw and Hermes layer off: {self.message}")
+            self.log(f"[pl] OpenClaw and Hermes layer not started: {self.message}")
             return False
         if not os.path.isdir(os.path.join(self.layer_dir, "node_modules", "@openclaw", "gateway-client")):
             npm = shutil.which("npm")
@@ -240,7 +260,8 @@ class ProviderLayer:
                                                          "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
                                                          "VO_GATEWAY_URL", "VO_PL_FIND",   # (Agent Providers' Find)
                                                          "VO_PL_OFFICE_URL",   # (the office bridge: kind office)
-                                                         "VO_WHISPER_URL"}}   # (vo-voice.mjs)
+                                                         "VO_WHISPER_URL",   # (vo-voice.mjs)
+                                                         "CODEX_HOME"}}   # (Codex's own setting: where its home is — its adapter's "this computer")
         env.update({
             "VO_PL_DATA": self.data_dir, "VO_PL_KEY_FILE": self.key_file(),
             "VO_PL_PORT": str(self.port), "VO_PL_SECRET_FILE": self.secret_file, "VO_PL_PARENT_PID": str(os.getpid()),
@@ -252,6 +273,7 @@ class ProviderLayer:
         if owner:   # (as the data folder's owner: what it writes keeps that owner; its home is its own folder)
             run_as = {"user": owner[0], "group": owner[1], "extra_groups": []}
             env["HOME"] = self.data_dir
+            _ensure_account(owner[0], owner[1], self.data_dir, self.log)
         return subprocess.Popen([self.node["path"], "vo-host.mjs"], cwd=self.layer_dir, env=env, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, **run_as)
 

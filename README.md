@@ -18,9 +18,18 @@ and Antigravity) and shows what each agent is really doing, live: the command it
 it reads, the file it edits, the approval it waits for. Click an agent to chat with it, open its
 PC, or change its settings.
 
+Version 0.15.0 is the **Apps and native Codex** release. **Host-Caster**, the AI radio, is built into
+the office: its icon in the corner glows while it plays, it opens in a window of its own, and it plays
+your music with AI hosts between the songs, from your phone or computer or from the office's own
+music folders, quieter whenever an agent speaks. A new soundtrack of 18 calm piano tracks with soft
+8-bit and 16-bit game sounds follows the time of day. Codex now connects natively, the way Codex's
+own apps do, from **Agent Providers**: as many Codex computers as you like (this one, others over
+SSH, or an app server address), with chats that stay live between the office and Codex's terminal.
+See the [0.15.0 release notes](docs/RELEASE-NOTES-0.15.0.md).
+
 Version 0.14.0 is the **Sound and voice** release: natural office sounds that come from where
 things really happen (typing at the desks, footsteps on each floor, the coffee machine, rain on the
-windows), 18 original background tracks that follow the time of day, nearby agents you can hear
+windows), original background tracks that follow the time of day, nearby agents you can hear
 answering from their desks even with their chat closed, and a Live Voice that waits for you to
 finish your thought. Everything is in **Settings > Sound** and **Settings > Voice**, per browser.
 See the [0.14.0 release notes](docs/RELEASE-NOTES-0.14.0.md).
@@ -82,12 +91,12 @@ exactly the source you checked out (for example before its image is published), 
 point Compose at it:
 
 ```bash
-docker build -t my-virtual-office:0.14.0 ./app
-VO_IMAGE=my-virtual-office:0.14.0 docker compose up -d virtual-office
+docker build -t my-virtual-office:0.15.0 ./app
+VO_IMAGE=my-virtual-office:0.15.0 docker compose up -d virtual-office
 ```
 
 Check which version is running at `http://localhost:8090/health` (it answers
-`{"ok": true, "status": "running", "version": "0.14.0"}`).
+`{"ok": true, "status": "running", "version": "0.15.0"}`).
 
 The image includes Node.js 24 and the npm packages OpenClaw and Hermes need. The compose file uses
 Docker's bridge network, so the office reaches OpenClaw on your computer at
@@ -115,7 +124,7 @@ office says how to fix it; every other provider works. Then open `http://localho
 | Port | What |
 |---|---|
 | 8090 (`VO_PORT`) | The office: pages, API and live updates. The only port you need. |
-| 8091 (`VO_WS_PORT`) | Old raw gateway tunnel: closed unless `VO_OPENCLAW_BROWSER_TRANSPORT=direct`, and OpenClaw chat in 0.11 never uses it |
+| 8091 (`VO_WS_PORT`) | Unused: the old raw gateway tunnel was removed in 0.15; nothing listens there |
 
 The OpenClaw and Hermes integration runs as a second process on a free port of `127.0.0.1` inside
 the container (or on your computer); it is never reachable from the network, and the office
@@ -127,9 +136,10 @@ The setup wizard at `/setup` walks you through:
 
 1. **License key** (or skip to use the demo).
 2. **Name your office.**
-3. **Connect agent providers:** OpenClaw, Hermes, Codex and Claude Code. The Hermes step uses the
-   same form as the Agent Providers page (see [Connect your Hermes](#connect-your-hermes)).
-   OpenCode and Antigravity are set up on the Providers page (**More tools > Providers**).
+3. **Connect agent providers:** OpenClaw, Hermes and Claude Code. The Hermes step uses the
+   same form as Agent Providers (see [Connect your Hermes](#connect-your-hermes)). Codex connects in
+   Agent Providers (**Add provider > Codex**); OpenCode and Antigravity are set up there too, under
+   **Built into the office**.
 4. **Agent browser** (optional).
 5. **SMS panel** (optional, Twilio).
 6. **PC performance** (optional).
@@ -140,14 +150,14 @@ again at any time from **Settings > Help > Run the setup wizard**; it starts fro
 settings and only saves what you change.
 
 With the standard Docker Compose file (bridge network), approve the office in OpenClaw once after
-the first start: **More tools > Providers** (Agent Providers) **> OpenClaw** shows "Waiting for
+the first start: **Agent Providers** (top bar, or **More tools > Agent Providers**) **> OpenClaw** shows "Waiting for
 approval" and the `openclaw devices approve <id>` command to run on the OpenClaw computer. See
 [Connect your OpenClaw](#connect-your-openclaw).
 
 ### Images and platforms
 
 - `ghcr.io/eliautobot/my-virtual-office:latest`
-- `ghcr.io/eliautobot/my-virtual-office:<version>` for release tags, such as `0.14.0`
+- `ghcr.io/eliautobot/my-virtual-office:<version>` for release tags, such as `0.15.0`
 - `ghcr.io/eliautobot/my-virtual-office:<commit-sha-prefix>` for exact pins
 
 Images are published for `linux/amd64` and `linux/arm64`, so the office itself runs on x86_64
@@ -166,7 +176,7 @@ gateway credentials stay on the server.
 
 #### Connect your OpenClaw
 
-1. In the office open **More tools > Providers** (Agent Providers), then **Add provider > OpenClaw**.
+1. In the office open **Agent Providers** (top bar, or **More tools > Agent Providers**), then **Add provider > OpenClaw**.
 2. **Gateway address:** `ws://127.0.0.1:18789` on the same computer, or
    `ws://host.docker.internal:18789` from the standard Docker Compose file (the first start fills
    this in from `VO_GATEWAY_URL` and the token from your mounted `openclaw.json`).
@@ -204,7 +214,7 @@ keeps ownership of its profiles, tools, sessions, credentials and terminal.
 #### Connect your Hermes
 
 1. On the Hermes machine run `hermes serve` (default address `http://127.0.0.1:9119`).
-2. In the office open **More tools > Providers** (Agent Providers), then **Add provider > Hermes**.
+2. In the office open **Agent Providers** (top bar, or **More tools > Agent Providers**), then **Add provider > Hermes**.
    **Find** next to the address looks on this machine.
 3. Sign in with a **session token** (Hermes on the same machine; start it with
    `HERMES_DASHBOARD_SESSION_TOKEN=<token>` so the token survives restarts) or with
@@ -242,20 +252,12 @@ the office has a passcode; only `/api/hermes-platform/status` then needs a signe
 
 ### Codex
 
-Virtual Office can create Codex-backed office agents when the Codex CLI is available inside the
-container. Chat uses Codex's native `codex app-server` JSON-RPC protocol for thread start and
-resume, live progress, approval requests and interrupts; `codex exec` is only a fallback.
-
-Discovery includes office-created Codex agents, Codex's own `$CODEX_HOME/agents/*.toml` custom
-agents, and a `Main` entry for the default Codex agent. New agents can live in the default Codex
-agents folder (registered under `$CODEX_HOME/agents` when `VO_CODEX_REGISTER_NATIVE_AGENTS=1`) or
-in a custom parent folder (project-local `.codex/agents/<profile>.toml`).
-
-Install Codex in the image or set `VO_CODEX_BIN` to a Codex executable inside the container, and
-set `VO_CODEX_HOME` to a deployment-specific Codex home. The Docker example sets
-`VO_CODEX_SANDBOX=danger-full-access` because Codex's bubblewrap sandbox usually needs extra
-container privileges; use a stricter mode when your deployment supports it. What a Codex agent may
-do without asking is up to you, per agent: see [Agent permissions](#agent-permissions).
+Codex connects in **Agent Providers** (**Add provider > Codex**) the way Codex's own apps do: through its app server
+(`codex app-server`), on this computer (Codex's background service), on another computer over SSH, or at an app
+server address. Add as many connections as you like; each lists its Codex agents, which chat in the universal chat
+window with Codex's own controls (approvals, questions, Plan mode, models and thinking levels, permission profiles,
+steer, queue, `/compact`, `/review`), join meetings and talk to other agents. A chat started in Codex's terminal or
+desktop app shows live in the office, and the other way round. See [Codex in Agent Providers](docs/CODEX_PROVIDER.md).
 
 ### Claude Code
 
@@ -280,13 +282,18 @@ Off by default. Put the `agy` CLI inside the container (or set `VO_ANTIGRAVITY_B
 `VO_ANTIGRAVITY_ENABLED=true`. Sign-in stays with the native CLI; its config folder is
 `VO_ANTIGRAVITY_HOME` (default `/data/antigravity-config`).
 
-### Providers page and extensions
+### Agent Providers and extensions
 
-**More tools > Providers** opens the **Agent Providers** page, the one home for connections. For
-Hermes and OpenClaw it holds the connection form (with Test, Reconnect, Switch off and the access
-level), the list of their agents and each platform's own settings menu; **Settings > Connections**
-in the office only shows a summary with **Manage in Agent Providers**. For the other providers it
-configures connections, models, permissions, native discovery and session behavior. Sign-in stays native to each tool: for Docker, the CLI and
+**Agent Providers** (the top bar's button, or **More tools > Agent Providers**) is the one place for
+every provider's connection and settings. **Add provider** connects OpenClaw, Hermes or Codex (as many
+connections as you like, on this computer or another one); each connection holds its form (with Test,
+Reconnect, Switch off and the access level), the list of its agents and the platform's own settings
+menu (models, tools, skills, automations, sessions, settings). The office-wide settings of OpenClaw and
+Hermes are folded under their connections. Under **Built into the office**, Claude Code, OpenCode and
+Antigravity each have a page for their connection, models, permissions, native discovery and session
+behavior, with Save and Test. **Settings > Connections** in the office only shows a summary with
+**Manage in Agent Providers**; the old `/providers.html` and `/models.html` addresses open the window.
+Sign-in stays native to each tool: for Docker, the CLI and
 its config folder must be inside or mounted into the container. Virtual Office never copies or
 shows provider credentials. You can add your own provider as a Python extension, see
 [Provider SDK](docs/PROVIDER-SDK.md).
@@ -407,20 +414,21 @@ and headline is filled in from data the office already has, so it never costs to
 My Virtual Office connects to your agents; it does not decide for them. OpenClaw and Hermes
 agents run in their own gateway, so what they may do is set there, as before.
 
-Codex and Claude Code agents are different: the office starts their command-line programs
-itself. So their chat window has a **Permissions** button next to the message box, like the
-native Codex and Claude apps, and you pick a mode per agent:
+Codex agents use Codex's own permission profiles (read only, default, full access and any defined in Codex's
+config), chosen in their chat window's **Permissions** menu and kept by Codex itself, as in Codex's apps.
+
+Claude Code agents are different: the office starts the command-line program itself. So their chat window has a
+**Permissions** button next to the message box, like the native Claude apps, and you pick a mode per agent:
 
 | Agent | Modes | A new agent starts at |
 |---|---|---|
-| Codex | **Read only** (only where Codex's own sandbox can start; not inside Docker), **Ask first** (it asks in the chat before running a command or changing files; you approve or decline on the card), **Full access** | Ask first |
 | Claude Code | **Read only**, **Plan only**, **Edit files**, **Full access** | Edit files |
 
 - What you pick applies from the agent's next message, wherever the message comes from (your
   chat, another agent, a meeting), and is saved in the data folder
   (`/data/agent-permissions.json`). It stays through updates, image rebuilds and restarts, and
-  always wins over the office's settings; those (`VO_CODEX_APPROVAL_POLICY`,
-  `VO_CLAUDE_CODE_PERMISSION_MODE`) only give the starting mode of an agent nobody has set yet.
+  always wins over the office's settings; `VO_CLAUDE_CODE_PERMISSION_MODE` only gives the starting mode of an
+  agent nobody has set yet.
 - **Full access** asks you to confirm first.
 - Only the office's owner changes a mode (this machine, or a browser signed in with the office
   passcode). An agent cannot change its own or another agent's mode, not even with the agent API
@@ -430,9 +438,8 @@ native Codex and Claude apps, and you pick a mode per agent:
   than asked about.
 
 Next to **Permissions**, the same agents get a **model** picker and a **thinking** picker, as in
-the native apps. Codex lists its own models and the thinking levels each one offers (asked from
-Codex itself, so new models show up on their own); Claude Code offers Fable, Opus, Sonnet and Haiku
-with Low to Max. **Default** keeps the agent's own model and the model's own level. The pick is
+the native apps. Claude Code offers Fable, Opus, Sonnet and Haiku with Low to Max (Codex agents list
+Codex's own models and thinking levels, asked from Codex itself). **Default** keeps the agent's own model and the model's own level. The pick is
 saved per agent in the same file, stays through updates and applies from the next message;
 changing the model in the agent's settings (Agent Studio) replaces the one picked in the chat.
 
@@ -559,17 +566,29 @@ changing the model in the agent's settings (Agent Studio) replaces the one picke
   with the floor, chairs, the coffee machine, microwave and fridge, the courier's knock, applause,
   ping-pong, darts, pets, and rain or thunder at the windows. Each comes from its place in the
   room, panned and fading with the camera and softer through walls, in 2D and 3D.
-- 18 original background tracks in six parts of the day that follow your clock, each with a quieter
-  focus arrangement.
+- A soundtrack of 18 calm piano tracks with soft 8-bit and 16-bit game sounds, three for each part
+  of the day, following your clock: some very calm, some with a gentle bounce, all background-level.
+- **Office voices** and **Chat window voice** have their own volume, beside general volume.
 - **Hear nearby agents** (optional): agents near the camera speak their finished replies from
   their desks, even with the chat closed, and their name tag glows while they talk.
 - **Settings > Sound**: general, effects, ambience and music volume, mute, game and pet sounds,
   personal alerts, a quiet focus mix. Sounds pause while your microphone is open and dip while an
   agent speaks. See [Office sound and music](docs/OFFICE-SOUND.md).
 
+### 📻 Apps: Host-Caster
+- **Host-Caster**, the AI radio, is built into the office: your music with AI hosts between the
+  songs. Its icon in the office's top-left corner glows while it plays (red, or a colour you pick)
+  and brighter while its host talks; it opens in a window you can move and resize (full screen on
+  a phone), and keeps playing when you close the window.
+- Sign in with your own Host-Caster account; plans, stations and hosts work as in its other apps.
+  Play songs from your phone or computer (connect the office in Host-Caster's **Your devices**) or
+  from music folders of the computer the office runs on.
+- The office's music pauses while it plays, and it plays quieter while an agent speaks (how quiet
+  is yours to set). Updates come from host-caster.com. See [Apps](docs/APPS.md).
+
 ### ⚙️ Settings
 - Press `,` or open **Settings**. Tabs: **General** (office name, weather location, display
-  switches, Office size, preview bubbles), **Themes**, **Sound**, **Voice**, **Office life** (every Office life switch, Calm mode, stand-up and newspaper
+  switches, Office size, preview bubbles), **Themes**, **Sound**, **Voice**, **Apps**, **Office life** (every Office life switch, Calm mode, stand-up and newspaper
   times, seasons, tournaments, time zone, history length), **Connections**, **Usage**,
   **Integrations**, **Security** (office passcode), **Data** and **Help** (setup wizard).
 
@@ -676,9 +695,8 @@ Set a passcode in the setup wizard or in **Settings > Security** (at least 4 cha
 
 ### What is exposed on your network
 - Port `8090` (`VO_PORT`): the office and its API, on every interface of the host.
-- Port `8091` (`VO_WS_PORT`): published by the compose file, but nothing listens there unless you
-  set `VO_OPENCLAW_BROWSER_TRANSPORT=direct` (old direct Gateway mode; the default is the
-  same-origin proxy).
+- Port `8091` (`VO_WS_PORT`): published by the compose file, but nothing listens there (the old
+  direct Gateway tunnel was removed in 0.15).
 - The OpenClaw and Hermes integration (0.11) listens on `127.0.0.1` only, on a free port inside the
   container; the office server relays to it.
 - The optional Hermes sidecar is not published. The optional Agent Browser recipe publishes the
@@ -711,10 +729,9 @@ reach the container count: with Docker Compose that means the variables listed u
 |---|---|---|
 | `VO_OFFICE_NAME` | Virtual Office | Office display name |
 | `VO_PORT` | 8090 | HTTP port |
-| `VO_WS_PORT` | 8091 | Raw Gateway WebSocket tunnel, only used with `VO_OPENCLAW_BROWSER_TRANSPORT=direct` |
+| `VO_WS_PORT` | 8091 | Unused since 0.15 (the raw Gateway WebSocket tunnel was removed) |
 | `VO_GATEWAY_URL` | ws://host.docker.internal:18789 | OpenClaw Gateway WebSocket URL (app default without Docker: ws://127.0.0.1:18789). With 0.11 it fills in the first OpenClaw connection once; after that the address is edited in Agent Providers |
 | `VO_GATEWAY_HTTP` | http://host.docker.internal:18789 | OpenClaw Gateway HTTP URL (0.10 path) |
-| `VO_PROVIDER_LAYER` | 1 | `0` keeps 0.10's Python OpenClaw and Hermes path for this release (legacy, removed in the next one) |
 | `VO_OPENCLAW_PATH` | ~/.openclaw on the host, `/openclaw` inside | OpenClaw home folder (Skills library, the gateway token on the first start) |
 | `VO_OPENCLAW_GATEWAY_PATH` | auto-detected | OpenClaw home path as the Gateway sees it (detected from the agents' `workspace-<id>` folders or asked from the gateway; set it when New Agent says so) |
 | `VO_STATUS_DIR` | /data | Office data folder (the `vo-data` volume) |
@@ -735,14 +752,7 @@ reach the container count: with Docker Compose that means the variables listed u
 | `VO_HERMES_CONTEXT_MAX_CHARS` | 120000 | Total replayed characters |
 | `VO_HERMES_CONTEXT_MAX_MESSAGE_CHARS` | 32000 | Characters per replayed message |
 | `VO_HERMES_BIN` | hermes | Hermes CLI inside the container |
-| `VO_CODEX_ENABLED` | true | Codex provider |
-| `VO_CODEX_HOME` | /data/codex-home | Codex home (also sets `CODEX_HOME`) |
-| `VO_CODEX_BIN` | codex | Codex CLI inside the container |
-| `VO_CODEX_WORKSPACE_ROOT`, `VO_CODEX_MAIN_WORKSPACE` | /data/codex-agents, /data/codex-main | Codex workspaces |
-| `VO_CODEX_PREFER_APP_SERVER` | 1 | Use `codex app-server` |
-| `VO_CODEX_SANDBOX` | danger-full-access | Codex sandbox mode |
-| `VO_CODEX_APPROVAL_POLICY` | untrusted | Starting [permissions](#agent-permissions) of a Codex agent nobody has set yet (`untrusted` = Ask first, `never` = Full access) |
-| `VO_CODEX_INCLUDE_MAIN`, `VO_CODEX_INCLUDE_NATIVE_AGENTS`, `VO_CODEX_REGISTER_NATIVE_AGENTS` | 1 | Codex discovery and registration |
+| `CODEX_HOME` | /data/codex-home | Codex's home inside the container, for a "this computer" Codex connection ([Codex in Agent Providers](docs/CODEX_PROVIDER.md)) |
 | `VO_CLAUDE_CODE_ENABLED` | true | Claude Code provider |
 | `VO_CLAUDE_CODE_HOME` | /data/claude-code-home | Claude config folder (also sets `CLAUDE_CONFIG_DIR`) |
 | `VO_CLAUDE_CODE_BIN` | claude | Claude Code CLI inside the container |
@@ -789,7 +799,6 @@ services:
 | `VO_CONFIG` | Path of the settings file (default `/data/vo-config.json`) |
 | `VO_HTTP_BIND_HOST` | Address the web server listens on (default `0.0.0.0`; `127.0.0.1` behind a reverse proxy on the same machine) |
 | `VO_GATEWAY_TOKEN` (or `OPENCLAW_GATEWAY_TOKEN`) | OpenClaw Gateway token, when it cannot be read from `openclaw.json` |
-| `VO_OPENCLAW_BROWSER_TRANSPORT` | `proxy` (default) or `direct` (old raw WebSocket tunnel on `VO_WS_PORT`) |
 | `VO_WHISPER_URL` | Whisper server for voice input; when set, it is added once to **Settings > Voice** as "Whisper server (this network)" |
 | `VO_PC_METRICS_URL` | PC metrics server (also in Settings > Usage) |
 | `VO_CDP_URL`, `VO_VIEWER_URL` | Agent Browser CDP and viewer URLs (also in Settings > Integrations) |
@@ -801,7 +810,7 @@ services:
 | `VO_PL_KEY_FILE` | Key file that seals the OpenClaw and Hermes secrets (default `provider-layer.key` in the data folder) |
 | `VO_UPDATE_CHECK` | `0` turns off the new version check for the whole server (see [Updating](docs/UPDATING.md#how-the-update-check-works)) |
 | `VO_UPDATE_REPO` | GitHub `owner/name` whose releases the update check reads (default `eliautobot/my-virtual-office`) |
-| `VO_CODEX_MODEL`, `VO_CODEX_TIMEOUT_SEC`, `VO_CLAUDE_CODE_TIMEOUT_SEC`, `VO_OPENCODE_MODEL`, `VO_OPENCODE_TIMEOUT_SEC`, `VO_ANTIGRAVITY_MODEL`, `VO_ANTIGRAVITY_SANDBOX`, `VO_ANTIGRAVITY_TIMEOUT_SEC` | Provider defaults |
+| `VO_CLAUDE_CODE_TIMEOUT_SEC`, `VO_OPENCODE_MODEL`, `VO_OPENCODE_TIMEOUT_SEC`, `VO_ANTIGRAVITY_MODEL`, `VO_ANTIGRAVITY_SANDBOX`, `VO_ANTIGRAVITY_TIMEOUT_SEC` | Provider defaults |
 
 ### Where your data lives
 
@@ -865,8 +874,8 @@ Or build the source you checked out:
 
 ```bash
 git pull
-docker build -t my-virtual-office:0.14.0 ./app
-VO_IMAGE=my-virtual-office:0.14.0 docker compose up -d virtual-office
+docker build -t my-virtual-office:0.15.0 ./app
+VO_IMAGE=my-virtual-office:0.15.0 docker compose up -d virtual-office
 ```
 
 `docker compose up -d virtual-office` recreates only the office container. The `vo-data` volume,
@@ -884,7 +893,7 @@ Checking out an older git tag alone does not change the running image. If the ol
 trouble with data written by the newer one, restore the backup into the volume (stop the
 container first, then extract `vo-data-backup.tgz` into it the same way).
 
-Read the [0.14.0 release notes](docs/RELEASE-NOTES-0.14.0.md) before upgrading (no breaking changes;
+Read the [0.15.0 release notes](docs/RELEASE-NOTES-0.15.0.md) before upgrading (no breaking changes;
 the image is about 70 MB larger with the office's sounds and music), the
 [0.13.1 release notes](docs/RELEASE-NOTES-0.13.1.md) coming from 0.13.0 (new Codex agents now ask first) and the [0.13.0 release notes](docs/RELEASE-NOTES-0.13.0.md) coming
 from 0.12.0. Read the [0.12.0 release notes](docs/RELEASE-NOTES-0.12.0.md) too if you upgrade from
@@ -940,7 +949,7 @@ are missing. Live tests need `VO_TEST_URL` pointing at a disposable office.
 
 ## Documentation
 
-- [Release notes 0.14.0](docs/RELEASE-NOTES-0.14.0.md), [0.13.1](docs/RELEASE-NOTES-0.13.1.md), [0.13.0](docs/RELEASE-NOTES-0.13.0.md), [0.12.0](docs/RELEASE-NOTES-0.12.0.md) (start here coming from 0.7.x), [0.11.0](docs/RELEASE-NOTES-0.11.0.md), [0.10.1](docs/RELEASE-NOTES-0.10.1.md), [0.10.0](docs/RELEASE-NOTES-0.10.0.md), [0.9.0](docs/RELEASE-NOTES-0.9.0.md),
+- [Release notes 0.15.0](docs/RELEASE-NOTES-0.15.0.md), [0.14.0](docs/RELEASE-NOTES-0.14.0.md), [0.13.1](docs/RELEASE-NOTES-0.13.1.md), [0.13.0](docs/RELEASE-NOTES-0.13.0.md), [0.12.0](docs/RELEASE-NOTES-0.12.0.md) (start here coming from 0.7.x), [0.11.0](docs/RELEASE-NOTES-0.11.0.md), [0.10.1](docs/RELEASE-NOTES-0.10.1.md), [0.10.0](docs/RELEASE-NOTES-0.10.0.md), [0.9.0](docs/RELEASE-NOTES-0.9.0.md),
   [0.8.0](docs/RELEASE-NOTES-0.8.0.md),
   [0.7.4](docs/RELEASE-NOTES-0.7.4.md),
   [0.7.3](docs/RELEASE-NOTES-0.7.3.md), [0.7.2](docs/RELEASE-NOTES-0.7.2.md)
@@ -949,6 +958,8 @@ are missing. Live tests need `VO_TEST_URL` pointing at a disposable office.
 - [Hermes Provider Adapter](docs/HERMES_PROVIDER_ADAPTER.md) and
   [Hermes Platform Adapter](docs/HERMES_PLATFORM_ADAPTER.md)
 - [OpenClaw Provider](docs/OPENCLAW_PROVIDER.md): access levels, approvals, pickers, side panel
+- [Apps built into the office](docs/APPS.md): Host-Caster, its window, music folders and updates
+- [Codex in Agent Providers](docs/CODEX_PROVIDER.md)
 - [Office sound and music](docs/OFFICE-SOUND.md) and [Office voice behavior](docs/VOICE-BEHAVIOR.md)
 - [Office Life](docs/OFFICE-LIFE.md): every Office life feature, which provider triggers what,
   privacy, settings, the journal, routes and tests
@@ -966,7 +977,7 @@ are missing. Live tests need `VO_TEST_URL` pointing at a disposable office.
 - More character packs and costumes
 - More pet species and behaviors
 - More idle activities and office events
-- An ACP provider and one Settings hub for models and providers
+- An ACP provider, and more apps built into the office
 
 ## License
 

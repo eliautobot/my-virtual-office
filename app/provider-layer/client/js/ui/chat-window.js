@@ -646,6 +646,8 @@ export function create(a, mgr, o = {}) {
     $('.cw-thread').addEventListener('error', mediaFailed, true);   // (a medium that couldn't be fetched: its card)
     const scroll = $('.cw-scroll');
     scroll.addEventListener('scroll', () => { if (!W) return; W.stick = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80; $('.cw-down').classList.toggle('hidden', W.stick); cardOnScroll(scroll); });   // (a glide may end after it closed)
+    // (VO: a scroll the person makes — wheel, touch, keys, the scrollbar — as opposed to the conversation laying itself out)
+    for (const t of ['wheel', 'touchmove', 'keydown', 'pointerdown']) scroll.addEventListener(t, () => { if (W) W.userScrollAt = Date.now(); }, { passive: true });
     $('.cw-down').onclick = () => { W.stick = true; toBottom(true); };
     // the rail: back to any message the person sent
     W.rail = new Rail(scroll, main, { onJump: () => { if (W) W.stick = false; } });
@@ -1293,7 +1295,7 @@ export function create(a, mgr, o = {}) {
     const p = popup($w('.cw-box'), null, { cls: 'cw-pop-cmds pv-pop', html, wire: el => { el.onclick = e => { const b = e.target.closest('[data-k]'); if (b) choose(flat[Number(b.dataset.k)]); }; } });
     p.querySelector('[data-k]')?.classList.add('hl');
   }
-  /** (VO) An office provider's agent (the layer's kind `office`: Codex, Claude Code, OpenCode, Antigravity, a Hermes API
+  /** (VO) An office provider's agent (the layer's kind `office`: Claude Code, OpenCode, Antigravity, a Hermes API
    *  server, an extension): its model and thinking are the agent's own settings, shown and not chosen here, as in the
    *  office's own window (a model picker for them comes in a later release). */
   function fixedModel() { return W?.can?.kind === 'office'; }
@@ -1336,17 +1338,23 @@ export function create(a, mgr, o = {}) {
     const mid = curModel() || W?.prov?.model || W?.models?.default;
     const mm = W?.models?.models?.find(x => x.id === mid);
     if (!mm || !Array.isArray(mm.effort) || !mm.effort.length) return EFFORT;
-    return [['', 'Default', mm.effortDefault ? `The model's own: ${mm.effortDefault}` : 'The model\'s own'], ...mm.effort.map(x => [x.id, cap1(x.label || x.id), x.id === 'off' ? 'Answers at once' : ''])];
+    return [['', 'Default', mm.effortDefault ? `The model's own: ${mm.effortDefault}` : 'The model\'s own'], ...mm.effort.map(x => [x.id, cap1(x.label || x.id), x.description || (x.id === 'off' ? 'Answers at once' : '')])];
   }
   function effortMenu(anchor) {
     const cur = curEffort() || W.prov?.effort || '';
     popup(anchor, efforts().map(([v, l, s]) => ({ label: l, sub: s, on: v === cur, run: () => setPref('effort', v || null) })), { cls: 'cw-pop-effort' });
   }
-  // (VO 0.13.1) Permissions: Codex and Claude Code agents are started by the office itself, so the office decides how
+  // (VO 0.13.1) Permissions: Claude Code agents are started by the office itself, so the office decides how
   // much they may do; the owner picks it per agent here (the office's /api/agent-permissions keeps it and applies it
   // to the agent's next run). OpenClaw and Hermes keep theirs in their own gateway: no button for them.
-  const PERM_KINDS = ['codex', 'claude-code'];
+  const PERM_KINDS = ['claude-code'];
   const PERM_ICONS = { 'read-only': '👁', plan: '📝', ask: '✋', edits: '✏️', full: '⚠️' };
+  /** (Agent Providers) a provider that offers its own permission presets and modes for a chat (caps.permissions: Codex's
+   *  /permissions and Plan mode): chosen here per chat and set on its session, as the provider's own app sets them. */
+  function nativePerm() {
+    if (!W || !W.can?.ok || !W.can?.caps?.permissions) return null;
+    return { native: true, key: `native:${W.agentId}:${W.session ? W.session.id : 'new'}` };
+  }
   function permTarget() {
     if (!W || W?.can?.kind !== 'office') return null;
     const a = (S.agentList || []).find(x => x.id === W.agentId);
@@ -1354,8 +1362,22 @@ export function create(a, mgr, o = {}) {
     return a && a.officeId && PERM_KINDS.includes(kind) ? { kind, agent: String(a.officeId), key: `${kind}:${a.officeId}` } : null;
   }
   async function loadPerm(force = false) {
-    const t = permTarget(), w = W;
+    const t = permTarget() || nativePerm(), w = W;
     if (!t) return null;
+    if (t.native) {
+      if (!force && w.perm && w.perm.key === t.key) return w.perm;
+      if (!force && w.permLoading === t.key) return null;
+      w.permLoading = t.key;
+      try {
+        const d = await getJSON(`/api/providers/permissions?agent=${w.agentId}${w.session ? `&session=${w.session.id}` : ''}`);
+        if (W !== w || !d) return null;
+        // (a chat not made yet: what was picked for it waits here and goes with its first message)
+        const pend = w.session ? {} : { ...(w.pending.permissions ? { mode: w.pending.permissions } : {}), ...(w.pending.collaboration ? { collaboration: w.pending.collaboration } : {}) };
+        w.perm = { ...d, ...pend, key: t.key, canChange: true };
+        paintComposer();
+        return w.perm;
+      } catch { return null; } finally { if (w.permLoading === t.key) w.permLoading = null; }
+    }
     if (!force && w.perm && w.perm.key === t.key) return w.perm;
     try {
       const d = await getJSON(`/api/agent-permissions?kind=${encodeURIComponent(t.kind)}&agent=${encodeURIComponent(t.agent)}`);
@@ -1366,30 +1388,60 @@ export function create(a, mgr, o = {}) {
     } catch { return null; }
   }
   function paintPerm() {
-    const b = $w('.cw-perm'), t = permTarget();
+    const b = $w('.cw-perm'), t = permTarget() || nativePerm();
     b.classList.toggle('hidden', !t);
     if (!t) return;
     const p = W.perm && W.perm.key === t.key ? W.perm : null;
     if (!p) { loadPerm(); }
     const opt = p?.options?.find(o => o.id === p.mode);
-    b.querySelector('.cw-tool-lb').textContent = opt ? opt.label : 'Permissions';
+    const plan = t.native && p?.collaboration && p.collaboration !== 'default' ? (p.modes || []).find(m => m.id === p.collaboration) : null;
+    b.querySelector('.cw-tool-lb').textContent = `${plan ? `${plan.label} · ` : ''}${opt ? opt.label : 'Permissions'}`;
     b.querySelector('.cw-perm-ic').textContent = PERM_ICONS[p?.mode] || '✋';
     b.dataset.mode = p?.mode || '';
     b.classList.toggle('warn', p?.mode === 'full');
     b.title = opt ? `What this agent may do without asking you: ${opt.label}. ${opt.hint}` : 'Permissions';
   }
   async function permMenu(anchor) {
-    const t = permTarget();
+    const t = permTarget() || nativePerm();
     if (!t) return;
+    if (t.native) return nativePermMenu(anchor, t);
     const p = await loadPerm(true);
     if (!p || W?.perm?.key !== t.key) return app.toast?.('Could not read this agent\'s permissions.', 'bad');
     const items = p.options.map(o => ({ label: `${PERM_ICONS[o.id] || ''}  ${o.label}`, sub: o.hint, on: o.id === p.mode, danger: !!o.warn,
       disabled: !p.canChange, run: () => setPerm(t, o, p) }));
     // what is not offered here, and why (a disabled row: its reason wraps under it)
-    if (t.kind === 'codex' && !p.options.some(o => o.id === 'read-only')) items.push({ label: `${PERM_ICONS['read-only']}  Read only`, sub: 'Not in Docker: Codex\'s sandbox cannot start here.', disabled: true });
     if (t.kind === 'claude-code') items.push({ sep: true }, { label: 'ℹ️  Ask first', sub: 'Not yet for Claude Code: it has no way to ask you here.', disabled: true });
     if (!p.canChange) items.push({ sep: true }, { label: '🔒  Only the office\'s owner can change this', sub: 'Sign in with the office passcode.', disabled: true });
     popup(anchor, items, { cls: 'cw-pop-perm' });
+  }
+  async function nativePermMenu(anchor, t) {
+    const p = await loadPerm(true);
+    if (!p || W?.perm?.key !== t.key) return app.toast?.('Could not read this chat\'s permissions.', 'bad');
+    const items = [];
+    if ((p.modes || []).length > 1) {
+      items.push({ label: 'Mode', disabled: true, cls: 'cw-pop-h' });
+      for (const m of p.modes) items.push({ label: `${m.id === 'plan' ? '📝' : '💬'}  ${m.label}`, sub: m.id === 'plan' ? 'It plans with you and asks before it changes anything.' : 'It works on what you ask.',
+        on: (p.collaboration || 'default') === m.id, run: () => setNativePref(t, { collaboration: m.id }, `${m.label} mode`) });
+      items.push({ sep: true }, { label: 'Permissions', disabled: true, cls: 'cw-pop-h' });
+    }
+    for (const o of p.options || []) items.push({ label: `${o.warn ? '⚠️' : o.id === 'read-only' ? '👁' : '✋'}  ${o.label}`, sub: o.hint, on: o.id === p.mode, danger: !!o.warn,
+      disabled: !!o.warn && p.canFull === false, run: () => setNativePerm(t, o, p) });
+    if (p.canFull === false) items.push({ sep: true }, { label: '🔒  Full access is off for this connection', sub: 'It is set up for chat only.', disabled: true });
+    popup(anchor, items, { cls: 'cw-pop-perm' });
+  }
+  async function setNativePerm(t, o, p) {
+    if (o.id === p.mode) return;
+    if (o.warn && !(await confirmBox({ title: 'Give this agent full access?', body: 'It will act without asking you first, on the whole computer and the network.', yes: 'Give full access' }))) return;
+    await setNativePref(t, { permissions: o.id }, o.label);
+  }
+  async function setNativePref(t, patch, what) {
+    const w = W;
+    try {
+      if (!w.session) Object.assign(w.pending, patch);
+      else await prefs(w.session, patch);
+      if (W === w) { w.perm = null; await loadPerm(true); }
+      app.toast?.(`${what} for this chat.`, '', 2600);
+    } catch (e) { app.toast?.(e.message || 'Could not change it.', 'bad'); }
   }
   async function setPerm(t, o, p) {
     if (o.id === p.mode) return;
@@ -1402,9 +1454,9 @@ export function create(a, mgr, o = {}) {
       app.toast?.(`${o.label} from this agent's next message.`, '', 3200, PERM_ICONS[o.id] || '✋');
     } catch (e) { app.toast?.(e.message || 'Could not change it.', 'bad'); }
   }
-  // (VO 0.13.1) Model and thinking level of a Codex / Claude Code agent (the same agents as Permissions): the office
+  // (VO 0.13.1) Model and thinking level of a Claude Code agent (the same agents as Permissions): the office
   // starts them, so it uses what is picked here on the agent's next run, from the models the agent's own program offers
-  // (Codex: its model list and each model's levels; Claude Code: its model names and --effort levels), as the native
+  // (Claude Code: its model names and --effort levels), as the native
   // apps' pickers. Kept per agent by the office (/api/agent-run-options); "Default" = the agent's own model / the
   // model's own level.
   async function loadRunOpts(force = false) {
@@ -1826,6 +1878,9 @@ export function create(a, mgr, o = {}) {
     const back = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight;
     const reading = back > CARD_READING_PX;
     if (reading === !!W.cardReading) return;
+    // (VO: only the person reading back folds it: after a reload the conversation can settle away from its end before
+    // anyone scrolls, which folded a card the person had opened)
+    if (reading && Date.now() - (W.userScrollAt || 0) > 1000) return;
     W.cardReading = reading;
     if (!reading || !W.plan) return;
     const c = cardState(), el = $w('.cw-card');
@@ -2164,8 +2219,12 @@ export function create(a, mgr, o = {}) {
     // (started in a project: in it before its first message, so that message already follows the project's instructions)
     if (W.newIn) { try { W.session = (await post('/api/chat-sessions/move', { agent: W.agentId, session: W.session.id, project: W.newIn })).session; } catch (e) { app.toast?.(e.message, 'bad'); } }
     W.newIn = null;
-    if (W.pending.model || W.pending.effort || W.pending.mode) { try { await prefs(W.session, { model: W.pending.model, effort: W.pending.effort, ...(W.pending.mode ? { mode: W.pending.mode } : {}) }); } catch { /* the defaults */ } }
-    W.pending = { model: null, effort: null, mode: null };
+    if (W.pending.model || W.pending.effort || W.pending.mode || W.pending.permissions || W.pending.collaboration) {
+      try { await prefs(W.session, { model: W.pending.model, effort: W.pending.effort, ...(W.pending.mode ? { mode: W.pending.mode } : {}),
+        ...(W.pending.permissions ? { permissions: W.pending.permissions } : {}), ...(W.pending.collaboration ? { collaboration: W.pending.collaboration } : {}) }); } catch { /* the defaults */ }
+    }
+    W.pending = { model: null, effort: null, mode: null, permissions: null, collaboration: null };
+    if (W.perm && W.perm.key && W.perm.key.startsWith('native:')) W.perm = null;
     return W.session;
   }
   /** Sends what is written. While the agent works, a provider that takes messages then (caps.queue: OpenClaw) gets it as it
@@ -2221,7 +2280,7 @@ export function create(a, mgr, o = {}) {
       refreshList();
       return true;
     } catch (e) {
-      // (VO: the agent answers in another chat and takes one turn at a time — an office provider such as Codex: the
+      // (VO: the agent answers in another chat and takes one turn at a time — an office provider such as Claude Code: the
       // message waits in this window's queue and goes by itself once the agent is free)
       if (W && tok === W.token && e.status === 409 && e.code === 'busy' && !follow && !W.can?.caps?.queue) {
         if (item) return 'busy';

@@ -13,8 +13,8 @@
 # the office time zone starts on the UTC fallback (Settings adopts the browser zone once).
 # LIFE_PL=1 (v0.11 layer mode): the REAL lab OpenClaw gateway (tests/tools/lab-openclaw.sh, LAB=$ROOT/oclab, ports
 # LIFE_OC_PORT / LIFE_OC_STUB, default 19340 / 19341) instead of the fake one, and the office upgraded the way a 0.10.1
-# office is: it starts on the legacy Python path (VO_PROVIDER_LAYER=0) to save the lab Hermes connection, then restarts
-# with the copied OpenClaw + Hermes layer on, which migrates both connections.
+# office is: it starts with the provider layer (the only OpenClaw/Hermes path since 0.15) and saves the lab Hermes
+# connection through Agent Providers. Without LIFE_PL=1 (0.10's fake-gateway mode) it stops: that path was removed in 0.15.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -190,15 +190,10 @@ case "${1:-}" in
     fi
     if [ "$LIFE_PL" = 1 ]; then
       start_lab_openclaw
-      start_server 0          # a 0.10.1 office (legacy Python path) saves the lab Hermes connection
+      start_server 1
       connect_lab
-      stop_one server
-      local_i=0; while port_busy "$PORT" && [ $local_i -lt 40 ]; do sleep 0.25; local_i=$((local_i + 1)); done
-      start_server 1          # ... and is upgraded: the layer migrates the gateway and Hermes connections
     else
-      start_gateway
-      start_server
-      connect_lab
+      die "LIFE_PL=1 is required: 0.10's fake-gateway mode needs the Python OpenClaw client removed in 0.15"
     fi
     write_env
     echo "life-e2e: up (office http://127.0.0.1:$PORT, $([ "$LIFE_PL" = 1 ] && echo "layer on, lab gateway $OC_PORT" || echo "gateway ctl $GW_CTL"), lab a $LAB_PORT_A)"

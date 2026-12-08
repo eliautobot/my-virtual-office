@@ -26,8 +26,9 @@ class UpdatingDoc(unittest.TestCase):
 
     def test_pairing_section_describes_the_layer(self):
         pairing = section("## OpenClaw in Docker or on another computer")
-        layer, _, legacy = pairing.partition("With `VO_PROVIDER_LAYER=0`")
-        self.assertTrue(legacy, "the 0.10 path is described after its own heading line")
+        layer, _, after = pairing.partition("Good to know:")
+        self.assertTrue(after, "the notes follow the layer's story")
+        self.assertIn("was removed", layer, "0.14: the 0.10 client is gone, said so")
         for word in ("Agent Providers", "provider-layer/next.db", "provider-layer.key", "Back\n  up both together",
                      "host.docker.internal", "2026.7", "devices approve", "My Virtual Office"):
             self.assertIn(word, layer)
@@ -35,7 +36,6 @@ class UpdatingDoc(unittest.TestCase):
         for m in re.finditer(r"openclaw-device\.json", layer):
             self.assertIn("is taken over once", " ".join(layer[m.start():m.start() + 80].split()))
         self.assertNotIn("Device: Paired with OpenClaw", layer, "0.10.1's card")
-        self.assertIn("openclaw-device.json", legacy)
 
     def test_quoted_words_are_the_offices(self):
         self.assertIn("Waiting for approval", AP_JS)

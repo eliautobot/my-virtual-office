@@ -21,7 +21,7 @@
     'context', 'attachments', 'files', 'approvals', 'questions', 'secrets', 'plan', 'progressCard', 'tasks', 'taskSteer',
     'observe', 'presence', 'titles', 'media', 'browser', 'screen', 'computer', 'computerWrite'
   ];
-  const TRANSPORTS = ['hermes-serve', 'hermes-api', 'openclaw', 'codex', 'claude-code', 'opencode', 'antigravity', 'builtin'];
+  const TRANSPORTS = ['hermes-serve', 'hermes-api', 'openclaw', 'claude-code', 'opencode', 'antigravity', 'builtin'];
   const QUEUE_MODES = ['redirect', 'steer', 'local'];
   const APPROVAL_OPTIONS = ['allow-once', 'allow-session', 'allow-always', 'deny'];
   const APPROVAL_LABELS = {

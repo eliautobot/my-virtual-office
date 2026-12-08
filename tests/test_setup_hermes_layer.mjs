@@ -1,4 +1,4 @@
-// 0.12.0 fix: the setup wizard's Hermes step with the provider layer on (the default) connects the way Settings >
+// 0.12.0 fix: the setup wizard's Hermes step (the provider layer runs every office) connects the way Settings >
 // Connections > Add provider > Hermes does, and a request the office does not answer is described truthfully.
 //
 // Headless Chrome through playwright-core against the app files in this tree; every request is answered by the test.
@@ -14,10 +14,7 @@
 //   3. Hermes refuses: its own reason and fix are shown, the connection just made is removed (nothing half-made stays),
 //      the typed address stays and a second Connect works;
 //   4. the layer refuses the values (400 { error, code }): its sentence is shown;
-//   5. Find: the layer's detect (a list of addresses) is offered with Use, which fills the address;
-//   layer off
-//   6. 0.10's path is unchanged: Test posts /api/agent-providers/test, Connect /api/agent-providers/save;
-//   7. a 404 without a message of its own never tells an up-to-date person to update the office.
+//   5. Find: the layer's detect (a list of addresses) is offered with Use, which fills the address.
 //
 // Run: node tests/test_setup_hermes_layer.mjs   (PLAYWRIGHT_CORE_PATH / CHROME_PATH if not found)
 import fs from 'node:fs';
@@ -202,31 +199,6 @@ try {
     await page.click(`${F} [data-act="use-found"]`);
     check((await page.inputValue(`${F} .apf[data-key="url"]`)) === 'http://127.0.0.1:9119', '5 Use fills the address');
     check(state.errors.length === 0, '5 no page errors', state.errors.join(' | '));
-    await context.close();
-  }
-  // ---------------------------------------------------------------- layer off: 0.10's path; a bare 404
-  {
-    const state = newState({ layer: false });
-    const { context, page } = await hermesStep(state);
-    check(await shown(page, `${F} [data-act="test"]`), '6 layer off: Test is there');
-    await page.fill(`${F} .apf[data-key="token"]`, 'tok-1');
-    await page.click(`${F} [data-act="test"]`);
-    await page.waitForFunction(() => /Nothing was saved/.test(document.querySelector('#hermes-ap-form .ap-form-status')?.textContent || ''), null, { timeout: 8000 }).catch(() => {});
-    check(state.posts.some(x => x.path === '/api/agent-providers/test'), '6 layer off: Test posts /api/agent-providers/test');
-    await page.click(`${F} [data-act="submit"]`);
-    await page.waitForFunction(() => !document.getElementById('hermes-ap-later').hidden, null, { timeout: 8000 }).catch(() => {});
-    check(state.posts.some(x => x.path === '/api/agent-providers/save') && !state.posts.some(x => x.path === '/api/connections'), '6 layer off: Connect posts /api/agent-providers/save');
-    await context.close();
-  }
-  {
-    const state = newState({ layer: false, legacy404: true });
-    const { context, page } = await hermesStep(state);
-    await page.fill(`${F} .apf[data-key="token"]`, 'tok-1');
-    await page.click(`${F} [data-act="test"]`);
-    await page.waitForFunction(() => (document.querySelector('#hermes-ap-form .ap-form-status')?.className || '').includes('error'), null, { timeout: 8000 }).catch(() => {});
-    const s = await status(page);
-    check(s && !/Update the office/i.test(s) && !/does not offer that yet/i.test(s), '7 a bare 404 does not say "update the office"', s);
-    check(/not found|did not recognise|no such/i.test(s), '7 it says the request was not found', s);
     await context.close();
   }
 } finally {

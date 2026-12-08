@@ -1,30 +1,20 @@
 #!/usr/bin/env python3
 """Provider-neutral lifecycle presence coordinator.
 
-All agent runtimes report the same small lifecycle vocabulary here. OpenClaw's
-Gateway observer is one event source; Hermes, Codex, the Universal Provider SDK,
-and extension providers call the public ``lifecycle_*`` functions directly.
+All agent runtimes report the same small lifecycle vocabulary here: the provider
+layer's bus (OpenClaw, Hermes, Codex: provider_layer_life.py), Claude Code and the
+office's other providers call the public ``lifecycle_*`` functions directly.
 
 Architecture:
   provider lifecycle events → shared in-memory coordinator → server.py APIs
-
-The OpenClaw connection remains a read-only observer and never modifies the
-Gateway.
 """
 
-import asyncio
 import json
 import time
 import threading
 import traceback
 import os
 import data_owner
-
-try:
-    import websockets
-    from websockets.asyncio.client import connect as ws_connect
-except ImportError:
-    websockets = None
 
 
 # ─── In-Memory Presence State ────────────────────────────────────
@@ -82,18 +72,7 @@ _event_provider = ""        # "openclaw" while a gateway frame is processed (und
 # Manual override tracking
 _manual_overrides = {}  # agent_id → {state, task, updated, expires}
 
-# Gateway connection state
-_gw_connected = False
-_gw_error = None
-_gw_origin = ""
-# openclaw_device.OpenClawDevice set by the server: presence adds the device to its connect only once the office
-# is paired (the main connection asks for the pairing).
-_device = None
-
-
-def set_device(device):
-    global _device
-    _device = device
+# Event counters for /api/presence/debug
 _debug = {
     "connectedAt": 0,
     "lastEventAt": 0,
@@ -570,14 +549,11 @@ def end_all_meetings():
 
 
 def get_connection_status():
-    """Return coordinator and optional OpenClaw observer status."""
+    """The presence coordinator's status (OpenClaw, Hermes and Codex presence come from the provider layer's bus)."""
     with _lifecycle_lock, _state_lock:
         agents_cached = len([k for k in _state.keys() if not k.startswith("_")])
     return {
-        "connected": _gw_connected,
         "coordinatorActive": bool(_maintenance_thread and _maintenance_thread.is_alive()),
-        "error": _gw_error,
-        "origin": _gw_origin,
         "agentsCached": agents_cached,
         "providerHealthCached": len(_provider_health),
         "debug": dict(_debug),
@@ -1074,33 +1050,6 @@ def _process_event_locked(event_type, payload):
             lifecycle_run_finished(agent_id, run_id, "openclaw", outcome="completed")
 
 
-def _process_sessions_list(sessions):
-    """Process a rare sessions.list snapshot for startup/reconnect recovery only."""
-    with _lifecycle_lock:
-        now = time.time()
-        now_ms = now * 1000
-        _debug["lastSnapshotAt"] = int(now)
-        _debug["snapshots"] = _debug.get("snapshots", 0) + 1
-
-        for s in sessions:
-            if not isinstance(s, dict):
-                continue
-            key = s.get("key", "")
-            if not str(key).startswith("agent:"):
-                continue
-            agent_id = _extract_agent_id(key)
-            if not agent_id:
-                continue
-            _ensure_agent(agent_id, "snapshot")
-            updated_at = s.get("updatedAt", 0) or s.get("lastMessageAt", 0) or 0
-            _last_updated_at[key] = updated_at
-            session_status = str(s.get("status") or "").lower()
-            if session_status in ("done", "ended", "complete", "completed", "error", "aborted", "cancelled", "canceled", "failed"):
-                _set_idle(agent_id, "snapshot-session-ended")
-            elif updated_at and ((now_ms - updated_at) / 1000) < IDLE_TIMEOUT_SEC:
-                _set_working(agent_id, _last_event_task.get(agent_id) or "Recently active", "snapshot")
-
-
 def _maintenance_tick():
     """Expire finishing/working states without calling OpenClaw."""
     with _lifecycle_lock:
@@ -1157,212 +1106,8 @@ def _sync_meetings_from_file():
 
 # ─── Gateway Connection ──────────────────────────────────────────
 
-async def _gateway_loop(gateway_url, gateway_token, origin, client_version="unknown"):
-    """Main gateway connection loop with reconnection.
-    
-    Uses a single-reader architecture: one coroutine reads all WS messages
-    and dispatches to event processing + routes responses to the poller.
-    """
-    global _gw_connected, _gw_error
-
-    _consecutive_failures = 0
-    _origin_tip_shown = False
-
-    while True:
-        try:
-            _gw_connected = False
-            _gw_error = None
-
-            async with ws_connect(
-                gateway_url,
-                max_size=10 * 1024 * 1024,
-                close_timeout=5,
-            ) as ws:
-                # Wait for challenge
-                raw = await asyncio.wait_for(ws.recv(), timeout=10)
-                msg = json.loads(raw)
-                device = _device
-
-                if msg.get("type") != "event" or msg.get("event") != "connect.challenge":
-                    print(f"⚠️  Gateway presence: unexpected first message: {msg.get('type')}")
-                    await asyncio.sleep(5)
-                    continue
-
-                # Send connect
-                connect_msg = {
-                    "type": "req",
-                    "id": f"gp-connect-{int(time.time())}",
-                    "method": "connect",
-                    "params": {
-                        "minProtocol": 4,
-                        "maxProtocol": 4,
-                        "client": {
-                            "id": "gateway-client",
-                            "version": client_version or "unknown",
-                            "platform": "server",
-                            "mode": "backend"
-                        },
-                        "role": "operator",
-                        "scopes": ["operator.read"],
-                        "caps": [],
-                        "commands": [],
-                        "permissions": {},
-                        "auth": {"token": gateway_token}
-                    }
-                }
-                if device is not None and device.paired_for(gateway_url):
-                    params = connect_msg["params"]
-                    signed = device.sign_connect(msg.get("payload"), params["client"], params["role"],
-                                                 params["scopes"], gateway_token)
-                    if signed:
-                        params["device"] = signed
-                await ws.send(json.dumps(connect_msg))
-
-                # Wait for connect response
-                raw = await asyncio.wait_for(ws.recv(), timeout=10)
-                res = json.loads(raw)
-                if not res.get("ok"):
-                    _gw_connected = False
-                    err = res.get("error", {}).get("message", "unknown error")
-                    _gw_error = err
-                    _consecutive_failures += 1
-                    should_log = (_consecutive_failures == 1 or _consecutive_failures % 10 == 0)
-                    if should_log:
-                        print(f"❌ Gateway presence: connect failed: {err} (attempt {_consecutive_failures})")
-                    # Show one-time tip for origin not allowed
-                    if not _origin_tip_shown and ("origin" in err.lower() or "not allowed" in err.lower()):
-                        print("💡 Tip: Run the setup wizard or add your origin to gateway.controlUi.allowedOrigins in openclaw.json")
-                        _origin_tip_shown = True
-                    sleep_sec = min(60, 5 * (2 ** min(_consecutive_failures - 1, 4)))
-                    await asyncio.sleep(sleep_sec)
-                    continue
-
-                # Up, but a gateway that granted no read scope (a token-only client from outside its computer)
-                # answers nothing presence asks: not connected, say why, retry slowly.
-                granted = ((res.get("payload") or {}).get("auth") or {}).get("scopes")
-                if isinstance(granted, list) and not {"operator.read", "operator.admin"} & set(granted):
-                    _gw_error = "connected, but OpenClaw did not grant operator.read"
-                    _consecutive_failures += 1
-                    if _consecutive_failures == 1 or _consecutive_failures % 10 == 0:
-                        print(f"❌ Gateway presence: {_gw_error} (attempt {_consecutive_failures})")
-                    await asyncio.sleep(min(60, 5 * (2 ** min(_consecutive_failures - 1, 4))))
-                    continue
-
-                # Successful connection — reset failure counter
-                _consecutive_failures = 0
-                _gw_connected = True
-                _debug["connectedAt"] = int(time.time())
-                print("✅ Gateway presence: connected")
-
-                # Subscribe once; after this, presence is event-driven.
-                await _send_subscriptions_and_snapshot(ws)
-
-                tasks = [
-                    asyncio.create_task(_message_reader(ws)),
-                    asyncio.create_task(_ping_loop(ws)),
-                ]
-                done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-                for task in pending:
-                    task.cancel()
-                if pending:
-                    await asyncio.gather(*pending, return_exceptions=True)
-                for task in done:
-                    task.result()
-
-        except asyncio.CancelledError:
-            break
-        except (ConnectionRefusedError, ConnectionResetError, OSError) as e:
-            # Gateway not available — quiet retry, no traceback spam
-            _gw_connected = False
-            _gw_error = str(e)
-            _consecutive_failures += 1
-            should_log = (_consecutive_failures == 1 or _consecutive_failures % 10 == 0)
-            if should_log:
-                if "Connect call failed" in str(e) or "Connection refused" in str(e):
-                    print(f"⚠️  Gateway presence: gateway not reachable at {gateway_url} (attempt {_consecutive_failures})")
-                else:
-                    print(f"⚠️  Gateway presence: connection error: {e} (attempt {_consecutive_failures})")
-            sleep_sec = min(60, 5 * (2 ** min(_consecutive_failures - 1, 4)))
-            await asyncio.sleep(sleep_sec)
-        except Exception as e:
-            _gw_connected = False
-            _gw_error = str(e)
-            _consecutive_failures += 1
-            should_log = (_consecutive_failures == 1 or _consecutive_failures % 10 == 0)
-            if should_log:
-                print(f"⚠️  Gateway presence: error: {e} (attempt {_consecutive_failures})")
-                traceback.print_exc()
-            sleep_sec = min(60, 5 * (2 ** min(_consecutive_failures - 1, 4)))
-            await asyncio.sleep(sleep_sec)
-
-
-async def _send_subscriptions_and_snapshot(ws):
-    """Subscribe to incremental events and request one bounded startup snapshot."""
-    reqs = [
-        {"type": "req", "id": "gp-sub-sessions", "method": "sessions.subscribe", "params": {}},
-        {"type": "req", "id": "gp-presence", "method": "system-presence", "params": {}},
-        {
-            "type": "req",
-            "id": "gp-snapshot-1",
-            "method": "sessions.list",
-            "params": {"limit": SESSIONS_BOOTSTRAP_LIMIT},
-        },
-    ]
-    for req in reqs:
-        if req["method"] == "sessions.list":
-            _debug["sessionListCalls"] = _debug.get("sessionListCalls", 0) + 1
-        await ws.send(json.dumps(req))
-
-
-async def _message_reader(ws):
-    """Single reader: reads all WS messages and dispatches events/responses."""
-    global _gw_connected
-    try:
-        async for raw in ws:
-            try:
-                msg = json.loads(raw)
-            except json.JSONDecodeError:
-                continue
-
-            msg_type = msg.get("type")
-
-            if msg_type == "event":
-                event = msg.get("event", "")
-                payload = msg.get("payload", {})
-                if event in ("chat", "agent", "session.message", "session.tool", "sessions.changed", "presence"):
-                    _process_event(event, payload)
-
-            elif msg_type == "res":
-                req_id = str(msg.get("id") or "")
-                if req_id.startswith("gp-snapshot") and msg.get("ok"):
-                    payload = msg.get("payload") or {}
-                    sessions = payload.get("sessions", []) if isinstance(payload, dict) else []
-                    _process_sessions_list(sessions)
-                elif req_id == "gp-presence" and msg.get("ok"):
-                    _debug["lastSnapshotAt"] = int(time.time())
-
-    except websockets.exceptions.ConnectionClosed:
-        _gw_connected = False
-        print("⚠️  Gateway presence: connection closed")
-    except Exception as e:
-        _gw_connected = False
-        print(f"⚠️  Gateway presence: reader error: {e}")
-
-
-async def _ping_loop(ws):
-    """Keep connection alive."""
-    try:
-        while True:
-            await asyncio.sleep(30)
-            await ws.ping()
-    except Exception:
-        pass
-
-
 # ─── Public Start/Stop ────────────────────────────────────────────
 
-_thread = None
-_loop = None
 _maintenance_thread = None
 _maintenance_stop = threading.Event()
 
@@ -1394,80 +1139,6 @@ def stop_maintenance():
         thread.join(timeout=2.5)
     if not thread or not thread.is_alive():
         _maintenance_thread = None
-
-
-def start(gateway_url, gateway_token, port=8090, client_version="unknown", origin=None):
-    """Start the gateway presence listener in a background thread."""
-    global _thread, _loop, _gw_origin
-
-    start_maintenance()
-
-    if websockets is None:
-        print("⚠️  Gateway presence: websockets not installed, skipping")
-        return
-
-    if _thread and _thread.is_alive():
-        print("⚠️  Gateway presence: already running")
-        return
-
-    _thread = None
-    _loop = None
-    origin = origin or f"http://127.0.0.1:{port}"
-    _gw_origin = origin
-
-    def run():
-        global _loop
-        loop = asyncio.new_event_loop()
-        _loop = loop
-        asyncio.set_event_loop(loop)
-        try:
-            loop.run_until_complete(_gateway_loop(gateway_url, gateway_token, origin, client_version))
-        except RuntimeError as e:
-            if "Event loop stopped" not in str(e):
-                print(f"⚠️  Gateway presence: runtime error: {e}")
-        except Exception as e:
-            print(f"⚠️  Gateway presence: thread error: {e}")
-        finally:
-            # Clean up pending tasks
-            try:
-                if not loop.is_closed():
-                    pending = asyncio.all_tasks(loop)
-                    for task in pending:
-                        task.cancel()
-                    if pending:
-                        loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
-                    loop.close()
-            except Exception:
-                pass
-            if _loop is loop:
-                _loop = None
-
-    _thread = threading.Thread(target=run, daemon=True, name="gateway-presence")
-    _thread.start()
-    print(f"🔌 Gateway presence: started background listener → {gateway_url}")
-
-
-def stop():
-    """Stop the gateway presence listener."""
-    global _thread, _loop, _gw_connected
-    _gw_connected = False
-
-    loop = _loop
-    thread = _thread
-
-    if loop and not loop.is_closed():
-        try:
-            loop.call_soon_threadsafe(loop.stop)
-        except RuntimeError:
-            pass
-
-    if thread and thread.is_alive() and thread is not threading.current_thread():
-        thread.join(timeout=2)
-
-    if not thread or not thread.is_alive():
-        _thread = None
-    if not loop or loop.is_closed() or not thread or not thread.is_alive():
-        _loop = None
 
 
 # ─── Snapshot to Disk (for crash recovery) ────────────────────────

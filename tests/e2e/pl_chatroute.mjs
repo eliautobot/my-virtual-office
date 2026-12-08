@@ -9,8 +9,7 @@
 //                    unify (0.12): with the layer mounted no office window opens for ANY agent (app/chat.js routes);
 //                    the saved windows move once (vo.chat.unified.v1), the old keys stay. Office kinds through the
 //                    bridge: tests/e2e/unify_router.mjs.
-//   off: an office started with PL_LAYER=0 (VO_PROVIDER_LAYER=0): 0.9's saved window comes back on the OpenClaw agent
-//        in the office window and dials the office's gateway proxy, as before (the legacy path stays as it was).
+//   off: removed in 0.15 (the provider layer is the only OpenClaw path).
 // Each case runs on a 1600x900 desktop and a 412 px phone. Storage seeded exactly as 0.9.0 leaves it
 // (app/chat-windows.js 'vo.chat.windows' v1 and app/chat.js 'vo-chat-selection-v1').
 import { createRequire } from 'node:module';
@@ -21,6 +20,7 @@ import { check, summary, sleep, ensureOpenClaw, VO, LAB_OC_URL } from './pl_lib.
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_CORE_PATH || path.join(os.homedir(), '.hermes/hermes-agent/node_modules/playwright-core'));
 const which = process.argv[2] || 'layer';
+if (which === 'off') throw new Error("'off' was removed in 0.15: the provider layer is the only OpenClaw path");
 const GW_PORT = (LAB_OC_URL.match(/:(\d+)/) || [])[1] || '';
 
 // (a provider the layer never takes: it stays in the office's own window)

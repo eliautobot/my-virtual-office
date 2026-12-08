@@ -203,10 +203,95 @@
         // (the whole office: the turned view has no classic cull rectangle)
         if (typeof _drawOrphanDeskProps === 'function') _drawOrphanDeskProps({ x0: -Infinity, y0: -Infinity, x1: Infinity, y1: Infinity });
     }
+    // ---------- Office life decor on the wall pieces: in the scene ----------
+    // The decor on a piece on the back wall (snow on a window's sill, lights over it, the banner over the notice
+    // board) is part of the diorama, not of this overlay: drawn once with its classic drawing into a small canvas,
+    // made a 2 px deep voxel layer lying on the piece's front (each pixel just in front of the piece's own model
+    // there: snow on the sill's edge, lights on the wall over the frame) and depth-sorted with everything else. A person walking past stands in front of it; drawn
+    // over the scene it covered their head. The decor hands each piece's drawing to
+    // S.decorSink while the extras draw (a piece it does not take, it draws itself); the next frame's scene
+    // (S.collect -> S.decorItems) adds the layers, one mesh per look, shared by the pieces that look alike.
+    var DECOR_D = 2, DECOR_FREE = 7, decorList = [], decorCanvas = null;
+    S.decorSink = null;
+    function takeDecor(e, into) {
+        if (!e || typeof e.draw !== 'function' || !e.box || !e.key) return false;
+        var p;
+        if (e.item) {
+            p = S.placeOf ? S.placeOf(e.item) : null;
+            if (!p || !p.wall) return false;   // (a whiteboard standing in the room: an overlay as before)
+            p = { x: p.x, y: p.y, z: p.z, ax: e.item.x, ay: e.item.y };
+        } else if (e.anchor && S.wallFace) {
+            var f = S.wallFace();
+            if (e.box.y + e.box.h > f) return false;   // not on the back wall's face
+            p = { x: e.anchor.x, y: f, z: f - e.anchor.y, ax: e.anchor.x, ay: e.anchor.y };
+        } else return false;
+        into.push({ e: e, p: p });
+        return true;
+    }
+    // How far the piece's own model stands out of the wall at local (x, z): 1 + its front-most voxel's y (0: bare
+    // wall). A piece without a model of its own: DECOR_FREE (in front of every wall model).
+    function frontOf(item) {
+        var d = item && S.defOf ? S.defOf(item) : null, m = null;
+        try { m = d ? d.build(item, S.ctxFor(item)) : null; } catch (err) { m = null; }
+        if (!m || !m.v) return function () { return item ? DECOR_FREE : 0; };
+        return function (x, z) {
+            for (var y = m.oy + m.d - 1; y >= m.oy; y--) if (m.has(x, y, z)) return y + 1;
+            return 0;
+        };
+    }
+    // The voxel layer of a drawing: a classic pixel (x, y) is at local (x - ax, front.., -(y - ay)), as a wall
+    // model's art (README: wall pieces). Pixels under half opacity are left out.
+    function decorModel(e, ax, ay) {
+        var x0 = Math.floor(e.box.x), y0 = Math.floor(e.box.y), w = Math.ceil(e.box.w), h = Math.ceil(e.box.h);
+        if (!(w > 0 && h > 0 && w <= 1024 && h <= 512)) return null;
+        if (!decorCanvas) decorCanvas = document.createElement('canvas');
+        decorCanvas.width = w; decorCanvas.height = h;   // (also clears it)
+        var g = decorCanvas.getContext('2d', { willReadFrequently: true });
+        g.setTransform(1, 0, 0, 1, -x0, -y0);
+        g.imageSmoothingEnabled = false;
+        S.withCtx(g, function () { e.draw(g); });
+        var d = g.getImageData(0, 0, w, h).data, lx0 = x0 - ax, top = ay - y0;
+        var front = frontOf(e.item), at = new Int16Array(w * h).fill(-1), deep = 0, x, y, o;
+        for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
+            o = y * w + x;
+            if (d[o * 4 + 3] < 128) continue;
+            at[o] = front(lx0 + x, top - y);
+            if (at[o] > deep) deep = at[o];
+        }
+        var m = S.model(lx0, 0, lx0 + w, deep + DECOR_D, top + 1, top - h + 1), any = false;
+        for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
+            o = y * w + x;
+            if (at[o] < 0) continue;
+            var c = S.color.pack([d[o * 4], d[o * 4 + 1], d[o * 4 + 2]], S.MAT.SOLID);
+            for (var k = 0; k < DECOR_D; k++) m.set(lx0 + x, at[o] + k, top - y, c);
+            any = true;
+        }
+        return any ? m : null;
+    }
+    S.decorItems = function (out, idFor) {
+        if (!decorList.length || !S.mesh) return;
+        var furn = (typeof officeConfig !== 'undefined' && officeConfig.furniture) || [];
+        for (var i = 0; i < decorList.length; i++) {
+            var e = decorList[i].e, p = decorList[i].p;
+            var mesh = S.mesh('decor|' + e.key + '|' + (e.item && e.item.variant || ''), (function (e, p) { return function () { return decorModel(e, p.ax, p.ay); }; })(e, p));
+            if (!mesh || !mesh.alive) continue;
+            var fi = e.item ? furn.indexOf(e.item) : -1;
+            // (a click on the decor is a click on its piece)
+            out.push({ mesh: mesh, x: p.x, y: p.y, z: p.z, turn: 0, id: fi >= 0 ? idFor('furniture', fi, e.item) : 0, shadow: false });
+        }
+    };
+    S.decorInspect = function () { return decorList.map(function (q) { return { key: q.e.key, item: q.e.item ? q.e.item.type : null, x: q.p.x, y: q.p.y, z: q.p.z }; }); };
+
     function extras(c) {
         var editing = typeof editMode !== 'undefined' && editMode;
-        // Office life decor (seasons, the cake, the newspaper, the bracket sheet)
-        if (!editing && window.VOLife && typeof window.VOLife.drawStatic === 'function') safe(function () { window.VOLife.drawStatic(c, 'all'); });
+        // Office life decor (seasons, the cake, the newspaper, the bracket sheet); the wall pieces' decor goes to the
+        // scene (above)
+        var took = [];
+        if (!editing && window.VOLife && typeof window.VOLife.drawStatic === 'function') safe(function () {
+            S.decorSink = function (e) { return takeDecor(e, took); };
+            try { window.VOLife.drawStatic(c, 'all'); } finally { S.decorSink = null; }
+        });
+        decorList = took;
         // things in the air and the minigames
         safe(drawAirplanes); safe(drawRPS); safe(drawSocialInteractions); safe(drawGatherings); safe(drawDartGames); safe(drawPongGames);
         if (window.VOLife && typeof window.VOLife.drawWorld === 'function') safe(function () { window.VOLife.drawWorld(c); });

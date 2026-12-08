@@ -1,14 +1,13 @@
-/* Agent Providers: the Hermes and OpenClaw connection editor of providers.html (Hermes port, design 3.1-3.6).
- * Talks only to the /api/agent-providers routes (design 2.6). Secrets never reach this page: the server sends
+/* Agent Providers' Hermes and OpenClaw connection forms and status for the setup wizard (setup.html: mountForm,
+ * mountStatus); the office itself uses the provider layer's Agent Providers window (Hermes port, design 3.1-3.6).
+ * Talks only to the provider layer's /api/agent-providers routes. Secrets never reach this page: the server sends
  * `secrets: {field: true}` flags and this file never puts a secret value into the page, not even one a server
- * sent by mistake (secret keys are blanked by name, see isSecretKey). A blank secret on Save means "keep it".
- * Public API: window.VOAgentProviders = { load, available, mountPage, mountForm, mountStatus, confirm, call, kinds }.
- * Provider menus (provider-menu-hermes.js, provider-menu-openclaw.js) add tabs after Connection by setting
- * window.VOProviderMenus[kind] = { TABS: [{id, label}], render(el, ctx) }. */
+ * sent by mistake (secret keys are blanked by name, see isSecretKey).
+ * Public API: window.VOAgentProviders = { load, mountForm, mountStatus }. */
 (() => {
   'use strict';
   const API_DEFAULT = '/api/agent-providers';
-  let API = API_DEFAULT;   // (v0.11 legacyOnly: /api/office/hermes-api, the API-server rows beside the copied layer)
+  const API = API_DEFAULT;
   const STATE_WORDS = { connected: 'Connected', connecting: 'Connecting...', pairing: 'Waiting for approval', error: 'Needs attention', offline: 'Offline', off: 'Switched off' };
   const STATE_CLS = { connected: 'ok', connecting: 'wait', pairing: 'wait', error: 'bad', offline: 'off', off: 'off' };
   const CREDENTIAL_CODES = /^(repair_needed|not_configured|AUTH_|auth_rejected|signin_needed|bad_credentials|signin_engaged|signin_not_engaged)/;
@@ -65,8 +64,7 @@
     },
   };
 
-  const S = { providers: [], manifests: normalizeManifests(null), loaded: false, ok: false, loading: null, root: null,
-    kind: 'hermes', sel: '', view: 'provider', tab: 'connection', addKey: '', prefill: null, afterConnect: '', formState: null };
+  const S = { providers: [], manifests: normalizeManifests(null), loaded: false, ok: false, loading: null, kind: 'hermes' };
 
   // ------------------------------------------------------------------ small helpers
   function h(tag, attrs, ...kids) {
@@ -145,11 +143,7 @@
   const isLegacy = p => p && p.kind === 'hermes' && p.transport === 'api';
   const stateOf = p => { if (!p.enabled) return 'off'; const s = p.status && p.status.state; return s === 'checking' ? 'connecting' : STATE_WORDS[s] && s !== 'off' ? s : 'offline'; };
   const visibleAgents = p => (Array.isArray(p.agents) ? p.agents : []).filter(a => a && !a.hidden);
-  // (v0.11 legacyOnly: only the older API-server rows still on the office's own path; one switched to `hermes serve`
-  //  lives on that connection now)
-  const ofKind = () => S.providers.filter(p => p && (p.kind === S.kind) && (!S.legacyOnly || (isLegacy(p) && !(p.legacy && p.legacy.replacedBy))));
-  const current = () => S.providers.find(p => p.id === S.sel);
-  const labelOf = (m, key, v) => { const f = (m.fields || []).find(x => x.key === key); return f ? ((f.labels && f.labels[v ?? f.default]) || (v ?? f.default) || '') : (v || ''); };
+  const ofKind = () => S.providers.filter(p => p && p.kind === S.kind);
 
   // ------------------------------------------------------------------ talking to the office server
   function apiError(data, status, layer = false) {
@@ -189,8 +183,8 @@
     return data || {};
   }
 
-  // ------------------------------------------------------------------ the provider layer (on unless VO_PROVIDER_LAYER=0)
-  // With it on, GET /api/agent-providers is the layer's ({ providers, kinds, host }; no `manifests`) and it has no
+  // ------------------------------------------------------------------ the provider layer
+  // GET /api/agent-providers is the layer's ({ providers, kinds, host }; no `manifests`) and it has no
   // /test or /save: Hermes is connected the way Settings > Connections > Add provider does it, POST /api/connections,
   // then the layer's own test of that saved connection (POST /api/connections/test). The layer cannot test values that
   // are not saved. Its POSTs carry the browser session's CSRF token (GET /api/pl/me).
@@ -260,7 +254,7 @@
     S.loading = (async () => {
       try {
         const data = await call(API);
-        S.layer = !S.legacyOnly && isLayerAnswer(data);
+        S.layer = isLayerAnswer(data);
         S.providers = Array.isArray(data.providers) ? data.providers.filter(p => p && p.id) : [];
         S.manifests = S.layer ? layerManifests(data.kinds) : normalizeManifests(data.manifests);
         S.ok = true;
@@ -271,7 +265,7 @@
     return S.loading;
   }
 
-  // ------------------------------------------------------------------ dialogs and toasts (providers.html has no VOUI)
+  // ------------------------------------------------------------------ dialogs and toasts (setup.html has no VOUI)
   function modal({ title, body = [], buttons = [], danger = false, onKey }) {
     return new Promise(resolve => {
       const prev = document.activeElement;
@@ -298,14 +292,6 @@
       try { first && first.focus && first.focus(); } catch (_) {}
     });
   }
-  async function confirm({ title, rows = [], body = '', note = '', yes = 'Confirm', danger = false }) {
-    const parts = [];
-    if (body) parts.push(h('p', { text: body }));
-    if (rows.length) parts.push(h('div', { className: 'ap-rows' }, rows.map(r => h('div', { className: 'ap-row' }, h('span', { text: r.label || '' }), h('s', { text: r.from ?? '' }), h('b', { text: r.to ?? '' })))));
-    if (note) parts.push(h('p', { className: 'ap-hint', text: note }));
-    const r = await modal({ title, body: parts, danger, buttons: [{ label: 'Cancel', value: 'no' }, { label: yes, value: 'yes', cls: danger ? 'danger' : 'primary' }] });
-    return r === 'yes';
-  }
   async function askPasscode() {
     const input = h('input', { type: 'password', className: 'ap-input', autocomplete: 'current-password', 'aria-label': 'Office passcode', maxlength: '200' });
     const r = await modal({ title: 'Confirm the office passcode', body: [h('p', { text: 'Changing the agent platform needs your office passcode.' }), input],
@@ -324,103 +310,12 @@
     clearTimeout(toast.t); toast.t = setTimeout(() => show(el, false), 4500);
   }
 
-  // ------------------------------------------------------------------ the page
-  function kindWord(p) { return isLegacy(p) ? 'Hermes, older API server' : manifestOf(p).label || p.kind; }
   const limitedOf = p => stateOf(p) === 'connected' && (p.status || {}).code === 'scope_limited';
   function pillText(p) {
     const s = stateOf(p), st = p.status || {};
     if (limitedOf(p)) return 'Connected · limited access';
     if (s === 'connected' && st.version && !isLegacy(p)) return `Connected · ${manifestOf(p).label} ${st.version}`;
     return STATE_WORDS[s];
-  }
-  function signsIn(p) {
-    if (typeof p.signsIn === 'string' && p.signsIn) return p.signsIn;
-    if (p.kind === 'openclaw') return 'Gateway token';
-    if (isLegacy(p)) return secretSet(p, 'apiKey') ? 'API key' : 'No key';
-    const how = labelOf(manifestOf(p), 'auth', savedValue(p, 'auth'));
-    const user = savedValue(p, 'username');
-    return savedValue(p, 'auth') === 'password' && user ? `${how}: ${user}` : how;
-  }
-
-  function render() {
-    if (!S.root) return;
-    const list = ofKind();
-    if (S.view === 'provider' && !list.some(p => p.id === S.sel)) S.sel = (list[0] && list[0].id) || '';
-    if (S.view === 'provider' && !S.sel && S.kind === 'hermes' && !list.length && !S.legacyOnly) { S.view = 'add'; S.addKey = 'hermes:serve'; }
-    const page = h('div', { className: 'ap-page', dataset: { kind: S.kind } }, renderSide(list), h('div', { className: 'ap-pane' }, renderPane()));
-    S.root.replaceChildren(page);
-    if (S.view === 'add' || S.view === 'edit') showFields(page.querySelector('.ap-form'));
-    P.sig = sigOf();
-    plan();
-  }
-
-  function renderSide(list) {
-    const addable = !S.legacyOnly && Object.values(S.manifests).some(m => m.kind === S.kind && m.addable);
-    const items = list.map(p => {
-      const s = stateOf(p), n = visibleAgents(p).length;
-      const on = S.view !== 'add' && p.id === S.sel;
-      return h('button', { type: 'button', className: 'ap-conn' + (on ? ' active' : ''), dataset: { act: 'select', id: p.id }, 'aria-current': on ? 'true' : 'false' },
-        h('span', { className: 'ap-conn-name', text: p.name || p.id }),
-        h('span', { className: 'ap-conn-kind', text: kindWord(p) }),
-        h('span', { className: 'ap-conn-meta' }, h('i', { className: 'ap-dot ' + (limitedOf(p) ? 'wait' : STATE_CLS[s]) }), h('span', { text: limitedOf(p) ? 'Connected, limited access' : STATE_WORDS[s] }), h('span', { text: ' · ' + plural(n, 'agent', 'agents') })));
-    });
-    const pick = h('select', { className: 'ap-input ap-pick', 'aria-label': 'Connection', dataset: { act: 'pick' } },
-      list.map(p => h('option', { value: p.id, selected: S.view !== 'add' && p.id === S.sel }, `${p.name || p.id} (${STATE_WORDS[stateOf(p)]})`)));
-    return h('div', { className: 'ap-side' },
-      h('div', { className: 'ap-side-title', text: S.legacyOnly ? 'Hermes API server (older connection)' : S.kind === 'openclaw' ? 'OpenClaw connection' : 'Hermes connections' }),
-      list.length ? h('label', { className: 'ap-pick-wrap' }, h('span', { text: 'Connection' }), pick) : null,
-      h('div', { className: 'ap-list', role: 'list' }, items.length ? items : h('p', { className: 'ap-hint', text: S.legacyOnly ? 'No older API-server connection.' : S.kind === 'openclaw' ? 'OpenClaw is not set up in this office.' : 'No Hermes connection yet.' })),
-      addable ? btn('Add a connection', 'add', { cls: S.view === 'add' ? 'primary' : '' }) : null);
-  }
-
-  function renderPane() {
-    if (S.view === 'add' || S.view === 'edit') return renderForm();
-    const p = current();
-    if (!p) return h('p', { className: 'ap-hint', text: 'Choose a connection.' });
-    const menu = !isLegacy(p) && window.VOProviderMenus && window.VOProviderMenus[p.kind];
-    const tabs = [{ id: 'connection', label: 'Connection' }].concat(menu && Array.isArray(menu.TABS) ? menu.TABS : []);
-    if (!tabs.some(t => t.id === S.tab)) S.tab = 'connection';
-    const bar = tabs.length > 1 ? h('div', { className: 'ap-tabs', role: 'tablist' }, tabs.map(t => h('button', { type: 'button', role: 'tab', className: 'ap-tab' + (t.id === S.tab ? ' on' : ''), 'aria-selected': t.id === S.tab ? 'true' : 'false', dataset: { act: 'tab', tab: t.id } }, t.label))) : null;
-    if (S.tab !== 'connection' && menu && typeof menu.render === 'function') {
-      const body = h('div', { className: 'ap-menu-body', dataset: { tab: S.tab } });
-      Promise.resolve().then(() => menu.render(body, menuContext(p)))
-        .catch(err => body.replaceChildren(h('div', { className: 'ap-card bad' }, h('h4', { text: 'Could not read it' }), h('p', { text: err.message }))));
-      return [bar, body];
-    }
-    return [bar, leftovers(), renderConnection(p)];
-  }
-  /** v0.10.1: settings an older office (0.7.4) left in openclaw.json, with its two choices (vo-openclaw-leftovers.js).
-   *  The notice redraws in its own box, so an answer never redraws the rest of the page. */
-  function leftovers() {
-    if (S.kind !== 'openclaw' || !window.VOOpenClawLeftovers) return null;
-    const box = h('div', { className: 'ap-leftovers' });
-    fillLeftovers(box);
-    return box;
-  }
-  function fillLeftovers(box) {
-    const target = box || (S.root && S.root.querySelector('.ap-leftovers'));
-    if (!target) return;
-    const card = window.VOOpenClawLeftovers.card({ call, onChange: fillLeftovers });
-    target.replaceChildren(...(card ? [card] : []));
-  }
-
-  /** What a provider menu gets (design 3.7 / 3.8). call(method, params) goes through POST /call, so a write that
-   *  needs the office passcode asks for it once and retries once; nothing else is ever retried. `full` is the
-   *  connection's access level: under Chat only a menu draws no write buttons (the server refuses writes anyway). */
-  function menuContext(p) {
-    return {
-      tab: S.tab, provider: p, kind: p.kind, full: (savedValue(p, 'access') || 'full') !== 'chat',
-      call: (method, params) => call(API + '/call', { id: p.id, method, params: params || {} })
-        .then(r => (r && Object.prototype.hasOwnProperty.call(r, 'result') ? r.result : r)),
-      confirm, toast, reload: refresh,
-      edit: () => { S.view = 'edit'; render(); },
-      openChat: nativeId => {
-        const a = (p.agents || []).find(x => !x.hidden && (x.nativeId === nativeId || x.id === nativeId));
-        if (!a) { toast('That agent is not shown in the office.', 'bad'); return false; }
-        if (!openChat(a.id)) window.open('/?chat=' + encodeURIComponent(a.id), 'vo-office');
-        return true;
-      },
-    };
   }
 
   function statusCard(p) {
@@ -445,69 +340,6 @@
     if (s === 'connected' && st.code === 'scope_limited') return h('div', { className: 'ap-card wait' }, h('h4', { text: st.detail || 'Connected with limited access.' }),
       st.fix ? h('p', { className: 'ap-hint', text: st.fix }) : null);
     return null;
-  }
-
-  function renderConnection(p) {
-    const m = manifestOf(p), s = stateOf(p), access = savedValue(p, 'access') || 'full';
-    const legacy = p.legacy || {};
-    const head = h('div', { className: 'ap-head' },
-      h('div', {}, h('span', { className: 'ap-kicker', text: kindWord(p) }), h('h3', { className: 'ap-title', text: p.name || p.id }),
-        h('div', { className: 'ap-tags' }, h('span', { className: 'ap-pill ' + (limitedOf(p) ? 'wait' : STATE_CLS[s]) }, h('i'), pillText(p)),
-          h('span', { className: 'ap-tag', text: access === 'chat' ? 'Chat only' : 'Full access' }))),
-      h('div', { className: 'ap-acts' },
-        btn('Reconnect', 'reconnect', { disabled: !p.enabled }), btn('Edit', 'edit'),
-        isLegacy(p) && legacy.replacedBy ? null : btn(p.enabled ? 'Switch off' : 'Switch on', 'toggle'),
-        m.removable !== false && p.kind !== 'openclaw' ? btn('Remove', 'remove', { cls: 'danger' }) : null));
-    const banner = isLegacy(p) && S.legacyOnly ? h('div', { className: 'ap-banner' },
-      h('p', { text: 'This older connection keeps working as before in the office\'s own chat window: chat, chats list, approvals and stop. Connect `hermes serve` in Agent Providers for the full native window and commands (settings, all approval choices, questions, files and the Bot Desktop).' }))
-      : isLegacy(p) && !legacy.replacedBy ? h('div', { className: 'ap-banner' },
-      h('p', { text: 'This connection uses Hermes\' older API server. Switch to the full Hermes connection for settings, all approval choices, questions, files and the Bot Desktop. The agent keeps its desk, look and chats.' }),
-      btn('Switch to the full Hermes connection', 'switch', { cls: 'primary', data: { id: p.id } })) : null;
-    const agents = Array.isArray(p.agents) ? p.agents : [];
-    const agentList = agents.length ? h('div', { className: 'ap-agents', role: 'list' }, agents.map(a => {
-      const native = a.nativeId && a.nativeId !== a.name ? a.nativeId : '';
-      const row = h('div', { className: 'ap-agent' + (a.hidden ? ' hidden-agent' : ''), role: 'listitem' },
-        h('span', { className: 'ap-av', 'aria-hidden': 'true', text: a.emoji || '🤖' }),
-        h('span', { className: 'ap-an' }, h('b', { text: a.name || a.id }), native ? h('small', { text: (p.kind === 'hermes' ? 'profile ' : '') + native }) : null,
-          a.hidden ? h('small', { className: 'ap-reason', text: 'Not shown in the office: ' + (a.reason || 'hidden') }) : null));
-      if (!a.hidden) {
-        row.append(s === 'connected'
-          ? h('a', { className: 'ps-button ap-chat', href: '/?chat=' + encodeURIComponent(a.id), target: 'vo-office', dataset: { act: 'chat', agent: a.id } }, 'Chat')
-          : h('button', { type: 'button', className: 'ps-button ap-chat', disabled: true, title: 'Not connected' }, 'Chat'));
-      }
-      return row;
-    })) : h('p', { className: 'ap-hint', text: s === 'connected' ? 'Its agents are being listed...' : 'Its agents appear here once it is connected.' });
-    const kv = (k, v, mono) => h('div', { className: 'ap-kv' }, h('span', { text: k }), h('b', { className: mono ? 'mono' : '', text: v }));
-    const url = savedValue(p, 'url') || savedValue(p, 'apiUrl') || savedValue(p, 'gatewayUrl') || '';
-    return h('div', { className: 'ap-connection' }, head, banner, statusCard(p),
-      h('h4', { className: 'ap-h', text: 'Agents' }), agentList,
-      s === 'connected' && !isLegacy(p) ? h('div', { className: 'ap-row-btns' }, btn('List its agents again', 'sync')) : null,
-      h('h4', { className: 'ap-h', text: 'Connection' }),
-      kv('Address', url, true), kv('Access', labelOf(m, 'access', access)), kv('Signs in', signsIn(p)),
-      isLegacy(p) && savedValue(p, 'profile') ? kv('Hermes profile', savedValue(p, 'profile')) : null,
-      deviceRows(p),
-      h('div', { className: 'ap-err', role: 'alert', hidden: true }));
-  }
-
-  // OpenClaw device pairing (only when the office connects to OpenClaw as a device: Docker bridge, another computer).
-  function deviceRows(p) {
-    const d = p.kind === 'openclaw' && p.device ? p.device : null;
-    if (!d || !d.state || d.state === 'off') return null;
-    const short = d.deviceId ? ` (device ${String(d.deviceId).slice(0, 12)})` : '';
-    const words = d.state === 'paired' ? 'Paired with OpenClaw' + short : d.state === 'pending' ? 'Waiting for approval' + short : 'Not paired yet';
-    return h('div', { className: 'ap-device' },
-      h('div', { className: 'ap-kv' }, h('span', { text: 'Device' }), h('b', { text: words })),
-      d.deviceId ? h('div', { className: 'ap-row-btns' }, btn('Pair again', 'device-repair'), btn('Forget this device', 'device-forget', { cls: 'danger' })) : null);
-  }
-
-  // ------------------------------------------------------------------ Add / Edit form
-  function renderForm(opts = {}) {
-    const edit = S.view === 'edit' ? current() : null;
-    const keys = edit ? [`${edit.kind}:${edit.transport}`] : Object.keys(S.manifests).filter(k => S.manifests[k].kind === S.kind && S.manifests[k].addable);
-    if (!keys.length) return h('p', { className: 'ap-hint', text: 'There is nothing to add here.' });
-    const key = keys.includes(S.addKey) ? S.addKey : keys[0];
-    S.addKey = key;
-    return buildForm(S.manifests[key] || FALLBACK[key], edit, { types: edit || opts.noTypes ? [] : keys, prefill: S.prefill, embedded: false });
   }
 
   function buildForm(m, edit, { types = [], prefill = null, embedded = false, skipLabel = '', noTest = false } = {}) {
@@ -668,41 +500,6 @@
   function formName(form, m) { const f = nameFieldOf(m) || {}, el = formInput(form, 'name'), fallback = f.default || f.placeholder || m.label || ''; return el ? (valueOf(el).trim() || fallback) : fallback; }
   function clearSecrets(form) { for (const el of form.querySelectorAll('.apf[data-kind="secret"]')) el.value = ''; }
 
-  async function testForm(form, m, edit) {
-    const errors = validate(form, m, edit);
-    showErrors(form, errors);
-    if (errors.length) { formStatus(form, 'Fix the marked fields first.', 'error'); return; }
-    formStatus(form, 'Testing the values in this form (not saved)...');
-    try {
-      const body = { kind: m.kind, transport: m.transport, values: formValues(form, m) };
-      if (edit) body.id = edit.id;
-      const r = await call(API + '/test', body);
-      const n = Array.isArray(r.profiles) ? r.profiles.length : (Array.isArray(r.agents) ? r.agents.length : null);
-      formStatus(form, r.detail || `Connected to ${m.label}${r.version ? ' ' + r.version : ''}${n !== null ? ': ' + plural(n, m.kind === 'hermes' ? 'profile' : 'agent', m.kind === 'hermes' ? 'profiles' : 'agents') : ''}. Nothing was saved.`, 'ok');
-    } catch (err) { formStatus(form, err.message, 'error', err.fix); }
-  }
-
-  async function saveForm(form, m, edit, { onSaved } = {}) {
-    const errors = validate(form, m, edit);
-    showErrors(form, errors);
-    if (errors.length) { formStatus(form, 'Fix the marked fields first.', 'error'); return null; }
-    const body = { kind: m.kind, transport: m.transport, name: formName(form, m), values: formValues(form, m) };
-    if (edit) body.id = edit.id;
-    const submit = form.querySelector('[data-act="submit"]');
-    if (submit) submit.disabled = true;
-    formStatus(form, edit ? 'Saving...' : 'Connecting...');
-    try {
-      const r = await call(API + '/save', body);
-      clearSecrets(form);
-      if (onSaved) await onSaved(r, body);
-      return r;
-    } catch (err) {
-      if (err.field) showErrors(form, [{ key: err.field, message: err.message }]);
-      formStatus(form, err.message, 'error', err.fix);
-      return null;
-    } finally { if (submit) submit.disabled = false; }
-  }
-
   async function find(form) {
     const wrap = form.querySelector('.ap-f[data-key="url"]');
     const out = wrap && wrap.querySelector('.ap-found');
@@ -719,312 +516,12 @@
     } catch (err) { out.replaceChildren(h('small', { className: 'ap-ferr', text: err.message })); }
   }
 
-  // ------------------------------------------------------------------ the switch from the older API server
-  function guessProfile(legacyRow, profiles) {
-    const l = legacyRow.legacy || {};
-    if (l.profile && profiles.includes(l.profile)) return { profile: l.profile, guessed: false };
-    const saved = savedValue(legacyRow, 'profile');
-    if (saved && profiles.includes(saved)) return { profile: saved, guessed: false };
-    if (l.guess && profiles.includes(l.guess)) return { profile: l.guess, guessed: true };
-    if (profiles.includes(legacyRow.id)) return { profile: legacyRow.id, guessed: true };
-    if (profiles.includes('default')) return { profile: 'default', guessed: true };
-    return { profile: profiles[0] || '', guessed: true };
-  }
-  const serveRows = () => S.providers.filter(p => p.kind === 'hermes' && p.transport === 'serve');
-  const openLegacy = () => S.providers.filter(p => isLegacy(p) && !(p.legacy && p.legacy.replacedBy));
-
-  async function startSwitch(legacyId) {
-    const serve = serveRows().find(p => stateOf(p) === 'connected') || serveRows()[0];
-    if (!serve) {
-      const legacyRow = S.providers.find(p => p.id === legacyId);
-      let url = 'http://127.0.0.1:9119';
-      try { const u = new URL(savedValue(legacyRow, 'apiUrl') || savedValue(legacyRow, 'url') || ''); url = `${u.protocol}//${u.hostname.includes(':') ? '[' + u.hostname + ']' : u.hostname}:9119`; } catch (_) {}
-      S.view = 'add'; S.addKey = 'hermes:serve'; S.prefill = { name: 'Hermes', url, auth: 'token' }; S.afterConnect = 'switch';
-      render();
-      return;
-    }
-    return switchDialog(serve, legacyId);
-  }
-
-  async function switchDialog(serve, focusId) {
-    const rows = openLegacy();
-    if (!rows.length) return;
-    const profiles = profilesOf(serve);
-    if (!profiles.length) {
-      await modal({ title: 'Move these agents', body: [h('p', { text: `"${serve.name || serve.id}" has not listed its profiles yet. Try again once it shows Connected.` })], buttons: [{ label: 'Close', value: 'no', cls: 'primary' }] });
-      return;
-    }
-    const list = h('div', { className: 'ap-switch-list' }, rows.map(r => {
-      const g = guessProfile(r, profiles);
-      return h('div', { className: 'ap-switch-row', dataset: { legacy: r.id } },
-        h('label', { className: 'ap-check' }, h('input', { type: 'checkbox', checked: !focusId || r.id === focusId || !g.guessed, dataset: { role: 'move' } }), h('b', { text: r.name || r.id })),
-        h('label', { className: 'ap-switch-profile' }, h('span', { text: 'Profile' }),
-          h('select', { className: 'ap-input', dataset: { role: 'profile' }, 'aria-label': `Hermes profile for ${r.name || r.id}` }, profiles.map(p => h('option', { value: p, selected: p === g.profile }, p))),
-          g.guessed ? h('span', { className: 'ap-guess', text: '(guessed)' }) : null));
-    }));
-    const r = await modal({
-      title: 'Move these agents',
-      body: [h('p', { text: `Each checked agent moves to "${serve.name || serve.id}" and keeps its desk, look and chats. Its older connection is switched off and can be switched back.` }), list],
-      buttons: [{ label: 'Not now', value: 'no' }, { label: 'Switch', value: 'yes', cls: 'primary', run: async ui => {
-        const moves = [];
-        for (const row of list.querySelectorAll('.ap-switch-row')) {
-          if (!row.querySelector('[data-role="move"]').checked) continue;
-          moves.push({ legacyId: row.dataset.legacy, profile: valueOf(row.querySelector('[data-role="profile"]')) });
-        }
-        if (!moves.length) { ui.error('Check at least one agent, or choose Not now.'); return false; }
-        const seen = new Set();
-        for (const mv of moves) { if (seen.has(mv.profile)) { ui.error('Two agents cannot use the same profile: choose a different profile for one of them.'); return false; } seen.add(mv.profile); }
-        try {
-          const res = await call(API + '/switch', { to: serve.id, moves });
-          return { moved: Array.isArray(res.moved) ? res.moved : moves };
-        } catch (err) { ui.error(err.message + (err.fix ? ' ' + err.fix : '')); return false; }
-      } }],
-    });
-    if (r && r.moved) {
-      const names = r.moved.map(mv => { const row = S.providers.find(p => p.id === mv.legacyId); return (row && row.name) || mv.legacyId; });
-      const who = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0];
-      toast(`${who} now ${names.length > 1 ? 'use' : 'uses'} the full Hermes connection.`);
-      await refresh();
-      kick(serve.id);
-    }
-  }
-
-  // After a new full Hermes connection connects, offer the move by itself when older rows match its profiles.
-  async function offerSwitchAfterConnect(id, forced) {
-    if (!openLegacy().length) return;
-    for (let i = 0; i < 6; i++) {
-      const serve = S.providers.find(p => p.id === id);
-      if (!serve || stateOf(serve) === 'error' || stateOf(serve) === 'off') return;
-      const profiles = profilesOf(serve);
-      if (profiles.length) {
-        const matches = forced || openLegacy().some(r => !guessProfile(r, profiles).guessed || profiles.includes(r.id) || (serve.agents || []).some(a => a.hidden));
-        if (matches) await switchDialog(serve, null);
-        return;
-      }
-      await new Promise(res => setTimeout(res, 1500));
-      try { await load(); } catch (_) { return; }
-    }
-  }
-
-  // ------------------------------------------------------------------ clicks
-  function paneError(text, fix) {
-    const el = S.root && S.root.querySelector('.ap-pane .ap-err');
-    if (el) { el.textContent = text ? text + (fix ? ' ' + fix : '') : ''; show(el, !!text); } else if (text) toast(text, 'error');
-  }
-  async function refresh() {
-    try { await load(); } catch (err) { paneError(err.message, err.fix); }
-    render();
-  }
-  async function act(path, body, okText, { watch = '' } = {}) {
-    try {
-      const r = await call(API + path, body);
-      if (okText) toast(okText);
-      await refresh();
-      if (watch) kick(watch);
-      return r;
-    } catch (err) { paneError(err.message, err.fix); return null; }
-  }
-
-  // ------------------------------------------------------------------ live status
-  // After Connect, Save or Reconnect, and while any row is connecting or waiting for approval, the page reads the
-  // list again every 2 s (backing off to 10 s) until nothing is pending, for at most 2 minutes, never while the tab
-  // is hidden. Each answer is drawn in place: an open form, menu tab or dialog and the focused control stay as they are.
-  const POLL = { first: 2000, max: 10000, span: 120000, settle: 6000 };
-  const P = { timer: 0, delay: POLL.first, until: 0, watch: new Map(), sig: '' };
-  const hiddenTab = () => document.hidden === true || document.visibilityState === 'hidden';
-  const sigOf = () => JSON.stringify([S.sel, ofKind()]);
-  function pending(p, now) {
-    const s = stateOf(p);
-    if (s === 'connecting' || s === 'pairing') return true;
-    const since = P.watch.get(p.id);
-    if (since === undefined) return false;
-    if (s === 'connected' && !(Array.isArray(p.agents) && p.agents.length)) return true; // its agents are being listed
-    return now - since < POLL.settle; // a Reconnect may not show in the very first answer
-  }
-  function anyPending(now) {
-    for (const [id, since] of P.watch) {
-      const p = S.providers.find(x => x.id === id);
-      if (p ? !pending(p, now) : now - since >= POLL.settle) P.watch.delete(id);
-    }
-    return S.providers.some(p => pending(p, now));
-  }
-  /** Something was just saved or reconnected: watch it (and everything pending) from now on, for a fresh 2 minutes. */
-  function kick(id) {
-    const now = Date.now();
-    if (id) P.watch.set(id, now);
-    P.until = now + POLL.span; P.delay = POLL.first;
-    clearTimeout(P.timer); P.timer = 0;
-    plan();
-  }
-  function plan() {
-    if (P.timer || !S.root || hiddenTab()) return;
-    const now = Date.now();
-    if (now >= P.until || !anyPending(now)) return;
-    P.timer = setTimeout(tick, P.delay);
-  }
-  async function tick() {
-    P.timer = 0;
-    if (!S.root || S.root.isConnected === false || hiddenTab()) return; // hidden: visibilitychange starts it again
-    try { await load(); } catch (_) { /* keep the last answer; the 2 minutes still end it */ }
-    P.delay = Math.min(POLL.max, Math.round(P.delay * 1.5));
-    live();
-    plan();
-  }
-  document.addEventListener('visibilitychange', () => {
-    if (hiddenTab()) { clearTimeout(P.timer); P.timer = 0; return; }
-    if (!S.root || S.root.isConnected === false || P.timer || !anyPending(Date.now())) return;
-    P.until = Math.max(P.until, Date.now() + POLL.span); P.delay = POLL.first;
-    P.timer = setTimeout(tick, 0);
-  });
-  // Swap `old` for `fresh`, keeping keyboard focus on the same control.
-  function swap(old, fresh) {
-    const f = document.activeElement, had = f && f !== old && old.contains(f) && f.dataset ? f.dataset : null;
-    old.replaceWith(fresh);
-    const again = had && had.act && Array.from(fresh.querySelectorAll('[data-act]'))
-      .find(x => x.dataset.act === had.act && x.dataset.id === had.id && x.dataset.agent === had.agent);
-    if (again) try { again.focus(); } catch (_) {}
-  }
-  function patchSide(page, list) {
-    const old = page.querySelector('.ap-side');
-    if (!old) return;
-    const fresh = renderSide(list), f = document.activeElement;
-    if (!(f && f.tagName === 'SELECT' && old.contains(f))) { swap(old, fresh); return; }
-    // The phone's connection select is open: change its words, swap only the rest.
-    const ol = old.querySelector('.ap-list'), nl = fresh.querySelector('.ap-list');
-    if (ol && nl) ol.replaceWith(nl);
-    const oo = Array.from(old.querySelectorAll('.ap-pick option')), no = Array.from(fresh.querySelectorAll('.ap-pick option'));
-    if (oo.length === no.length) oo.forEach((o, i) => { o.textContent = no[i].textContent; });
-  }
-  function live() {
-    if (!S.root || S.root.isConnected === false) return;
-    const sig = sigOf();
-    if (sig === P.sig) return;
-    const page = S.root.querySelector('.ap-page'), list = ofKind();
-    const quiet = S.view === 'provider' && S.tab === 'connection'; // no form or menu tab a redraw would lose
-    if (!page || (quiet && list.length && !list.some(p => p.id === S.sel))) { render(); return; }
-    P.sig = sig;
-    patchSide(page, list);
-    const old = quiet && page.querySelector('.ap-pane .ap-connection'), p = current();
-    if (!old || !p) return;
-    const fresh = renderConnection(p), err = old.querySelector('.ap-err'), nerr = fresh.querySelector('.ap-err');
-    if (err && nerr && !err.hasAttribute('hidden') && err.textContent) { nerr.textContent = err.textContent; show(nerr, true); }
-    swap(old, fresh);
-  }
-  function openChat(agentId) {
-    let chat = null;
-    try { chat = window.opener && !window.opener.closed && window.opener.VirtualOfficeChat; } catch (_) { chat = null; }
-    if (chat && typeof chat.openForAgent === 'function') {
-      try { chat.openForAgent(agentId); window.opener.focus(); return true; } catch (_) { return false; }
-    }
-    return false;
-  }
-
-  async function onClick(e) {
-    const t = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
-    if (!t || !S.root || !S.root.contains(t)) return;
-    const a = t.dataset.act, p = current();
-    const form = t.closest('.ap-form');
-    if (a === 'type' || a === 'pick') return;
-    if (a === 'chat') { if (openChat(t.dataset.agent)) e.preventDefault(); return; }
-    e.preventDefault();
-    if (a === 'select') { S.sel = t.dataset.id; S.view = 'provider'; S.tab = 'connection'; S.prefill = null; S.afterConnect = ''; render(); return; }
-    if (a === 'add') { S.view = 'add'; S.addKey = ''; S.prefill = null; S.afterConnect = ''; render(); return; }
-    if (a === 'tab') { S.tab = t.dataset.tab; render(); return; }
-    if (a === 'cancel') { S.view = 'provider'; S.prefill = null; S.afterConnect = ''; render(); return; }
-    if (a === 'edit') { if (p) { S.view = 'edit'; render(); } return; }
-    if (a === 'copy') { try { await navigator.clipboard.writeText(t.dataset.copy); toast('Copied.'); } catch (_) { toast('Select the command and copy it.', 'error'); } return; }
-    if (a === 'find' && form) return find(form);
-    if (a === 'use-found' && form) {
-      const url = formInput(form, 'url'); if (url) url.value = t.dataset.url;
-      const auth = formInput(form, 'auth'); if (auth && t.dataset.auth) setSelect(auth, t.dataset.auth);
-      showFields(form); return;
-    }
-    if ((a === 'test' || a === 'submit') && form) return submitOrTest(form, a);
-    if (!p) return;
-    if (a === 'reconnect') return act('/reconnect', { id: p.id }, 'Reconnecting.', { watch: p.id });
-    if (a === 'device-repair') return act('/device', { id: p.id, action: 'repair' }, 'Pairing again.', { watch: p.id });
-    if (a === 'device-forget') {
-      const ok = await confirm({ title: 'Forget this device?', note: 'The office makes a new device key and OpenClaw asks for approval again. You can remove the old device in OpenClaw (openclaw devices list).', yes: 'Forget', danger: true });
-      if (ok) await act('/device', { id: p.id, action: 'forget' }, 'Forgot the device. Approve the new one in OpenClaw.', { watch: p.id });
-      return;
-    }
-    if (a === 'toggle') return act('/enable', { id: p.id, on: !p.enabled }, p.enabled ? 'Switched off.' : 'Switched on.', { watch: p.enabled ? '' : p.id });
-    if (a === 'sync') return act('/sync', { id: p.id }, 'Its agents were listed again.');
-    if (a === 'remove') {
-      const ok = await confirm({ title: `Remove "${p.name || p.id}"?`, note: 'Its agents leave the office; their chats are kept.', yes: 'Remove', danger: true });
-      if (ok) { S.sel = ''; await act('/remove', { id: p.id }, `Removed "${p.name || p.id}".`); }
-      return;
-    }
-    if (a === 'switch') return startSwitch(t.dataset.id || p.id);
-    if (a === 'switch-back') {
-      const ok = await confirm({ title: 'Switch back to the older API server?', body: `"${p.name || p.id}" chats through its older API server connection again.`, yes: 'Switch back' });
-      if (ok) await act('/switch-back', { legacyId: t.dataset.id || p.id }, `"${p.name || p.id}" uses the older API server again.`);
-    }
-  }
-
-  async function submitOrTest(form, a) {
-    const key = form.dataset.manifest;
-    const m = S.manifests[key] || FALLBACK[key];
-    const edit = S.view === 'edit' ? current() : null;
-    if (a === 'test') return testForm(form, m, edit);
-    const wasAdd = !edit, after = S.afterConnect;
-    await saveForm(form, m, edit, { onSaved: async r => {
-      S.view = 'provider'; S.prefill = null; S.afterConnect = '';
-      if (r && r.id) S.sel = r.id;
-      toast(wasAdd ? 'Connected. It may take a moment to show its agents.' : 'Saved.');
-      await refresh();
-      kick((r && r.id) || (edit && edit.id) || '');
-      if (wasAdd && m.kind === 'hermes' && m.transport === 'serve' && r && r.id) await offerSwitchAfterConnect(r.id, after === 'switch');
-    } });
-  }
-
-  function onChange(e) {
-    const t = e.target;
-    if (!t || !S.root || !S.root.contains(t)) return;
-    if (t.dataset && t.dataset.act === 'pick') { S.sel = valueOf(t); S.view = 'provider'; S.tab = 'connection'; render(); return; }
-    if (t.dataset && t.dataset.act === 'type') {
-      if (!t.checked) return;
-      const form = t.closest('.ap-form'), name = form && formInput(form, 'name');
-      S.prefill = Object.assign({}, S.prefill || {}, name && valueOf(name) ? { name: valueOf(name) } : {});
-      S.addKey = t.value; render(); return;
-    }
-    const form = t.closest && t.closest('.ap-form');
-    if (form) showFields(form);
-  }
-
-  function bind(root) {
-    if (root.__apBound) return;
-    root.__apBound = true;
-    root.addEventListener('click', e => { onClick(e); });
-    root.addEventListener('change', onChange);
-    root.addEventListener('input', onChange);
-    root.addEventListener('submit', e => { e.preventDefault(); const form = e.target.closest ? e.target.closest('.ap-form') : null; if (form && root === S.root) submitOrTest(form, 'submit'); });
-  }
-
-  /** The connections of one kind ('hermes' | 'openclaw') in `root`. Rejects when /api/agent-providers fails. */
-  /** mountPage(el, {kind, select: a connection id, tab: a menu tab id such as 'models'}): a tab the chosen
-   * connection has no menu for falls back to its Connection tab (renderPane). */
-  async function mountPage(root, { kind = 'hermes', select = '', tab = '', legacyOnly = false, api = '' } = {}) {
-    // (v0.11) legacyOnly: the Hermes API-server rows alone, from `api` (the copied layer has /api/agent-providers)
-    const base = legacyOnly ? (api || '/api/office/hermes-api') : API_DEFAULT;
-    if (base !== API || !!legacyOnly !== !!S.legacyOnly) { API = base; S.legacyOnly = !!legacyOnly; S.loaded = false; S.providers = []; S.view = 'provider'; S.sel = ''; }
-    if (S.kind !== kind) { S.view = 'provider'; S.tab = 'connection'; S.prefill = null; S.afterConnect = ''; S.sel = ''; }
-    S.root = root; S.kind = kind;
-    if (select) { S.sel = select; S.view = 'provider'; }
-    if (tab) { S.tab = String(tab); S.view = 'provider'; }
-    P.until = Date.now() + POLL.span; P.delay = POLL.first; // a row already connecting catches up by itself
-    bind(root);
-    if (!S.loaded || !S.ok) await load();
-    render();
-  }
-
   /** The Add form alone (setup wizard): mountForm(el, {kind:'hermes', transport:'serve', onDone, onSkip, skipLabel}). */
   function mountForm(el, { kind = 'hermes', transport = 'serve', onDone, onSkip, skipLabel = 'Skip' } = {}) {
     const key = `${kind}:${transport}`;
     const m = S.manifests[key] || FALLBACK[key];
-    // (the layer on — known from load(): Connect makes and tests the connection there; it has no Test of unsaved values)
-    const layer = !!(S.layer && S.manifests[key] && S.manifests[key].layer);
-    const form = buildForm(m, null, { embedded: true, skipLabel: onSkip ? skipLabel : '', noTest: layer });
+    // (Connect makes and tests the connection in the provider layer; it has no Test of unsaved values)
+    const form = buildForm(m, null, { embedded: true, skipLabel: onSkip ? skipLabel : '', noTest: true });
     el.replaceChildren(form);
     showFields(form);
     form.addEventListener('change', () => showFields(form));
@@ -1037,11 +534,9 @@
       if (t.dataset.act === 'skip') { if (onSkip) onSkip(); return; }
       if (t.dataset.act === 'find') return find(form);
       if (t.dataset.act === 'use-found') { const url = formInput(form, 'url'); if (url) url.value = t.dataset.url; const auth = formInput(form, 'auth'); if (auth && t.dataset.auth) setSelect(auth, t.dataset.auth); showFields(form); return; }
-      if (t.dataset.act === 'test') return testForm(form, m, null);
       if (t.dataset.act === 'submit') {
         const onSaved = async r => { formStatus(form, 'Connected. It may take a moment to show its agents.', 'ok'); if (onDone) onDone(r); };
-        if (layer) await connectLayer(form, m, { onSaved });
-        else await saveForm(form, m, null, { onSaved });
+        await connectLayer(form, m, { onSaved });
       }
     });
     return form;
@@ -1055,7 +550,7 @@
   function mountStatus(el, { kind = 'openclaw', onChange } = {}) {
     let timer = null, stopped = false;
     const until = Date.now() + 15 * 60 * 1000;
-    const link = () => h('a', { className: 'ap-status-link', href: `/providers.html?provider=${encodeURIComponent(kind)}`, target: '_blank', rel: 'noopener', text: 'Open Agent Providers' });
+    const link = () => h('a', { className: 'ap-status-link', href: `/?agent-providers=${encodeURIComponent(kind)}`, target: '_blank', rel: 'noopener', text: 'Open Agent Providers' });
     const draw = (p, err) => {
       if (err) return el.replaceChildren(h('div', { className: 'ap-card bad' }, h('h4', { text: err.message || 'Agent Providers is not answering.' }), err.fix ? h('p', { className: 'ap-hint', text: err.fix }) : null, h('p', {}, link())));
       if (!p) return el.replaceChildren(h('div', { className: 'ap-card' }, h('h4', { text: 'No OpenClaw connection yet' }),
@@ -1094,9 +589,6 @@
     };
   }
 
-  window.VOAgentProviders = {
-    load, available: () => S.loaded && S.ok, mountPage, mountForm, mountStatus, confirm, call, toast, refresh,
-    kinds: ['hermes', 'openclaw'],
-    _test: { S, P, POLL, normalizeManifests, validate, formValues, guessProfile, isSecretKey, render, switchDialog },
-  };
+  window.VOAgentProviders = { load, mountForm, mountStatus };
+
 })();

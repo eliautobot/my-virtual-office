@@ -180,7 +180,7 @@ class OfficeIds:
                     or not r.get("connectionEnabled", True):
                 continue
             kind = str(r.get("kind") or "")
-            label = {"openclaw": "OpenClaw", "hermes": "Hermes"}.get(kind, kind or "Agent")
+            label = {"openclaw": "OpenClaw", "hermes": "Hermes", "codex": "Codex"}.get(kind, kind or "Agent")
             # (its connection's state from the layer's bus; none heard yet: taken as up, so a start never flickers)
             state = str(self.conn_state.get(str(r.get("connectionId"))) or "connected")
             out.append({
@@ -193,6 +193,12 @@ class OfficeIds:
                 "apiAvailable": False, "cliAvailable": False, "workspace": "", "home": "",
             })
         return out
+
+
+
+
+# The kinds only the layer connects (their agents come from its connections alone: Codex through its app server).
+LAYER_ONLY_KINDS = frozenset({"codex"})
 
 
 def _shape(rows):
@@ -216,5 +222,5 @@ def ids():
 
 
 def roster_rows(skip=()):
-    """Layer rows for the office roster; [] while the layer is off or not answering."""
+    """Layer rows for the office roster; [] while the layer is not running or not answering."""
     return _IDS.roster_rows(skip) if _IDS is not None and _IDS.layer.ready() else []

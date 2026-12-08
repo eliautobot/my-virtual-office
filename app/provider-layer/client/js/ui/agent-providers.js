@@ -11,9 +11,11 @@ import { bus } from '../core/state.js';
 import { auth } from '../core/auth.js';
 import { getJSON, post } from '../core/net.js';
 import { h, esc } from '../core/util.js';
+import { loadOfficeProviders, renderSettings, renderConnectionRow, healthOf } from './office-settings.js';
 
 let app = null, btn = null, W = null;            // W: the open window's state, or null
-const D = { providers: [], kinds: [], at: 0, hapi: [] };    // the last list from the server (hapi: see hapiHtml)
+// the last lists from the server (hapi: see hapiHtml; office: the office's own providers and settings, see loadOffice)
+const D = { providers: [], kinds: [], at: 0, hapi: [], office: null };
 
 const STATE = {
   connected: { cls: 'ok', word: 'Connected' }, connecting: { cls: 'busy', word: 'Connecting…' }, pairing: { cls: 'wait', word: 'Waiting for approval' },
@@ -50,7 +52,7 @@ function paintButton() {
   const bar = document.getElementById('topbar');
   if (!bar) return;
   if (!btn) {
-    btn = h(`<button type="button" class="btn provb" title="Agent Providers: connect OpenClaw, Hermes and your other agent platforms" aria-label="Agent Providers">
+    btn = h(`<button type="button" class="btn provb" title="Agent Providers: every provider's connection and settings" aria-label="Agent Providers">
       <span class="pv-ic" aria-hidden="true">🧩</span><span class="pv-l">Agent Providers</span><i class="pv-dot" aria-hidden="true"></i></button>`);
     btn.onclick = () => (W ? close() : open());
     bar.insertBefore(btn, bar.querySelector('.helpb'));
@@ -65,7 +67,7 @@ function paintDot() {
   const cls = !states.length ? '' : states.includes('error') ? 'bad' : states.includes('pairing') ? 'wait' : states.every(s => s === 'connected') ? 'ok' : 'busy';
   const dot = btn.querySelector('.pv-dot');
   dot.className = `pv-dot ${cls}`;
-  btn.title = states.length ? `Agent Providers: ${D.providers.map(p => `${p.label} — ${STATE[stateOf(p)].word.toLowerCase()}`).join('; ')}` : 'Agent Providers: connect OpenClaw, Hermes and your other agent platforms';
+  btn.title = states.length ? `Agent Providers: ${D.providers.map(p => `${p.label} — ${STATE[stateOf(p)].word.toLowerCase()}`).join('; ')}` : 'Agent Providers: every provider\'s connection and settings';
 }
 
 async function load() {
@@ -102,12 +104,14 @@ function onFrame(m) {
 }
 
 // ------------------------------------------------------------------ the window
-export async function open(selectId = null) {
+/** target: a connection's id, or { id } / { kind, connection } (a kind the layer connects: that connection or its
+ *  first one, else adding one; a provider built into the office: its settings page), or nothing (where it was). */
+export async function open(target = null) {
   if (!may()) { app.toast?.('Sign in to connect agent providers', 'bad'); return; }
   if (!W) {
     const el = (document.getElementById('ui') || document.body).appendChild(h(`<div class="modal-back ap-back"><div class="ap panel" role="dialog" aria-modal="true" aria-label="Agent Providers" tabindex="-1">
       <div class="ap-head"><span class="ap-mark" aria-hidden="true">🧩</span><div class="ap-id"><span class="ap-kicker">Agent Providers</span><h2>Your agent platforms</h2>
-        <div class="ap-sub">Connect OpenClaw, Hermes and your other agent platforms; their agents join the chat window.</div></div>
+        <div class="ap-sub">Every agent provider in one place: connect OpenClaw, Hermes or Codex, and set up the ones built into the office. Their agents join the chat window.</div></div>
         <span class="spacer"></span><button type="button" class="btn icon ap-x" title="Close (Esc)" aria-label="Close">✕</button></div>
       <div class="ap-main"><nav class="ap-side" aria-label="Providers"></nav><section class="ap-pane" aria-live="polite"></section>
         <button type="button" class="ap-more l" tabindex="-1" aria-hidden="true" title="More providers">‹</button><button type="button" class="ap-more r" tabindex="-1" aria-hidden="true" title="More providers">›</button></div></div></div>`));
@@ -121,24 +125,121 @@ export async function open(selectId = null) {
     el.querySelector('.ap-x').onclick = () => close({ restore: true });
     el.addEventListener('pointerdown', e => { if (e.target === el) close({ restore: true }); });
     el.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); close({ restore: true }); } });
-    // (VO) Escape also closes it while nothing has focus (providers.html opens it over the page at load); focus
+    // (VO) Escape also closes it while nothing has focus (the office opens it at load for /?agent-providers=); focus
     // moves into the window so Tab and Escape start inside it
     document.addEventListener('keydown', onDocKey);
     if (!el.contains(document.activeElement)) el.querySelector('.ap').focus({ preventScroll: true });
     el.addEventListener('click', onClick);
     el.addEventListener('change', onChange);
     el.addEventListener('submit', onSubmit);
+    el.addEventListener('toggle', onToggle, true);
     W.el.querySelector('.ap-pane').innerHTML = '<p class="hint">Loading…</p>';
   }
   try { await load(); } catch (e) { if (W) W.el.querySelector('.ap-pane').innerHTML = `<p class="hint bad">Could not read the providers: ${esc(e.message)}</p>`; return; }
   if (!W) return;   // (closed while it read)
-  W.sel = selectId !== null && D.providers.some(p => p.id === Number(selectId)) ? Number(selectId) : (W.sel && D.providers.some(p => p.id === W.sel) ? W.sel : (D.providers[0] ? D.providers[0].id : null));
-  W.view = W.sel === null ? 'add' : 'provider';
+  const t = target !== null && typeof target === 'object' ? target : { id: target };
+  const to = where(t);
+  W.el.querySelector('.ap-pane').innerHTML = '';
+  if (to) { W.tab = 'connection'; W.hapiEdit = false; Object.assign(W, to); }
+  else {
+    W.sel = W.sel !== null && D.providers.some(p => p.id === W.sel) ? W.sel : (D.providers[0] ? D.providers[0].id : null);
+    if (W.view !== 'office' && W.view !== 'hapi') W.view = W.sel === null ? 'add' : 'provider';
+  }
   paint();
   paintDot();
+  loadOffice();
+}
+/** Where open(target) goes: { view, sel | hapi | office | kind }, or null (where it was). */
+function where(t) {
+  if (t.id !== null && t.id !== undefined && t.id !== '' && D.providers.some(p => p.id === Number(t.id))) return { view: 'provider', sel: Number(t.id) };
+  const kind = String(t.kind || ''), conn = String(t.connection || '');
+  if (!kind) return null;
+  if (D.kinds.some(k => k.id === kind)) {
+    if (/^\d+$/.test(conn) && D.providers.some(p => p.id === Number(conn))) return { view: 'provider', sel: Number(conn) };
+    if (conn && D.hapi.some(q => q.id === conn)) return { view: 'hapi', hapi: conn };
+    const first = D.providers.find(p => p.kind === kind);
+    if (first) return { view: 'provider', sel: first.id };
+    return D.kinds.some(k => k.id === kind && k.addable) ? { view: 'add', kind } : null;
+  }
+  return /^[a-z0-9][a-z0-9_-]{0,40}$/.test(kind) && auth.can('connections.manage') ? { view: 'office', office: kind } : null;
+}
+
+// ------------------------------------------------------------------ (VO) the providers built into the office
+/** The office's own providers and their settings (GET /api/provider-settings: it checks each, a few seconds), read
+ *  when the window opens; for whoever manages connections (the office says who may save). */
+let officeLoading = null;
+function loadOffice() {
+  if (!auth.can('connections.manage')) { D.office = null; return Promise.resolve(); }
+  if (!officeLoading) {
+    officeLoading = loadOfficeProviders().then(rows => { D.office = rows; }, () => { /* the last list stays */ })
+      .finally(() => { officeLoading = null; if (W) paint(); });
+  }
+  return officeLoading;
+}
+/** Providers built into the office: those of its own that the layer does not connect (Claude Code, OpenCode...). */
+const builtins = () => (D.office || []).filter(q => q && q.id && !D.kinds.some(k => k.id === q.id));
+const officeCtx = () => ({ toast: (m, kind = '') => app.toast?.(m, kind, kind === 'bad' ? 6000 : 3000), confirm: confirmChange });
+function keepOffice(p) {
+  if (!D.office) return;
+  const i = D.office.findIndex(x => x.id === p.id);
+  if (i >= 0) D.office[i] = p; else D.office.push(p);
+}
+/** A built-in provider's page: its state, what it is, and its settings (Save, Test). */
+function paintOffice(pane) {
+  const id = W.office, known = (D.office || []).find(x => x.id === id);
+  pane.innerHTML = `<div class="ap-office-page" data-builtin="${esc(id)}"><div class="ap-ph"><div><span class="ap-kicker">Built into the office</span>
+    <h3>${esc(known ? known.name || id : id)}</h3><span class="ap-pill busy"><i></i>Checking…</span></div></div><div class="ap-office-body"><p class="hint">Loading…</p></div></div>`;
+  const page = pane.firstElementChild;
+  const head = p => {
+    const hl = healthOf(p), off = p.values && p.values.enabled === false;
+    page.querySelector('h3').textContent = p.name || p.id;
+    page.querySelector('.ap-pill').className = `ap-pill ${off ? 'off' : hl.cls}`;
+    page.querySelector('.ap-pill').innerHTML = `<i></i>${esc(off ? 'Switched off' : hl.word)}`;
+    const card = page.querySelector('.ap-office-card');
+    card.className = `ap-office-card${!off && hl.cls === 'bad' ? ' ap-card bad' : ''}`;
+    card.innerHTML = !off && hl.cls === 'bad' ? `<h4>⚠️ Needs attention</h4><p>${esc(hl.detail)}</p>` : '';
+  };
+  const draw = p => {
+    page.querySelector('.ap-office-body').innerHTML = `${p.description ? `<p class="hint">${esc(p.description)}</p>` : ''}<div class="ap-office-card"></div><div class="ap-office-form"></div>
+      <p class="hint">Its agents are in the chat window, with the office's own controls for this provider.</p>`;
+    head(p);
+    renderSettings(page.querySelector('.ap-office-form'), p, officeCtx(), {
+      test: true,
+      onSaved: q => { keepOffice(q); head(q); paintSide(); },
+      onHealth: q => { keepOffice(q); head(q); paintSide(); },
+    });
+  };
+  loadOfficeProviders(id).then(rows => {
+    if (!W || W.view !== 'office' || W.office !== id || !page.isConnected) return;
+    if (!rows[0]) { page.querySelector('.ap-office-body').innerHTML = '<p class="hint bad">This provider is not installed in the office.</p>'; return; }
+    keepOffice(rows[0]); draw(rows[0]); paintSide();
+  }, e => { if (page.isConnected) page.querySelector('.ap-office-body').innerHTML = `<p class="hint bad">Could not read its settings: ${esc(e.message)}</p>`; });
+}
+/** (VO) Under a connection of OpenClaw or Hermes: the office's settings for all of that kind's connections (its home
+ *  folder, timeouts, session following), folded; drawn when opened (onToggle) and kept open as the page redraws. */
+function officeFoldHtml(kind) {
+  const k = D.kinds.find(x => x.id === kind);
+  if (!auth.can('connections.manage') || !(D.office || []).some(q => q.id === kind)) return '';
+  return `<details class="ap-office-fold" data-kind="${esc(kind)}"><summary>Office settings for every ${esc(k ? k.label : kind)} connection</summary>
+    <div class="ap-office-host"><p class="hint">Loading…</p></div></details>`;
+}
+function onToggle(e) {
+  const d = e.target;
+  if (!d.matches || !d.matches('details.ap-office-fold') || !d.open || d.dataset.drawn) return;
+  d.dataset.drawn = '1';
+  const host = d.querySelector('.ap-office-host');
+  const draw = p => renderSettings(host, p, officeCtx(), { skipPerConnection: true, onSaved: keepOffice });
+  loadOfficeProviders(d.dataset.kind).then(rows => { if (rows[0]) { keepOffice(rows[0]); draw(rows[0]); } else host.innerHTML = '<p class="hint">Nothing to set here.</p>'; },
+    x => { delete d.dataset.drawn; host.innerHTML = `<p class="hint bad">${esc(x.message)}</p>`; });
+}
+/** Redraws `root` by draw(), an open office-settings fold kept as it was (its unsaved edits too). */
+function keepFolds(root, draw) {
+  const kept = new Map([...root.querySelectorAll('details.ap-office-fold[open]')].map(d => [d.dataset.kind, d]));
+  draw();
+  for (const d of root.querySelectorAll('details.ap-office-fold')) { const old = kept.get(d.dataset.kind); if (old) d.replaceWith(old); }
 }
 /** opts.restore (Escape, ✕, a click beside it): focus goes back to what had it before the window opened (on
- *  providers.html, when it opened by itself: the page's Open Agent Providers button). */
+ *  the office's page, when it opened by itself: nothing). */
 export function close(opts) {
   if (!W) return;
   const back = W.back;
@@ -158,7 +259,13 @@ function paint() {
   if (!W) return;
   paintSide();
   const pane = W.el.querySelector('.ap-pane');
-  if (W.view === 'hapi') { const q = D.hapi.find(x => x.id === W.hapi); if (q) { pane.innerHTML = hapiHtml(q); return; } W.view = 'provider'; }
+  if (W.view === 'office') { if (!pane.querySelector(`.ap-office-page[data-builtin="${CSS.escape(W.office)}"]`)) paintOffice(pane); return; }
+  if (W.view === 'hapi') {
+    const q = D.hapi.find(x => x.id === W.hapi);
+    // (its row being edited is never redrawn under the person)
+    if (q) { if (!(W.hapiEdit && pane.querySelector('.ap-hapi-page .os-form'))) keepFolds(pane, () => { pane.innerHTML = hapiHtml(q); }); return; }
+    W.view = 'provider'; W.hapiEdit = false;
+  }
   // (a form being filled in is never redrawn by a state change under it)
   if (W.view === 'add' || W.view === 'edit') { if (!pane.querySelector('form.ap-form')) paintForm(pane); return; }
   const p = D.providers.find(x => x.id === W.sel);
@@ -168,11 +275,13 @@ function paint() {
   if (!menu && W.tab !== 'connection') W.tab = 'connection';
   // (the sub-menu's own page is drawn by its module, and kept while the provider's state changes under it)
   if (menu && W.tab !== 'connection' && pane.querySelector(`.ap-tabbody[data-for="${p.id}:${W.tab}"]`)) { paintTabs(pane, p, menu); return; }
-  pane.innerHTML = `${menu ? '<div class="ap-tabs" role="tablist"></div>' : ''}<div class="ap-tabbody" data-for="${p.id}:${W.tab}"></div>`;
-  if (menu) paintTabs(pane, p, menu);
-  const body = pane.querySelector('.ap-tabbody');
-  if (W.tab === 'connection') body.innerHTML = providerHtml(p);
-  else loadMenu(menu).then(mod => mod.render(W.tab, body, ctxFor(p)), e => { body.innerHTML = `<p class="hint bad">${esc(e.message)}</p>`; });
+  keepFolds(pane, () => {
+    pane.innerHTML = `${menu ? '<div class="ap-tabs" role="tablist"></div>' : ''}<div class="ap-tabbody" data-for="${p.id}:${W.tab}"></div>`;
+    if (menu) paintTabs(pane, p, menu);
+    const body = pane.querySelector('.ap-tabbody');
+    if (W.tab === 'connection') body.innerHTML = providerHtml(p);
+    else loadMenu(menu).then(mod => mod.render(W.tab, body, ctxFor(p)), e => { body.innerHTML = `<p class="hint bad">${esc(e.message)}</p>`; });
+  });
 }
 /** The provider's tabs: its connection, then its sub-menu's pages. */
 function paintTabs(pane, p, menu) {
@@ -250,6 +359,12 @@ function paintSide() {
       <i class="ap-dot ${STATE[s].cls}" aria-hidden="true"></i><span class="ap-pl"><b>${esc(q.name || q.id)}</b>
       <small>Older API server · ${esc(q.enabled ? STATE[s].word : 'Switched off')}${n ? ` · ${n} agent${n === 1 ? '' : 's'}` : ''}</small></span></button>`;
     }).join('')}</div>` : ''}
+    ${builtins().length ? `<div class="ap-hapi ap-builtin" role="group" aria-label="Built into the office"><div class="ap-hapi-t">Built into the office</div>${builtins().map(q => {
+      const hl = healthOf(q), off = q.values && q.values.enabled === false;
+      return `<button type="button" class="ap-prov ap-builtin-row${W.view === 'office' && W.office === q.id ? ' on' : ''}" data-builtin="${esc(q.id)}">
+      <i class="ap-dot ${off ? 'off' : hl.cls}" aria-hidden="true"></i><span class="ap-pl"><b>${esc(q.name || q.id)}</b>
+      <small>Built in · ${esc(off ? 'Switched off' : hl.word)}</small></span></button>`;
+    }).join('')}</div>` : ''}
     ${addable.length ? `<button type="button" class="btn ap-add${W.view === 'add' ? ' on' : ''}">➕ Add provider</button>` : ''}
     ${!D.providers.length && !addable.length ? '<p class="hint">No agent providers are shared with you yet.</p>' : ''}`;
   const on = side.querySelector('.ap-prov.on, .ap-add.on');
@@ -275,7 +390,7 @@ function edgeHints() {
 
 // ------------------------------------------------------------------ (VO) an older Hermes API-server connection
 /** Hermes API-server connections (0.7.x) are not the layer's (it speaks only `hermes serve`): they keep working as
- *  before in the office's own chat window, and their settings stay in the office's provider settings. */
+ *  before in the office's own chat window; their row of the office's Hermes settings is edited here (Edit). */
 function hapiHtml(q) {
   const s = stateOf(q), url = (q.fields && q.fields.apiUrl) || '', agents = (q.agents || []).filter(a => !a.hidden);
   const fix = q.enabled && q.status && q.status.state !== 'connected' ? (q.status.detail || '') : '';
@@ -286,7 +401,8 @@ function hapiHtml(q) {
     <p class="hint">Connect <code>hermes serve</code> (➕ Add provider, Hermes) for the full native window and commands: settings, every approval choice, questions, files and the Bot Desktop.</p>
     ${agents.length ? `<div class="ap-hapi-agents">${agents.map(a => `<div class="ap-hapi-agent"><b>${esc(a.emoji || '')} ${esc(a.name || a.id)}</b>
       <button type="button" class="btn ap-hapi-chat" data-office="${esc(a.id)}">Chat</button></div>`).join('')}</div>` : ''}
-    <p><a class="btn" href="providers.html?provider=hermes&amp;hapi=1&amp;connection=${encodeURIComponent(q.id)}">Edit in the office's settings</a></p></div>`;
+    ${auth.can('connections.manage') ? `<div class="row"><button type="button" class="btn ap-hapi-edit"${W.hapiEdit ? ' hidden' : ''}>Edit</button></div><div class="ap-hapi-form"></div>` : ''}
+    ${officeFoldHtml('hermes')}</div>`;
 }
 
 // ------------------------------------------------------------------ one provider's page
@@ -299,7 +415,8 @@ function providerHtml(p) {
           <div class="ap-cmd"><code>openclaw devices approve ${esc(st.requestId)}</code><button type="button" class="btn small ap-copy" data-copy="openclaw devices approve ${esc(st.requestId)}">Copy</button></div>` : `<p class="hint">${esc(st.fix || '')}</p>`}
         <p class="hint">It connects by itself as soon as it is approved.</p></div>`
     : s === 'error' ? `<div class="ap-card bad"><h4>⚠️ ${esc(st.detail || 'Something is wrong')}</h4>${st.fix ? `<p>${esc(st.fix)}</p>` : ''}
-        ${mgr && /^(repair_needed|not_configured|AUTH_|auth_rejected|signin_needed|bad_credentials|signin_engaged)/.test(st.code || '') ? '<div class="row"><button type="button" class="btn small primary ap-edit">Enter the credentials</button></div>' : ''}</div>`
+        ${mgr && /^(repair_needed|not_configured|AUTH_|auth_rejected|signin_needed|bad_credentials|signin_engaged)/.test(st.code || '') ? '<div class="row"><button type="button" class="btn small primary ap-edit">Enter the credentials</button></div>' : ''}
+        ${mgr && k.statusActions && st.code && k.statusActions[st.code] ? `<div class="row"><button type="button" class="btn small ap-status-act" data-code="${esc(st.code)}">${esc(k.statusActions[st.code].label)}</button></div>` : ''}</div>`
     : s === 'offline' ? `<div class="ap-card"><h4>Offline</h4><p>${esc(st.detail || 'Not connected.')}</p>${st.fix ? `<p class="hint">${esc(st.fix)}</p>` : ''}</div>`
     : s === 'connecting' ? '<div class="ap-card"><h4>Connecting…</h4></div>' : '';
   const agents = (p.agents || []).length
@@ -315,16 +432,24 @@ function providerHtml(p) {
     ${card}
     <h4 class="ap-h">Agents</h4>${agents}
     ${mgr && s === 'connected' && p.capabilities?.agents ? '<div class="row"><button type="button" class="btn small ap-sync">List its agents again</button></div>' : ''}
-    ${cfg ? `<h4 class="ap-h">Connection</h4><div class="kv2"><span>Address</span><b class="mono">${esc(cfg.url || '')}</b></div>
+    ${cfg ? `<h4 class="ap-h">Connection</h4>${cfg.mode && labelOf(k, 'mode', cfg.mode) !== cfg.mode ? `<div class="kv2"><span>Where</span><b>${esc(labelOf(k, 'mode', cfg.mode))}</b></div>` : ''}<div class="kv2"><span>Address</span><b class="mono">${esc(addressOf(cfg))}</b></div>
       <div class="kv2"><span>Access</span><b>${esc(labelOf(k, 'access', cfg.access) || '')}</b></div>
       <div class="kv2"><span>Signs in</span><b>${esc(signsIn(k, p, cfg))}</b></div>` : ''}
     ${mgr ? '' : '<p class="hint">Shared with you to chat with its agents. Its owner manages the connection.</p>'}
-    <div class="err hidden" role="alert"></div>`;
+    <div class="err hidden" role="alert"></div>
+    ${mgr ? officeFoldHtml(p.kind) : ''}`;
 }
 /** How a connection signs in, in words: a provider that pairs devices (k.pairs: OpenClaw) as a paired device or still to
  *  pair; otherwise how its form says it signs in (a token, a username…). */
+/** Where a connection reaches its provider, in one line: its address, the SSH machine, or this computer's home folder. */
+function addressOf(cfg) {
+  if (cfg.mode === 'ssh' || (!cfg.url && cfg.host)) return `${cfg.user ? `${cfg.user}@` : ''}${cfg.host || ''}${cfg.port && Number(cfg.port) !== 22 ? `:${cfg.port}` : ''}`;
+  if (cfg.url && cfg.mode !== 'local') return cfg.url;
+  return cfg.home || (cfg.mode === 'local' ? 'Codex\'s own home here (CODEX_HOME, else ~/.codex)' : cfg.url || '');
+}
 function signsIn(k, p, cfg) {
   if (k.pairs) return p.paired ? 'As a paired device, with its own key' : 'With the gateway\'s token, to pair';
+  if (!(k.fields || []).some(f => f.key === 'auth')) return cfg.mode === 'ssh' ? 'With an SSH key, the computer\'s host key checked' : cfg.mode === 'websocket' ? 'With the app server\'s capability token' : cfg.mode === 'local' ? 'As this computer\'s user' : '';
   const how = labelOf(k, 'auth', cfg.auth) || '';
   return cfg.username && cfg.auth === 'password' ? `${how}: ${cfg.username}` : how;
 }
@@ -373,7 +498,7 @@ function showFields(root) {
   const val = key => { const el = root.querySelector(`.apf[data-key="${key}"]`); return el ? (el.dataset.bool ? el.checked : el.value) : undefined; };
   for (const el of root.querySelectorAll('[data-show-if]')) {
     let cond = {}; try { cond = JSON.parse(el.dataset.showIf); } catch { /* shown */ }
-    el.classList.toggle('hidden', !Object.entries(cond).every(([k, v]) => val(k) === v));
+    el.classList.toggle('hidden', !Object.entries(cond).every(([k, v]) => (Array.isArray(v) ? v.includes(val(k)) : val(k) === v)));
   }
 }
 function formValues(form) {
@@ -397,7 +522,11 @@ async function onClick(e) {
   const more = t.closest('.ap-more');
   if (more) { const side = W.el.querySelector('.ap-side'); side.scrollBy({ left: (more.classList.contains('l') ? -0.75 : 0.75) * side.clientWidth, behavior: 'smooth' }); return; }
   const hapi = t.closest('.ap-hapi-row');
-  if (hapi) { W.view = 'hapi'; W.hapi = hapi.dataset.hapi; W.el.querySelector('.ap-pane').innerHTML = ''; paint(); return; }
+  if (hapi) { W.view = 'hapi'; W.hapi = hapi.dataset.hapi; W.hapiEdit = false; W.el.querySelector('.ap-pane').innerHTML = ''; paint(); return; }
+  const builtin = t.closest('.ap-builtin-row');
+  if (builtin) { W.view = 'office'; W.office = builtin.dataset.builtin; W.el.querySelector('.ap-pane').innerHTML = ''; paint(); return; }
+  if (t.closest('.ap-hapi-edit')) { editHapi(t.closest('.ap-hapi-page')); return; }
+  if (t.closest('.os-form, .ap-office-page, .ap-office-fold')) return;   // (the office's settings handle their own clicks)
   const hchat = t.closest('.ap-hapi-chat');
   if (hchat) { close(); window.dispatchEvent(new CustomEvent('vo:open-agent-chat', { detail: { agentId: hchat.dataset.office } })); return; }   // (the office's own window)
   const prov = t.closest('.ap-prov');
@@ -420,6 +549,12 @@ async function onClick(e) {
   if (!p) return;
   if (t.closest('.ap-edit')) { W.view = 'edit'; W.el.querySelector('.ap-pane').innerHTML = ''; paint(); return; }
   if (t.closest('.ap-reconnect')) return act(t, () => post('/api/agent-providers/reconnect', { id: p.id }));
+  if (t.closest('.ap-status-act')) {
+    const kind = D.kinds.find(x => x.id === p.kind), a = kind && kind.statusActions && kind.statusActions[t.closest('.ap-status-act').dataset.code];
+    if (!a) return;
+    if (a.confirm && !(await confirmChange({ title: a.label, note: a.confirm, danger: true, yes: a.label }))) return;
+    return act(t, async () => { await post('/api/agent-providers/call', { id: p.id, method: a.method, params: {} }); await post('/api/agent-providers/reconnect', { id: p.id }).catch(() => {}); });
+  }
   if (t.closest('.ap-sync')) return act(t, async () => { const v = await post('/api/agent-providers/sync', { id: p.id }); Object.assign(p, v); });
   if (t.closest('.ap-toggle')) return act(t, () => post('/api/connections/update', { id: p.id, enabled: !p.enabled }));
   if (t.closest('.ap-remove')) {
@@ -431,6 +566,27 @@ async function onClick(e) {
       W.sel = null;
     }));
   }
+}
+/** (VO) An older Hermes API-server connection's row, edited on its page; saved or removed, the lists are read again. */
+function editHapi(page) {
+  const id = W.hapi, host = page.querySelector('.ap-hapi-form');
+  W.hapiEdit = true;
+  page.querySelector('.ap-hapi-edit').hidden = true;
+  host.innerHTML = '<p class="hint">Loading…</p>';
+  const done = async word => {
+    if (!W) return;
+    W.hapiEdit = false;
+    if (word) app.toast?.(word === 'Removing' ? 'Removed the Hermes API server connection' : 'Saved', 'good');
+    await load().catch(() => {});
+    if (!W) return;
+    if (!D.hapi.some(q => q.id === id)) { W.view = 'provider'; W.sel = W.sel ?? (D.providers[0] ? D.providers[0].id : null); }
+    W.el.querySelector('.ap-pane').innerHTML = ''; paint();
+  };
+  loadOfficeProviders('hermes').then(rows => {
+    if (!W || W.view !== 'hapi' || W.hapi !== id || !host.isConnected) return;
+    if (!rows[0]) { host.innerHTML = '<p class="hint bad">The office has no Hermes settings.</p>'; return; }
+    renderConnectionRow(host, rows[0], id, officeCtx(), done);
+  }, e => { host.innerHTML = `<p class="hint bad">${esc(e.message)}</p>`; W.hapiEdit = false; page.querySelector('.ap-hapi-edit').hidden = false; });
 }
 async function act(button, fn) {
   if (W.busy) return;

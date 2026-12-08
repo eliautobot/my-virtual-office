@@ -1,4 +1,4 @@
-// v0.10 UI-07 on the standalone pages: no emoji used as icons in cron / models / login / providers
+// v0.10 UI-07 on the standalone pages: no emoji used as icons in cron / login (models and providers: Agent Providers)
 // chrome, and every pixel icon the cron page asks for exists in its inline sprite.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -13,7 +13,7 @@ const used = new Set([...cron.matchAll(/ic\('([a-z0-9-]+)'\)/g)].map(m => 'i-' +
 const missing = [...used].filter(n => !have.has(n));
 assert.deepEqual(missing, [], 'cron icons exist in its sprite');
 // Agent emoji and user content stay; the page chrome (markup + templates) has no emoji icons.
-for (const f of ['cron.html', 'models.html', 'login.html', 'providers.html']) {
+for (const f of ['cron.html', 'login.html']) {
     const lines = fs.readFileSync(path.join(APP, f), 'utf8').split('\n').filter(l => EMOJI.test(l) && !/emoji|avatar|data-emoji|\.emoji/i.test(l));
     assert.deepEqual(lines.map(l => l.trim().slice(0, 80)), [], `${f}: emoji used as icons`);
 }

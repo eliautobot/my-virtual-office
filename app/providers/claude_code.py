@@ -136,7 +136,7 @@ class ClaudeCodeProvider:
     def test(self) -> dict[str, Any]:
         if not self.binary or not os.path.isfile(self.binary):
             where = f" at {self.binary}" if self.binary and os.path.basename(self.binary) != self.binary else ""
-            return {"ok": False, "installed": False, "error": f"Claude Code CLI not found{where}. Set its Executable in More tools > Providers > Claude Code (or VO_CLAUDE_CODE_BIN), or install claude on PATH.", "agents": []}
+            return {"ok": False, "installed": False, "error": f"Claude Code CLI not found{where}. Set its Executable in Agent Providers > Claude Code (or VO_CLAUDE_CODE_BIN), or install claude on PATH.", "agents": []}
         if not os.access(self.binary, os.X_OK):
             return {"ok": False, "installed": True, "error": f"Claude Code CLI is not executable at {self.binary}", "agents": []}
         try:
@@ -221,7 +221,7 @@ class ClaudeCodeProvider:
         custom_directory: str | None = None,
     ) -> dict[str, Any]:
         if not self.is_available():
-            return {"ok": False, "error": "Claude Code CLI is not available. Set its Executable in More tools > Providers > Claude Code (or VO_CLAUDE_CODE_BIN), or install claude on PATH."}
+            return {"ok": False, "error": "Claude Code CLI is not available. Set its Executable in Agent Providers > Claude Code (or VO_CLAUDE_CODE_BIN), or install claude on PATH."}
 
         safe_profile = self._safe_profile_name(profile or name)
         if safe_profile == "main":

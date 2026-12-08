@@ -10,7 +10,6 @@ from pathlib import Path
 from unittest import mock
 
 _DATA = tempfile.TemporaryDirectory(prefix="vo-deskpick-")
-os.environ.setdefault("VO_PROVIDER_LAYER", "0")
 os.environ.setdefault("VO_STATUS_DIR", _DATA.name)
 os.environ.setdefault("VO_CONFIG", str(Path(_DATA.name) / "vo-config.json"))
 os.environ.setdefault("VO_OPENCLAW_PATH", str(Path(_DATA.name) / "openclaw"))

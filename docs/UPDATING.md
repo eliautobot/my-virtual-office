@@ -44,15 +44,15 @@ docker compose up -d virtual-office
 ```
 
 To stay on a chosen version instead of `latest`, set `VO_IMAGE` (in `.env` or on the command
-line), for example `VO_IMAGE=ghcr.io/eliautobot/my-virtual-office:0.14.0`.
+line), for example `VO_IMAGE=ghcr.io/eliautobot/my-virtual-office:0.15.0`.
 
 ### Docker Compose, built from the source you checked out
 
 ```bash
 cd my-virtual-office
 git pull
-docker build -t my-virtual-office:0.14.0 ./app
-VO_IMAGE=my-virtual-office:0.14.0 docker compose up -d virtual-office
+docker build -t my-virtual-office:0.15.0 ./app
+VO_IMAGE=my-virtual-office:0.15.0 docker compose up -d virtual-office
 ```
 
 Use the version you pulled in the tag (it is `VO_VERSION` in `app/server.py`).
@@ -60,9 +60,10 @@ Use the version you pulled in the tag (it is `VO_VERSION` in `app/server.py`).
 `docker compose up -d virtual-office` recreates only the office container. The `vo-data` volume,
 your OpenClaw home and any Hermes sidecar are kept.
 
-The Permissions mode you picked for each Codex and Claude Code agent (since 0.13.1, kept in
-`agent-permissions.json` in the data folder) is kept too: an update never changes it. A new
-version's starting mode (Ask first for Codex) only applies to agents nobody has set yet.
+The Permissions mode you picked for each Claude Code agent (since 0.13.1, kept in
+`agent-permissions.json` in the data folder) is kept too: an update never changes it. Since 0.15
+a Codex agent's permissions are Codex's own permission profiles, chosen in its chat window and kept
+by Codex.
 
 ### Plain Python (no Docker)
 
@@ -90,6 +91,31 @@ update, a "What's new" window lists the changes once.
 
 If the page looks odd right after an update, reload it once (Ctrl+Shift+R) so the browser picks
 up the new files.
+
+## Upgrading to 0.15: Codex in Agent Providers
+
+0.15 connects Codex the way Codex's own apps do, through its app server, from **Agent Providers**.
+The office's older Codex engine (it ran Codex itself, inside its container, from a mounted
+`~/.codex`) is gone, and so are its settings: the `VO_CODEX_*` variables and the `codex` block of
+`vo-config.json` are no longer read and can be removed.
+
+1. Update the office as above (the new compose file drops the old Codex lines).
+2. Open **Agent Providers > Add provider > Codex** once and pick where Codex runs: **this
+   computer**, **another computer over SSH** (Windows too, with its OpenSSH server) or **an app
+   server address**. Add one connection per computer. Details, including the two mounts "this
+   computer" needs when the office runs in Docker, are in [Codex in Agent Providers](CODEX_PROVIDER.md).
+   With the office in Docker, "another computer over SSH" pointed at the host itself
+   (`host.docker.internal`, or `127.0.0.1` with host networking) also works and needs no mounts.
+3. The first connection's general Codex agent takes the office id `codex-main`: the older agent's
+   desk, look and journal carry over. Chats the older engine made are Codex threads, so they show in
+   the native agent's chat list.
+
+Codex 0.163 or newer is needed on each computer. Nothing else changes: the data folder is read and
+written as before, and there is no migration step.
+
+The office's own 0.10 OpenClaw and Hermes path (`VO_PROVIDER_LAYER=0`) was removed too: the
+provider layer (the default since 0.11) is the only path. An office that still sets
+`VO_PROVIDER_LAYER` just ignores it.
 
 ## OpenClaw in Docker or on another computer: approve the office once
 
@@ -146,62 +172,16 @@ How it works since 0.11 (the integration copied from My Virtual World, on by def
   (`agent-pc/`, `office-life/`, `projects-md/` and the rest), so you can back them up and manage
   them without `sudo`.
 
-With `VO_PROVIDER_LAYER=0` the office keeps 0.10's own OpenClaw client for this release. Good to
-know there:
+Since 0.15 the provider layer is the only OpenClaw path: 0.10's own OpenClaw client
+(`VO_PROVIDER_LAYER=0`) was removed. A 0.10 `openclaw-device.json` is taken over once, as above.
 
-- The device key and OpenClaw's device token are stored in `openclaw-device.json` in the office
-  data folder (readable by its owner only, mode 0600). Keep it with your data backups; if it is
-  deleted, approve the office again. Never share it. Nothing new to install: the office uses the
-  `cryptography` package when it is there and its built-in signer otherwise.
-- The approval covers the office's access level. Switching the OpenClaw connection from Chat only
-  to Full access asks OpenClaw for approval again (a new request id; OpenClaw calls it a scope
-  upgrade); the office shows the new command until you approve it.
-- **Pair again** (Agent Providers > OpenClaw) asks again with the same key, useful after the
-  device was removed in OpenClaw. **Forget this device** makes a new key; approve the new request,
-  then remove the old entry in OpenClaw with `openclaw devices remove <deviceId>` (ids are in
-  `openclaw devices list`).
-- If the office says "Connected, but OpenClaw did not give this office permission (missing
-  operator.read, ...)", OpenClaw accepted the token but gave no permissions and no approval
-  request was possible (for example a gateway that does not send a connect challenge). Run the
-  office on the OpenClaw computer or with Docker host networking, or update OpenClaw.
-  "Connected · limited access" means only operator.admin is missing: chat works, settings and the
-  agents' browser do not; approve the office with Full access or switch the connection to Chat
-  only.
-- The setup wizard's gateway test also prints "Permission: ..." when OpenClaw gave the office no
-  permission.
-
-## Upgrading from 0.7.x
-
-Your data carries over: settings, layout, desks, looks, projects, tasks, meetings, skills, chat
-sessions, agents and Hermes connections are read in place, and a second start changes nothing.
-Back up first anyway (section 1). What else to know depends on how you run the office.
-
-### Your install type
-
-- **Docker Compose with the shipped file (bridge network).** Take the new compose file
-  (`git pull`) and the new image (section 2). The new file adds `init: true`, log rotation and the
-  access settings below; the old one still starts the office. After the first start, approve the
-  office in OpenClaw once (previous section): without that, OpenClaw gives a bridge connection no
-  permissions.
-- **Docker with `network_mode: host`** (gateway at `ws://127.0.0.1:18789`): update as usual.
-  Nothing to approve.
-- **Plain Python on the OpenClaw computer:** install Node.js 22.19 or newer (for OpenClaw and
-  Hermes, see section 2), then `git pull` and restart. This also fixes the connection: 0.7.x cannot connect to current OpenClaw at all.
-  Pointed at a gateway on another computer: approve the office once (previous section).
-- **You edited the office's own files** (`app/*.py`, `app/*.js`, `index.html`): most of them were
-  rewritten since 0.7.x, so `git pull` will conflict. Save your changes first
-  (`git diff > my-changes.patch`), take the new version (`git checkout -- app && git pull`), then
-  bring back what you still need. Data-side changes (`vo-config.json`, `office-config.json`,
-  projects, skills) carry over unchanged.
-
-### What the office needs from OpenClaw
+Good to know:
 
 - The office connects as a backend client with the gateway token. It no longer needs the Control
   UI settings 0.7.x wrote into `openclaw.json` (`gateway.controlUi.allowInsecureAuth`,
   `dangerouslyDisableDeviceAuth` and the office's own `allowedOrigins` entry). Current OpenClaw
   refuses `allowInsecureAuth` ("config reload skipped (invalid config)"). When the office finds
-  these settings it says so at start and on the office page (with `VO_PROVIDER_LAYER=0` also in
-  **Agent Providers > OpenClaw**),
+  these settings it says so at start and on the office page,
   with two choices: **Clean it up for me** (Full access and the passcode; the office keeps a
   backup `openclaw.json.vo-backup-<time>` next to the file, private to its owner, and edits plain
   JSON files only) or **I will run `openclaw doctor --fix`**. It never edits on its own.
@@ -219,7 +199,7 @@ Back up first anyway (section 1). What else to know depends on how you run the o
 - **One chat window for every agent:** OpenClaw, Hermes, Codex, Claude Code, OpenCode,
   Antigravity and built-in agents all chat in the window that came with the integration. The chat a
   0.7.x browser had chosen is carried over once. The older chat window is only used when the
-  integration is off (no Node.js, or `VO_PROVIDER_LAYER=0`).
+  integration cannot start (no Node.js).
 - **Voice moved to Settings > Voice** and is free for everyone. The Whisper address of 0.7.x
   becomes a "Whisper server (this network)" listening service there, carried over once and only
   when the office used it (Whisper switched on, or `VO_WHISPER_URL` set). Browsers only allow the
@@ -333,8 +313,8 @@ Limits of going back:
 - **From 0.11 to a 0.10.x build** (0.8 to 0.10.1 were not published as GitHub releases): 0.11 leaves
   the 0.10 files in place (`agent-providers.json`, `provider-secrets.json`, `openclaw-device.json`;
   `.pre-pl` copies too), so 0.10 finds its OpenClaw and Hermes connections and its pairing again.
-  Connections added or changed in 0.11 live only in `provider-layer/` and are not seen by 0.10. To
-  try 0.10's path without going back, start 0.11 with `VO_PROVIDER_LAYER=0`.
+  Connections added or changed in 0.11 live only in `provider-layer/` and are not seen by 0.10.
+  (0.11 to 0.13 could also run 0.10's path with `VO_PROVIDER_LAYER=0`; 0.15 removed it.)
 - **To 0.10.0 or older:** `openclaw-device.json` is ignored (harmless to keep) and those versions
   cannot pair, so from Docker's bridge network they show "Connected" again without permissions.
   The approved device stays listed in OpenClaw until you remove it

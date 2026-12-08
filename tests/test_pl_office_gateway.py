@@ -4,7 +4,7 @@ The New agent wizard (agents.create, its files, rollback), the chat list and del
 restart, progress cards and the workflow abort/delete used VO's own Python client; from Docker's bridge network that
 client has no scopes (only the layer is paired). Now ``_get_openclaw_gateway_client()`` is the layer's stand-in
 (provider_layer_gateway.LayerGatewayClient): every call is a POST to the layer's internal route. A fake layer stands in
-here; no gateway is reached, no Python client or device is made. The setup wizard's gateway test and the adoption of
+here; no gateway is reached. The setup wizard's gateway test and the adoption of
 its saved gateway are checked too.
 """
 
@@ -104,8 +104,7 @@ class OfficeGatewayCallsThroughLayer(unittest.TestCase):
         self.layer.answers["/api/pl/internal/openclaw/call"] = (200, lambda b: {"ok": True, "connectionId": 3, "payload": {"echo": b["method"], "agentId": "made-1"}})
         ids = FakeIds([{"officeId": "boss", "kind": "openclaw", "connectionId": 3, "nativeId": "main"},
                        {"officeId": "hermes-x", "kind": "hermes", "connectionId": 5, "nativeId": "default"}])
-        for target, name, value in ((server, "_pl_owns", lambda: True), (server, "PROVIDER_LAYER", self.layer),
-                                    (server, "_layer_gateway_client", None), (server, "_openclaw_gateway_client", None),
+        for target, name, value in ((server, "PROVIDER_LAYER", self.layer), (server, "_layer_gateway_client", None),
                                     (provider_layer_gateway.provider_layer_ids, "ids", lambda: ids)):
             patcher = mock.patch.object(target, name, value)
             patcher.start()
@@ -119,7 +118,6 @@ class OfficeGatewayCallsThroughLayer(unittest.TestCase):
         self.assertEqual((path, principal), ("/api/pl/internal/openclaw/call", "internal-signed"))
         self.assertEqual((body["method"], body["params"], body["connection"], body["timeoutMs"]),
                          ("agents.create", {"name": "Ada", "workspace": "/w/ws-ada"}, None, 30000))
-        self.assertIsNone(server._openclaw_gateway_client, "VO's own Python client is never made")
         self.assertIsInstance(server._get_openclaw_gateway_client(), provider_layer_gateway.LayerGatewayClient)
 
     def test_office_ids_become_openclaw_ids_on_their_connection(self):
@@ -188,8 +186,7 @@ class WizardGatewayThroughLayer(unittest.TestCase):
         self.layer = FakeLayer()
         self.addCleanup(self.layer.close)
         self.layer.answers["/api/pl/internal/openclaw/adopt"] = (200, {"adopted": True, "connectionId": 1})
-        for target, name, value in ((server, "_pl_owns", lambda: True), (server, "PROVIDER_LAYER", self.layer),
-                                    (server, "_layer_gateway_client", None),
+        for target, name, value in ((server, "PROVIDER_LAYER", self.layer), (server, "_layer_gateway_client", None),
                                     (server, "_read_gateway_config", lambda *a: ("ws://host.docker.internal:18789", TOKEN))):
             patcher = mock.patch.object(target, name, value)
             patcher.start()

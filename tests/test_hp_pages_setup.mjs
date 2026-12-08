@@ -1,4 +1,4 @@
-// Setup wizard Hermes step + models page Hermes tab (Hermes/OpenClaw port, phase C5).
+// Setup wizard Hermes step (Hermes/OpenClaw port, phase C5; the models page's Hermes tab is Hermes' Models tab in Agent Providers).
 //
 // Drives headless Chrome through playwright-core against the app files in this
 // tree. Every request is answered by the test itself (static files from app/,
@@ -7,17 +7,14 @@
 //
 // Checks:
 //   setup.html
-//   1. the Hermes section mounts the Agent Providers form (address, sign-in, Test, Connect, Skip);
+//   1. the Hermes section mounts the Agent Providers form (address, sign-in, Connect, Skip);
 //   2. connected Hermes connections are listed with "Manage in Agent Providers";
 //   3. older API server rows show only when they exist (and stay editable);
 //   4. Skip folds the form into a note; "Connect Hermes now" brings it back;
-//   5. Connect posts /api/agent-providers/save {kind:'hermes', transport:'serve'} and never /setup/save;
+//   5. Connect makes the connection in the provider layer (POST /api/connections {kind:'hermes'}, then its test) and
+//      never posts /setup/save;
 //      Finish with nothing else changed sends no hermes section;
 //   6. phone 412x915: no sideways scroll in the Hermes section.
-//   models.html
-//   7. Hermes tab: Full access serve connection -> "Change in Agent Providers" (opens its Models tab);
-//      older API server -> "Open in Agent Providers" with the switch note; Chat only -> note, no button;
-//   8. without /api/agent-providers the tab still shows the profile cards, no buttons, no errors.
 //
 // Run: node tests/test_hp_pages_setup.mjs
 import fs from 'node:fs';
@@ -54,6 +51,8 @@ const chromePath = findChrome();
 if (!chromePath) skip('Chrome/Chromium was not found (set CHROME_PATH)');
 
 const ORIGIN = 'http://pages.test';
+// the layer's Hermes connection fields (GET /api/agent-providers kinds, provider-layer/server/providers/manifest.js)
+const HERMES_FIELDS = [{"key":"url","label":"Hermes address","type":"url","default":"http://127.0.0.1:9119"},{"key":"auth","label":"Sign in with","type":"select","options":["token","password"],"default":"token","labels":{"token":"Session token","password":"Username and password"}},{"key":"token","label":"Session token","type":"secret","requiredIf":{"auth":"token"},"showIf":{"auth":"token"}},{"key":"loginUrl","label":"Trusted login address (optional)","type":"url","showIf":{"auth":"password"}},{"key":"username","label":"Username","type":"text","requiredIf":{"auth":"password"},"showIf":{"auth":"password"}},{"key":"password","label":"Password","type":"secret","requiredIf":{"auth":"password"},"showIf":{"auth":"password"}},{"key":"access","label":"Access","type":"select","options":["full","chat"],"default":"full","labels":{"full":"Full: chat and settings","chat":"Chat only"}}];
 const SERVE = { id: 'main', kind: 'hermes', transport: 'serve', name: 'Hermes', enabled: true, access: 'full',
   status: { state: 'connected', version: '0.22.2' }, fields: { url: 'http://hermes.test:9119' },
   agents: [{ id: 'hermes-main-default' }, { id: 'hermes-main-coby' }, { id: 'x', hidden: true }] };
@@ -83,17 +82,20 @@ function makeRoute(state) {
       let body = null;
       try { body = JSON.parse(request.postData() || 'null'); } catch { body = request.postData(); }
       state.posts.push({ path: url.pathname, body });
-      if (url.pathname === '/api/agent-providers/save') {
-        state.providers = [...state.providers, { ...SERVE, id: 'home', name: body.name || 'Hermes' }];
-        return json({ ok: true, id: 'home', status: { state: 'connected' } });
+      if (url.pathname === '/api/connections') {
+        state.providers = [...state.providers, { ...SERVE, id: 'home', name: body.label || 'Hermes' }];
+        return json({ id: 'home', label: body.label || 'Hermes' });
       }
+      if (url.pathname === '/api/connections/test') return json({ ok: true, version: '0.22.2', detail: 'Connected' });
       return json({ ok: true });
     }
     if (url.pathname === '/api/agent-providers') {
       state.apReads += 1;
-      return state.apMissing ? json({ ok: false, error: 'not_found' }, 404) : json({ ok: true, providers: state.providers, manifests: {} });
+      return state.apMissing ? json({ ok: false, error: 'not_found' }, 404)
+        : json({ ok: true, providers: state.providers, kinds: [{ id: 'hermes', label: 'Hermes', addable: true, fields: HERMES_FIELDS }, { id: 'openclaw', label: 'OpenClaw' }] });
     }
     if (url.pathname === '/vo-config') return json(config(state));
+    if (url.pathname === '/api/pl/me') return json({ account: { id: 1 }, caps: ['connections.use', 'connections.manage'], csrf: 'c' });
     if (url.pathname === '/api/native-models') {
       return json({ openclaw: { models: [], providers: {}, agents: {} }, codex: {}, claudeCode: {},
         hermes: { profiles: state.legacy ? [{ id: 'astra', name: 'Astra', apiUrl: 'http://hermes.test:8642', available: true, model: 'm-1' }] : [] } });
@@ -151,7 +153,7 @@ try {
         addLegacy: !!document.querySelector('[data-action="add-hermes"]'),
       };
     });
-    check(['test', 'submit', 'skip'].every(a => view.acts.includes(a)), 'setup: Hermes step mounts the Agent Providers form with Test, Connect and Skip', view.acts.join(','));
+    check(['submit', 'skip'].every(a => view.acts.includes(a)) && !view.acts.includes('test'), 'setup: Hermes step mounts the Agent Providers form with Connect and Skip (Connect tests it)', view.acts.join(','));
     check(view.keys.includes('url') && view.keys.includes('auth'), 'setup: form asks for the Hermes address and sign-in', view.keys.join(','));
     check(view.legacyHidden && view.existingHidden && !view.addLegacy, 'setup: no older API server block or "Add connection" when none exist');
 
@@ -171,9 +173,10 @@ try {
     await page.click('#hermes-ap-form [data-act="submit"]');
     await page.waitForFunction(() => !document.getElementById('hermes-ap-later').hidden);
     await page.waitForFunction(() => !document.getElementById('hermes-ap-existing').hidden);
-    const save = state.posts.find(p => p.path === '/api/agent-providers/save');
-    check(save && save.body.kind === 'hermes' && save.body.transport === 'serve' && save.body.values.url === 'http://hermes.test:9119',
-      'setup: Connect posts /api/agent-providers/save for a hermes serve connection', JSON.stringify(save && save.body));
+    const save = state.posts.find(p => p.path === '/api/connections');
+    check(save && save.body.kind === 'hermes' && save.body.config.url === 'http://hermes.test:9119' && save.body.secrets.token === 'tok-1',
+      'setup: Connect makes a Hermes connection in the provider layer', JSON.stringify(save && { ...save.body, secrets: Object.keys(save.body.secrets || {}) }));
+    check(state.posts.some(p => p.path === '/api/connections/test'), 'setup: and tests it');
     const after = await page.evaluate(() => ({ later: document.getElementById('hermes-ap-later').textContent.replace(/\s+/g, ' ').trim(),
       existing: document.getElementById('hermes-ap-existing').textContent }));
     check(/Hermes is connected/.test(after.later) && /Add another Hermes connection/.test(after.later), 'setup: after Connect the step says so', after.later);
@@ -201,7 +204,7 @@ try {
       link: (document.querySelector('#hermes-ap-existing a') || {}).getAttribute?.('href') || '',
     }));
     check(!view.legacyHidden && view.rows === 1, 'setup: existing older API server rows stay listed and editable', JSON.stringify(view));
-    check(/^Already connected: Hermes \(Connected, 2 agents\)\. Manage in Agent Providers$/.test(view.existing) && view.link === '/providers.html?provider=hermes',
+    check(/^Already connected: Hermes \(Connected, 2 agents\)\. Manage in Agent Providers$/.test(view.existing) && view.link === '/?agent-providers=hermes',
       'setup: connected Hermes is listed with a Manage link (older rows not counted)', view.existing);
     check(state.errors.length === 0, 'setup (legacy): no page errors', state.errors.join(' | '));
     await context.close();
@@ -223,48 +226,7 @@ try {
     await context.close();
   }
 
-  // ---- models.html Hermes tab ---------------------------------------------------------
-  {
-    const state = newState({ legacy: true, providers: [OPENCLAW, SERVE, SERVE_CHAT, LEGACY] });
-    const { context, page } = await openPage(state, '/models.html');
-    await page.evaluate(() => { window.__opened = []; window.open = (url, target) => { window.__opened.push([url, target]); return null; }; });
-    await page.waitForFunction(() => document.querySelector('#hermes-models [data-ap-id="main"]'));
-    const cards = await page.evaluate(() => [...document.querySelectorAll('#hermes-models .card')].map(card => ({
-      name: (card.querySelector('.provider-name') || {}).textContent,
-      buttons: [...card.querySelectorAll('[data-action="open-ap"]')].map(b => [b.textContent, b.dataset.href]),
-      text: card.textContent.replace(/\s+/g, ' ').trim(),
-    })));
-    const byName = name => cards.find(c => c.name === name) || { buttons: [], text: '' };
-    const full = byName('Hermes');
-    check(full.buttons.length === 1 && full.buttons[0][0] === 'Change in Agent Providers' && full.buttons[0][1] === '/providers.html?provider=hermes&connection=main&tab=models',
-      'models: Full access connection has "Change in Agent Providers"', JSON.stringify(full.buttons));
-    check(/Hermes 0\.22\.2 · 2 agents/.test(full.text) && /Connected/.test(full.text), 'models: serve card shows version, agents and state', full.text.slice(0, 120));
-    const chat = byName('Lab Hermes');
-    check(chat.buttons.length === 0 && /Chat only/.test(chat.text), 'models: Chat only connection has no Change button', chat.text.slice(0, 160));
-    const legacy = byName('Astra');
-    check(legacy.buttons.length === 1 && legacy.buttons[0][0] === 'Open in Agent Providers' && /switch it to the full Hermes connection/.test(legacy.text) && /m-1/.test(legacy.text),
-      'models: older API server card keeps its model and points to the switch', legacy.text.slice(0, 200));
-    await page.click('#tab-hermes');
-    await page.click('#hermes-models [data-ap-id="main"] [data-action="open-ap"]');
-    const opened = await page.evaluate(() => window.__opened);
-    check(opened.length === 1 && opened[0][0] === '/providers.html?provider=hermes&connection=main&tab=models' && opened[0][1] === '_blank',
-      'models: Change opens Agent Providers in a new tab', JSON.stringify(opened));
-    check(state.posts.length === 0, 'models: nothing was posted', state.posts.map(p => p.path).join(','));
-    check(state.errors.length === 0, 'models: no page errors', state.errors.join(' | '));
-    await context.close();
-  }
-  {
-    const state = newState({ legacy: true, apMissing: true });
-    const { context, page } = await openPage(state, '/models.html');
-    await page.waitForFunction(() => /Astra/.test(document.getElementById('hermes-models').textContent));
-    await page.waitForFunction(() => window.performance.getEntriesByType('resource').some(e => e.name.includes('/api/agent-providers')));
-    await page.waitForTimeout(100);
-    const view = await page.evaluate(() => ({ buttons: document.querySelectorAll('#hermes-models [data-action="open-ap"]').length,
-      text: document.getElementById('hermes-models').textContent.replace(/\s+/g, ' ') }));
-    check(view.buttons === 0 && /m-1/.test(view.text), 'models: without Agent Providers the cards stay, with no buttons', view.text.slice(0, 160));
-    check(state.errors.length === 0, 'models (no AP): no page errors', state.errors.join(' | '));
-    await context.close();
-  }
+  // (the models page's Hermes tab moved into Agent Providers: Hermes' own Models tab there)
 } finally {
   await browser.close();
 }

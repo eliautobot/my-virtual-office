@@ -74,12 +74,12 @@ PYEOF
     OPENCLAW_HOME="$ROOT/home/.openclaw" VO_OPENCLAW_PATH="$ROOT/home/.openclaw" \
     VO_GATEWAY_URL="${PL_GATEWAY_URL:-ws://127.0.0.1:9}" VO_GATEWAY_HTTP="${PL_GATEWAY_HTTP:-http://127.0.0.1:9}" \
     VO_GATEWAY_TOKEN="${PL_GATEWAY_TOKEN:-test-token}" VO_LIFE_TEST_INJECT="${PL_LIFE_INJECT:-0}" \
-    VO_CODEX_INCLUDE_NATIVE_AGENTS=0 VO_CLAUDE_CODE_INCLUDE_NATIVE_AGENTS=0 VO_PROVIDER_LAYER="${PL_LAYER:-1}" \
+    VO_CODEX_INCLUDE_NATIVE_AGENTS=0 VO_CLAUDE_CODE_INCLUDE_NATIVE_AGENTS=0 \
     VO_PL_FIND="${PL_FIND:-ws://127.0.0.1:9}" PL_BIND_HOST="$HOST" \
     "$PY" -u "$ROOT/run/serve.py" "$TREE/app" >> "$ROOT/logs/server.log" 2>&1 < /dev/null &
   echo $! > "$ROOT/run/server.pid"
   local i UP_MARK='"running": *true'
-  [ "${PL_LAYER:-1}" = 0 ] && UP_MARK='"enabled": *false'
+  [ "${PL_LAYER:-1}" = 0 ] && { echo "PL_LAYER=0: the legacy path was removed in 0.15" >&2; exit 2; }
   for i in $(seq 1 60); do
     # (a passcode office answers a non-loopback curl with 401: then the layer's own "helper ready" line says it is up)
     if curl -fsS --max-time 2 "http://$HOST:$PORT/api/office/provider-layer" 2>/dev/null | grep -Eq "$UP_MARK|\"nodeOk\": *false" ||

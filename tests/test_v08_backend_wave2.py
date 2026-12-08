@@ -391,14 +391,8 @@ class GatewayRestartPerSaveTests(_ServerCase):
             self.rpc_calls.append(method)
             return {"ok": True, "status": "scheduled"}
 
-        def fake_global_delete(provider, profile_id="", agent_id=None, sync_all=False):
-            for _agent in ("main", "a", "b", "c"):
-                server._signal_openclaw_gateway(restart=False)
-            return {"ok": True, "provider": provider}
-
         self.patches = [
             mock.patch.object(server, "_gateway_rpc_call", fake_rpc),
-            mock.patch.object(server, "_delete_openclaw_auth", fake_global_delete),
         ]
         for p in self.patches:
             p.start()
@@ -407,21 +401,6 @@ class GatewayRestartPerSaveTests(_ServerCase):
         for p in reversed(self.patches):
             p.stop()
         super().tearDown()
-
-    def test_global_auth_delete_restarts_once(self):
-        status, data = self.post("/api/native-models/openclaw/auth/delete", {"scope": "global", "provider": "demo"})
-        self.assertEqual(200, status)
-        self.assertEqual(["gateway.restart.request"], self.rpc_calls)
-        self.assertTrue(data["gatewayRestart"]["requested"])
-        self.assertEqual(4, data["gatewayRestart"]["coalesced"])
-
-    def test_restart_false_skips_the_restart(self):
-        status, data = self.post("/api/native-models/openclaw/auth/delete", {"scope": "global", "provider": "demo", "restart": False})
-        self.assertEqual(200, status)
-        self.assertEqual([], self.rpc_calls)
-        self.assertEqual({"requested": False, "skipped": True, "reason": "restart: false"}, data["gatewayRestart"])
-        self.post("/api/native-models/openclaw/auth/delete?restart=0", {"scope": "global", "provider": "demo"})
-        self.assertEqual([], self.rpc_calls)
 
     def test_set_model_reports_the_single_restart(self):
         def fake_set(_self, status_key, model_id):
@@ -449,33 +428,32 @@ class GatewayRestartPerSaveTests(_ServerCase):
 
 
 class CronProxyTests(_ServerCase):
-    """C6: the cron page goes through the cookie-gated proxy; gateway mocked."""
+    """C6: the cron page's gateway calls go through /api/openclaw/rpc to the provider layer's OpenClaw menu; the
+    office lets through the page's own methods only, from its own origin. Layer mocked."""
 
     def test_cron_methods_allowed_agent_methods_not(self):
         for method in ("cron.list", "cron.get", "cron.status", "cron.runs", "cron.add", "cron.update",
                        "cron.remove", "cron.run", "channels.status"):
             self.assertIn(method, server._OPENCLAW_PROXY_METHODS)
-        for method in ("agents.delete", "agents.create", "config.set", "gateway.restart.request"):
+        for method in ("agents.delete", "agents.create", "config.set", "gateway.restart.request",
+                       "progressCard.put", "tools.invoke"):
             self.assertNotIn(method, server._OPENCLAW_PROXY_METHODS)
 
-    def test_cron_events_reach_the_event_stream(self):
-        from openclaw_gateway_client import OpenClawGatewayClient
-        client = OpenClawGatewayClient(lambda _g: {}, lambda *a, **k: None)
-        self.assertIn("cron", client._event_names)
-
-    def test_rpc_needs_the_cookie_and_forwards_cron_list(self):
+    def test_rpc_forwards_cron_list_to_the_layer_and_nothing_else(self):
         calls = []
 
-        def fake_rpc(method, params=None, timeout=None, preserve_envelope=False):
-            calls.append(method)
-            return {"ok": True, "payload": {"jobs": [], "total": 0}}
+        def fake_layer_rpc(handler, body):
+            calls.append(body.get("method"))
+            return {"ok": True, "payload": {"jobs": [], "total": 0}}, 200
 
-        with mock.patch.object(server, "_gateway_rpc_call", fake_rpc), \
-                mock.patch.object(server, "OPENCLAW_BROWSER_TRANSPORT", "proxy"):
-            status, _ = self.post("/api/openclaw/rpc", {"method": "cron.list", "params": {}})
-            self.assertEqual(403, status)
-            cookie = f"{server._OPENCLAW_PROXY_COOKIE_NAME}={server._OPENCLAW_PROXY_SECRET}"
-            status, data = self.post("/api/openclaw/rpc", {"method": "cron.list", "params": {}}, {"Cookie": cookie})
+        with mock.patch.object(server, "_pl_openclaw_rpc", fake_layer_rpc):
+            status, _ = self.post("/api/openclaw/rpc", {"method": "cron.list", "params": {}},
+                                  {"Origin": "https://evil.example"})
+            self.assertIn(status, (400, 403))                     # (the office's cross-site check comes first)
+            for method in ("config.set", "progressCard.put", "tools.invoke"):
+                status, _ = self.post("/api/openclaw/rpc", {"method": method, "params": {}})
+                self.assertEqual(403, status, method)
+            status, data = self.post("/api/openclaw/rpc", {"method": "cron.list", "params": {}})
         self.assertEqual(200, status)
         self.assertTrue(data["ok"])
         self.assertEqual(["cron.list"], calls)

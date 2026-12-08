@@ -35,6 +35,7 @@ const EFFORTS = ['off', 'low', 'medium', 'high'];
 const EFFORT_NAME = /^[a-z][a-z0-9_-]{0,23}$/;
 const effortOk = (v, kind) => (kind && kind !== 'models' ? EFFORT_NAME.test(v) : EFFORTS.includes(v));
 const DECISIONS = ['allow-once', 'allow-session', 'allow-always', 'deny'];
+const PREF_ID = /^[a-z][a-z0-9-]{0,30}$/;   // a permission preset's or a mode's id (the provider's own: read-only, ask, plan…)
 const SYNC_MS = 15000;   // a provider's own session list is read again at most this often per account and agent
 const DEFAULT_LABEL = /^(New session|New chat)$/;
 const VISITOR_HIDDEN = /^(tool\.|approval\.|question\.|plan\.|native$)/;   // a visitor sees the answer, not the agent's tools or what it asks its owner
@@ -64,6 +65,7 @@ export class Chat {
     this.runs = new Map();   // runId → { accountId, agentId, agentKey, sessionId, kind, connectionId, seq, events, done, uncertain, at }
     this.watchers = new Map();   // `${connectionId}|${sessionKey}` → Map(accountId → { agentId, sessionId, until }) (Agent Providers: live activity)
     this.observed = new Map();   // a run of another channel being shown → { key, partial, thinking, seq }
+    this.lazyPrefs = new Map();  // session id → { permissions, collaboration } chosen before its provider has the session (its first message takes them)
     this.sides = new Map();      // a side task a chat started (Hermes' /btw, /bg) → { accountId, agentId, sessionId, at }: who its answer goes to
     this.floor = new Map();      // (My Virtual Office) `${connectionId}|${sessionKey}` → { agentId, until, timer } followed for the office floor's chat bubbles
     bus.on(e => this.onEvent(e));
@@ -253,7 +255,7 @@ export class Chat {
    * Sends a message (or writes the last answer again: regenerate; or replaces one of the person's own messages and
    * everything after it: editFrom = its id). model / effort: this run's (else the session's own, else the agent's).
    */
-  async startRun(P, { agent, session, input, attachments = [], model, effort, regenerate = false, editFrom = null, tz = null, queue = null, rewind = null }, talk = null) {
+  async startRun(P, { agent, session, input, attachments = [], model, effort, regenerate = false, editFrom = null, tz = null, queue = null, rewind = null, permissions = null, collaboration = null }, talk = null) {
     let text = String(input ?? '').trim();
     if (text.length > INPUT_MAX) throw new ChatError(413, 'too_long', 'That message is too long');
     // (talk: a conversation with someone else's agent in the city — server/agent-talk/ found the agent and its session
@@ -275,6 +277,8 @@ export class Chat {
     if (model !== undefined && model !== null && (typeof model !== 'string' || !model.trim() || model.length > 200 || /[\s\u0000-\u001f]/.test(model))) throw new ChatError(400, 'bad_model', 'That is not a model name');
     if (effort !== undefined && effort !== null && (typeof effort !== 'string' || !effortOk(effort, c.kind))) throw new ChatError(400, 'bad_effort', c.kind === 'models' ? 'Thinking effort is off, low, medium or high' : 'That is not a thinking level');
     if (tz !== null && tz !== undefined && (typeof tz !== 'string' || tz.length > 64)) throw new ChatError(400, 'bad_timezone', 'That is not a time zone');
+    // (a provider that takes the chat's own permission preset and mode — caps.permissions: Codex's /permissions and Plan mode)
+    for (const [k, v] of [['permissions', permissions], ['collaboration', collaboration]]) if (v !== null && v !== undefined && (typeof v !== 'string' || !PREF_ID.test(v))) throw new ChatError(400, 'bad_request', `That is not a ${k === 'permissions' ? 'permission preset' : 'mode'}`);
     const zone = tz && validZone(tz) ? tz : null;   // (a zone this server's clock doesn't know: the agent goes by the server's)
     // what is written again: the last message the person sent, and its attachments, after what followed it is gone
     let ids = attachments, after = null;
@@ -301,6 +305,8 @@ export class Chat {
     if (regenerate && after) this.transcripts.truncateFrom(P.account.id, s.id, after.id);
     if (!regenerate && editFrom !== null && editFrom !== undefined) this.transcripts.truncateFrom(P.account.id, s.id, editFrom);
     const prefs = { model: model ?? s.model ?? null, effort: effort ?? s.effort ?? null };
+    const held = this.lazyPrefs.get(s.id) || {};
+    if (this.capsOf(a, c, m).permissions) { const pm = permissions ?? held.permissions ?? null, cm = collaboration ?? held.collaboration ?? null; if (pm) prefs.permissions = pm; if (cm) prefs.mode = cm; }
     const runId = `r${crypto.randomBytes(8).toString('hex')}`;
     const run = { accountId: P.account.id, agentId: a.id, agentKey: a.key, sessionId: s.id, kind: c.kind, connectionId: String(c.id), seq: 0, events: [], done: false, uncertain: false, at: this.now(),
       partial: '', thinking: '', label: s.label,
@@ -327,7 +333,7 @@ export class Chat {
       // (agent: this installation's key for the agent, which its events carry; agentKey: the provider's own name for it)
       const out = await this.call(c, 'run', { runId, agent: a.key, agentKey: a.nativeId || a.key, sessionKey: s.key, input: text, attachments: files, ...prefs, ...inproc, ...(busy && queue ? { queue } : {}),
         ...(rewind !== null && rewind !== undefined ? { rewind } : {}) });
-      if (out && out.sessionKey && s.key === LAZY_KEY) this.sessions.setKey(s.id, out.sessionKey);
+      if (out && out.sessionKey && s.key === LAZY_KEY) { this.sessions.setKey(s.id, out.sessionKey); this.lazyPrefs.delete(s.id); }
       this.tellRun(run);
     } catch (e) {
       if (e.code === 'run_uncertain') {
@@ -727,6 +733,8 @@ export class Chat {
     } else o.seq += 1;
     // (what it asks there: answered by whoever watches the session, its connection's managers — answer())
     if (e.type === 'question.requested') (o.questions = o.questions || new Map()).set(e.questionId, e.questions);
+    else if (e.type === 'approval.requested') (o.approvals = o.approvals || new Map()).set(e.approvalId, { options: e.options });
+    else if (e.type === 'approval.resolved') o.approvals?.delete(e.approvalId);
     else if (e.type === 'question.resolved') o.questions?.delete(e.questionId);
     if (e.type === 'run.end') this.observed.delete(e.runId);
     if (!w.size) this.watchers.delete(k);
@@ -772,7 +780,14 @@ export class Chat {
   /** Answers what a run asks: approved (true or false), or a decision where the provider offers more (allow-once,
    *  allow-session — for this chat, Hermes —, allow-always, deny — Agent Providers). */
   async approve(P, runId, approvalId, approved, decision = null) {
-    const run = this.approvalRun(P, runId);
+    let run = this.runs.has(String(runId)) ? this.approvalRun(P, runId) : null;
+    if (!run) {
+      // (a run another of the provider's clients started, in a session this account watches: what it asks there may be
+      // answered here, as in the provider's own app — the first answer wins)
+      const o = this.observed.get(String(runId)), w = o && this.watchers.get(o.key), x = w && P.account && w.get(P.account.id);
+      if (!o || !x || x.until < this.now()) throw new ChatError(404, 'not_found', 'No such run');
+      run = { agentId: x.agentId, approvals: o.approvals || new Map() };
+    }
     const { a } = this.need(P, run.agentId);
     if (decision !== null && decision !== undefined) {
       if (!DECISIONS.includes(decision)) throw new ChatError(400, 'bad_request', 'Allow once, for this chat, always, or deny');
@@ -821,6 +836,18 @@ export class Chat {
       const r = await this.call(this.linkOf(a), 'limits', {});
       return Object.fromEntries(['maxBytes', 'maxImageBytes'].filter(k => Number.isFinite(r?.[k]) && r[k] > 0).map(k => [k, r[k]]));
     } catch { return {}; }
+  }
+  /** The chat's permission preset and mode, with every choice its provider offers (caps.permissions: the chat window's
+   *  Permissions button); a chat not started there yet shows what it will start with. */
+  async permissions(P, agentId, sessionId = null) {
+    const { a, s } = this.need(P, agentId, sessionId ?? undefined);
+    const c = a.connectionId ? this.connections.get(a.connectionId) : null;
+    if (!c || !this.capsOf(a, c, this.registry.manifest(c.kind)).permissions) throw new ChatError(400, 'unsupported', `${a.name} has no permission presets here`);
+    const r = await this.call(this.linkOf(a), 'permissions', { agentKey: a.nativeId || a.key, sessionKey: s ? s.key : null });
+    const held = s ? this.lazyPrefs.get(s.id) : null;
+    const conf = this.connections.get(c.id)?.config || {};
+    return { mode: (held && held.permissions) || r.mode || null, options: Array.isArray(r.options) ? r.options : [], modes: Array.isArray(r.modes) ? r.modes : [],
+      collaboration: (held && held.collaboration) || r.collaboration || null, canFull: conf.access !== 'chat' };
   }
   /** The slash commands the agent takes (Agent Providers), for the composer's / menu. */
   async commands(P, agentId, sessionId = null) {
@@ -926,6 +953,19 @@ export class Chat {
     // null is the default chosen again: the session's own choice is cleared there too, or it stays on the one before)
     if (('model' in p || 'effort' in p) && s.key !== LAZY_KEY && this.patches(a)) {
       await this.call(this.linkOf(a), 'patchSession', { agentKey: a.nativeId || a.key, sessionKey: s.key, ...('model' in p ? { model: p.model } : {}), ...('effort' in p ? { effort: p.effort } : {}) });
+    }
+    // (the chat's own permission preset and mode, where its provider takes them — caps.permissions: set on its session at
+    // once, as its own app sets them; a chat not started there yet takes them with its first message)
+    const perm = {};
+    for (const [k, v] of [['permissions', body.permissions], ['collaboration', body.collaboration]]) {
+      if (v === undefined || v === null) continue;
+      if (typeof v !== 'string' || !PREF_ID.test(v)) throw new ChatError(400, 'bad_request', `That is not a ${k === 'permissions' ? 'permission preset' : 'mode'}`);
+      perm[k] = v;
+    }
+    if (Object.keys(perm).length) {
+      if (!conn || !this.capsOf(a, conn, this.registry.manifest(conn.kind)).permissions) throw new ChatError(400, 'unsupported', `${a.name} has no permission presets here`);
+      if (s.key === LAZY_KEY) this.lazyPrefs.set(s.id, { ...(this.lazyPrefs.get(s.id) || {}), ...perm });
+      else await this.call(this.linkOf(a), 'patchSession', { agentKey: a.nativeId || a.key, sessionKey: s.key, ...(perm.permissions ? { permissions: perm.permissions } : {}), ...(perm.collaboration ? { mode: perm.collaboration } : {}) });
     }
     if (body.pinned !== undefined) p.pinned = !!body.pinned;
     // (the office has no Work and Life modes)

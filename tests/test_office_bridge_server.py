@@ -1,9 +1,9 @@
 """The office bridge inside the real server.py (OfficeHandler on 127.0.0.1), with fakes only at each provider's edge.
 
-Codex app-server (a fake run object), Codex exec (a fake provider.send_chat_message), Claude Code (a fake CLI call fed
-through the real run worker and its queue), Hermes API (a fake API client), OpenCode / Antigravity / an extension (a
-fake provider registry): every kind's event sequence through server.py's own run paths, approvals for Codex and Hermes,
-busy and stop, history, attachments, a stranger refused, and the layer off leaving everything as before.
+Claude Code (a fake CLI call fed through the real run worker and its queue), Hermes API (a fake API client), OpenCode /
+Antigravity / an extension (a fake provider registry): every kind's event sequence through server.py's own run paths,
+approvals for Hermes, busy and stop, history, attachments, a stranger refused, and the layer off leaving everything as
+before. Codex and every agent of a provider-layer connection are the layer's own: never listed here.
 No real CLI, account or model. Run: python3 tests/test_office_bridge_server.py
 """
 import http.client
@@ -21,7 +21,6 @@ from unittest import mock
 _DATA = tempfile.TemporaryDirectory(prefix="vo-uA-bridge-srv-")
 os.environ["VO_STATUS_DIR"] = _DATA.name
 os.environ["VO_CONFIG"] = os.path.join(_DATA.name, "vo-config.json")
-os.environ["VO_CODEX_INCLUDE_NATIVE_AGENTS"] = "0"
 os.environ["VO_CLAUDE_CODE_INCLUDE_NATIVE_AGENTS"] = "0"
 APP = Path(__file__).resolve().parents[1] / "app"
 sys.path.insert(0, str(APP))
@@ -35,7 +34,7 @@ FULL = {"chat": True, "streaming": True, "sessions": True, "sessionCreate": True
 ROSTER = [
     {"id": "adler", "statusKey": "adler", "name": "Adler", "providerKind": "openclaw", "profile": "adler", "emoji": "A"},
     {"id": "codex-main", "statusKey": "codex-main", "name": "Codex", "providerKind": "codex", "profile": "main",
-     "providerAgentId": "main", "model": "gpt-test", "capabilities": FULL, "emoji": "C"},
+     "providerAgentId": "main", "providerConnectionId": "pl-3", "model": "gpt-test", "capabilities": FULL, "emoji": "C"},
     {"id": "claude-main", "statusKey": "claude-main", "name": "Claude", "providerKind": "claude-code", "profile": "main",
      "providerAgentId": "main", "capabilities": {**FULL, "approvals": False}, "emoji": "L"},
     {"id": "hermes-api", "statusKey": "hermes-api", "name": "Hermes", "providerKind": "hermes", "profile": "default",
@@ -50,97 +49,6 @@ ROSTER = [
     {"id": "acme-bot", "statusKey": "acme-bot", "name": "Acme", "providerKind": "acme", "profile": "bot",
      "providerAgentId": "bot", "capabilities": {"chat": True, "streaming": True, "tools": True}},
 ]
-
-
-def snapshot(state):
-    return {"threadId": "th-1", "sessionId": "th-1", "turnId": "turn-1", "runId": "turn-1", "status": "running",
-            "reply": state.get("reply", ""), "tools": list(state.get("tools", [])), "thinking": state.get("thinking", ""),
-            "error": "", "approval": state.get("approval"), "tokenUsage": state.get("tokenUsage", {})}
-
-
-class FakeCodexRun:
-    """codex.py's app-server run: next_event() gives events carrying the whole state, like CodexAppServerRun."""
-
-    def __init__(self, provider, script):
-        self.provider, self.script = provider, list(script)
-        self.thread_id, self.turn_id = "th-1", "turn-1"
-        self.state = types.SimpleNamespace(completed=False)
-        self.now = {}
-
-    def next_event(self, timeout=0.5):
-        if self.provider.interrupted.is_set():
-            self.state.completed = True
-            return {"event": "run.cancelled", **snapshot(self.now), "ok": False}
-        if not self.script:
-            time.sleep(min(timeout, 0.05))
-            return None
-        name, change = self.script[0]
-        if name == "wait-approval":   # (a real turn goes on seconds after the answer, not within a millisecond)
-            if not self.provider.answered.wait(timeout=min(timeout, 0.05)):
-                return None
-            self.script[0] = ("resume-at", time.time() + 0.3)
-            self.now["approval"] = None
-            return None
-        if name == "resume-at":
-            if time.time() < change:
-                time.sleep(0.02)
-                return None
-            self.script.pop(0)
-            return None
-        if name == "hang":
-            time.sleep(min(timeout, 0.05))
-            return None
-        self.script.pop(0)
-        self.now.update(change)
-        if name in ("run.completed",):
-            self.state.completed = True
-            return {"event": name, **snapshot(self.now), "ok": True}
-        return {"event": name, **snapshot(self.now)}
-
-    def snapshot(self):
-        return snapshot(self.now)
-
-    def close(self):
-        pass
-
-
-class FakeCodexProvider:
-    def __init__(self):
-        self.prefer_app_server = True
-        self.model = "gpt-test"
-        self.approval_policy = ""
-        self.script = []
-        self.answered = threading.Event()
-        self.interrupted = threading.Event()
-        self.responses = []
-        self.exec_calls = []
-
-    def start_chat_stream(self, profile, message, session_id="", timeout_sec=900):
-        self.answered.clear()
-        self.interrupted.clear()
-        return FakeCodexRun(self, self.script)
-
-    def interrupt(self, profile):
-        self.interrupted.set()
-        return {"ok": True}
-
-    def respond_approval(self, profile, approval_id, choice="cancel"):
-        self.responses.append((approval_id, choice))
-        self.answered.set()
-        return {"ok": True, "approval": {"id": approval_id, "status": "approved" if choice == "approve" else "cancelled"}}
-
-    def list_threads(self, profile, limit=40):
-        return {"ok": True, "sessions": [{"id": "th-1", "title": "Build", "preview": "build it", "updatedAt": 1700000000}]}
-
-    def pending_approval(self, profile):
-        return {"ok": True, "approval": None}
-
-    def send_chat_message(self, profile, message, session_id="", timeout_sec=900, on_progress=None, **kw):
-        self.exec_calls.append((profile, session_id, message))
-        if on_progress:
-            on_progress({"reply": "", "thinking": "Reading", "sessionId": "th-exec"})
-        return {"ok": True, "reply": "Exec answer.", "sessionId": "th-exec", "thinking": "Reading the repo",
-                "tools": [{"id": "e1", "name": "shell", "status": "done", "arguments": {"command": "ls"}, "result": "a b"}]}
 
 
 class FakeRegistry:
@@ -207,7 +115,6 @@ class FakeHermesClient:
 class BridgeInServerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.codex = FakeCodexProvider()
         cls.registry = FakeRegistry()
         cls.hermes = FakeHermesClient()
         cls.cc_bodies = []
@@ -228,7 +135,6 @@ class BridgeInServerTests(unittest.TestCase):
 
         cls.patches = [
             mock.patch.object(server, "get_roster", lambda: [dict(r) for r in ROSTER]),
-            mock.patch.object(server, "_codex_provider", lambda: cls.codex),
             mock.patch.object(server, "_get_provider_registry", lambda: cls.registry),
             mock.patch.object(server, "_handle_claude_code_chat", fake_claude_chat),
             mock.patch.object(server, "_hermes_api_client_for_profile", lambda *a, **k: cls.hermes),
@@ -318,7 +224,7 @@ class BridgeInServerTests(unittest.TestCase):
         self.assertEqual(status, 401)
         status, body = self.call("GET", "/api/office-bridge/agents", headers={"X-Forwarded-For": "198.51.100.4"})
         self.assertIn(status, (401, 403))   # (the office's own gate or the bridge: never answered)
-        status, body = self.call("GET", "/api/office/chat-sessions?agent=codex-main")
+        status, body = self.call("GET", "/api/office/chat-sessions?agent=claude-main")
         self.assertEqual(status, 200)   # (the office window's own routes are unchanged)
 
     def test_b_agents(self):
@@ -328,77 +234,9 @@ class BridgeInServerTests(unittest.TestCase):
         got = {a["officeId"]: (a["provider"], a["transport"]) for a in body["agents"]}
         labels = {a["officeId"]: a["providerLabel"] for a in body["agents"]}
         self.assertEqual((labels["opencode-main"], labels["acme-bot"]), ("OpenCode", "Acme"))
-        self.assertEqual(got, {"codex-main": ("codex", "app-server"), "claude-main": ("claude-code", "cli"),
+        self.assertEqual(got, {"claude-main": ("claude-code", "cli"),
                                "hermes-api": ("hermes", "api"), "opencode-main": ("opencode", "sdk"),
                                "agy-main": ("antigravity", "sdk"), "acme-bot": ("acme", "sdk")})
-
-    def test_c_codex_app_server_approval_and_history(self):
-        tool = {"id": "t1", "name": "shell", "status": "running", "arguments": {"command": "make"}, "result": ""}
-        self.codex.script = [
-            ("run.started", {}),
-            ("reasoning.available", {"thinking": "Plan the build"}),
-            ("tool.started", {"tools": [tool]}),
-            ("approval.request", {"approval": {"id": "ap-1", "kind": "command", "title": "Codex command approval required",
-                                               "description": "make", "command": "make", "status": "pending"}}),
-            ("wait-approval", None),
-            ("tool.completed", {"tools": [{**tool, "status": "done", "result": "built"}], "approval": None}),
-            ("message.delta", {"reply": "Built"}),
-            ("usage.updated", {"tokenUsage": {"last": {"totalTokens": 1200, "inputTokens": 1000, "outputTokens": 200},
-                                              "modelContextWindow": 272000}}),
-            ("run.completed", {"reply": "Built it."}),
-        ]
-        started = self.run_ok("codex-main", "build it")
-        self.assertEqual(started["sessionKey"], "th-1")
-        asked = self.wait_for(started["runId"], "approval.requested")
-        self.assertEqual((asked["approvalId"], asked["command"]), ("ap-1", "make"))
-        status, busy = self.call("POST", "/api/office-bridge/runs", {"agent": "codex-main", "session": "th-9", "input": "x"})
-        self.assertEqual((status, busy["code"]), (409, "busy"))
-        status, body = self.call("POST", "/api/office-bridge/approve",
-                                 {"run": started["runId"], "approvalId": "ap-1", "approved": True, "decision": "allow-once"})
-        self.assertEqual(status, 200, body)
-        self.assertEqual(self.codex.responses[-1], ("ap-1", "approve"))
-        evs = self.events(started["runId"])
-        self.assertEqual([e["type"] for e in evs],
-                         ["run.start", "run.delta", "tool.start", "approval.requested", "approval.resolved", "tool.end",
-                          "run.delta", "usage.update", "run.delta", "run.end"])
-        end = evs[-1]
-        self.assertEqual((end["status"], end["text"], end["model"], end["tokensIn"]), ("ok", "Built it.", "gpt-test", 1000))
-        self.assertTrue(all(e["agentKey"] == "codex-main" for e in evs))
-        status, hist = self.call("GET", "/api/office-bridge/history?agent=codex-main&session=th-1")
-        self.assertEqual(status, 200, hist)
-        roles = [m["role"] for m in hist["messages"]]
-        self.assertEqual(roles[-2:], ["user", "assistant"])
-        last = hist["messages"][-1]
-        self.assertEqual(last["text"], "Built it.")
-        self.assertEqual(last["meta"]["steps"][0]["input"], "make")
-        self.assertIsNone(hist["running"])
-        status, sess = self.call("GET", "/api/office-bridge/sessions?agent=codex-main")
-        self.assertEqual(status, 200, sess)
-        self.assertIn("th-1", [s["key"] for s in sess["sessions"]])
-
-    def test_d_codex_stop(self):
-        self.codex.script = [("run.started", {}), ("message.delta", {"reply": "Long"}), ("hang", None)]
-        started = self.run_ok("codex-main", "long job", session="th-1")
-        self.wait_for(started["runId"], "run.delta")
-        status, body = self.call("POST", "/api/office-bridge/stop", {"run": started["runId"]})
-        self.assertEqual((status, body["provider"]["ok"]), (200, True))
-        evs = self.events(started["runId"])
-        self.assertEqual([e["type"] for e in evs], ["run.start", "run.delta", "run.end"])
-        self.assertEqual(evs[-1]["status"], "stopped")
-
-    def test_e_codex_exec(self):
-        self.codex.prefer_app_server = False
-        try:
-            status, body = self.call("GET", "/api/office-bridge/agents")
-            codex = next(a for a in body["agents"] if a["officeId"] == "codex-main")
-            self.assertEqual((codex["transport"], codex["caps"]["approvals"]), ("exec", False))
-            started = self.run_ok("codex-main", "exec please")
-            evs = self.events(started["runId"])
-        finally:
-            self.codex.prefer_app_server = True
-        self.assertEqual([e["type"] for e in evs], ["run.start", "run.delta", "run.delta", "tool.start", "tool.end", "run.end"])
-        self.assertEqual((evs[-1]["status"], evs[-1]["text"], evs[-1]["sessionKey"]), ("ok", "Exec answer.", "th-exec"))
-        self.assertTrue(self.codex.exec_calls)
 
     def test_f_claude_code_with_attachment(self):
         src = os.path.join(self.layer_dir, "attachments", "1", "d41d8cd9")

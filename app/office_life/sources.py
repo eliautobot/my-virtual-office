@@ -17,9 +17,10 @@ Signal families:
    to another office agent -> handoffs (never a name guess).
 4. gateway_presence event tap (OpenClaw): ``session.message`` from an outside channel -> visitor,
    inter-session messages -> handoffs; ``sessions.changed`` subagent sessions -> interns.
-5. OpenClaw cron subscription (alarm clocks); adapter start at boot + one approval seed.
+5. (OpenClaw ``cron`` frames, on_cron_frame: alarm clocks; nothing subscribes to them now — the layer's cron
+   sessions reach tap 7.)
 6. SMS log tail (visitor ``sms`` for the SMS owner agent).
-7. The copied OpenClaw + Hermes layer's bus (v0.11, ``on_layer``; provider_layer_life.py feeds it before presence):
+7. The provider layer's bus (OpenClaw, Hermes, Codex (v0.11, ``on_layer``; provider_layer_life.py feeds it before presence):
    approval/question cards of office runs and ``agent.need`` (runs started elsewhere) -> needs; ``agent.activity``
    session keys -> visitors (an outside channel: OpenClaw's key segment, Hermes' ``sources``), alarm clocks (cron
    sessions), interns (OpenClaw subagent sessions), the journal of runs started outside the office (duration only),
@@ -32,7 +33,6 @@ Server write sites (tasks, XP, projects, A2A, assignments) go through hooks.py.
 import collections
 import json
 import os
-import queue
 import threading
 import time
 
@@ -49,7 +49,6 @@ HANDOFF_PAIR_S = 20.0        # one handoff per sender -> receiver pair in this w
 CRON_GAP_S = 90.0            # one alarm per agent in this window (subscription + task signal)
 CHILD_STALE_S = 6 * 3600     # an OpenClaw subagent session never reported idle again
 REMEMBER_MAX = 2000
-CLIENT_CHECK_S = 60.0
 
 OK_OUTCOMES = frozenset({"completed", "complete", "ok", "success", "succeeded", "done", "final", "end"})
 FAIL_OUTCOMES = frozenset({"failed", "error", "errored", "aborted", "timed_out", "timeout", "lost"})
@@ -202,11 +201,6 @@ class Sources:
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._thread = None
-        self._cron_thread = None
-        self._cron_sub = None
-        self._cron_client = None
-        self._boot_lock = threading.Lock()
-        self._booted = False
         self._removers = []
         # filled synchronously by the hub tap (it runs before presence's own hub listener)
         self._hub_runs = collections.OrderedDict()
@@ -233,7 +227,6 @@ class Sources:
         self.layer_up = {}                           # "pl-<cid>" -> when its connection last came up
         self._next_sms = 0.0
         self._next_reconcile = 0.0
-        self._next_client_check = 0.0
 
     # ── helpers ──
     def now(self):
@@ -987,39 +980,12 @@ class Sources:
                     info["gone"] = now
                 elif now - info["gone"] >= GONE_GRACE_S:
                     self._close_need(agent, ref, "gone", at)
-        pending = self._openclaw_pending()
-        if pending is not None:
-            for (agent, ref), info in list(self.needs.items()):
-                if info["src"] != "hub" or info["provider"] != "openclaw":
-                    continue
-                if ref in pending:
-                    info["gone"] = None
-                elif info["gone"] is None:
-                    info["gone"] = now
-                elif now - info["gone"] >= GONE_GRACE_S:
-                    self._close_need(agent, ref, "gone", at)
         for agent, bucket in list(self.children.items()):
             stale = [key for key, seen in bucket.items() if now - seen > CHILD_STALE_S]
             for key in stale:
                 bucket.pop(key, None)
             if stale:
                 self._set_helpers(agent, "openclaw-sessions", len(bucket))
-
-    def _openclaw_pending(self):
-        """Ids the OpenClaw adapter's books still hold (none once the gateway is no longer set up), or
-        None when that cannot be known now (adapter not running)."""
-        if not self.ctx.fn("openclaw_adapter"):
-            return None
-        if not self.ctx.call("openclaw_configured", default=False):
-            return set()
-        adapter = self.ctx.call("openclaw_adapter", default=None)
-        if adapter is None or getattr(adapter, "_subscription", None) is None:
-            return None
-        ids = set()
-        for book in (getattr(adapter, "approvals", None), getattr(adapter, "questions", None)):
-            if book is not None and hasattr(book, "all_pending"):
-                ids.update(str(row.get("id")) for row in book.all_pending())
-        return ids
 
     # ── thread ──
     def drain(self):
@@ -1068,75 +1034,7 @@ class Sources:
     def on_settings(self, _settings):
         for agent in set(self.helpers) | set(self.intern_sent):
             self._intern_changed(agent)
-        if self.ctx.enabled():
-            self.boot_openclaw()
         self._wake.set()
-
-    # ── 5. OpenClaw at boot + cron subscription ──
-    def boot_openclaw(self):
-        """Start the OpenClaw adapter (approvals/questions/tasks flow without an open chat page),
-        seed pending approvals once and open the cron subscription. Off the boot thread."""
-        with self._boot_lock:
-            if self._booted or not self.ctx.enabled() or not self.ctx.call("openclaw_configured", default=False):
-                return False
-            self._booted = True
-        thread = threading.Thread(target=self._boot_openclaw_main, name="office-life-openclaw", daemon=True)
-        thread.start()
-        return True
-
-    def _boot_openclaw_main(self):
-        try:
-            self.ctx.call("openclaw_start")
-            adapter = self.ctx.call("openclaw_adapter", default=None)
-            if adapter is not None and hasattr(adapter, "seed_approvals"):
-                adapter.seed_approvals()
-        except Exception as exc:
-            print(f"[office-life] OpenClaw start skipped: {type(exc).__name__}: {exc}")
-        if self._cron_thread is None and not self._stop.is_set():
-            self._cron_thread = threading.Thread(target=self._cron_main, name="office-life-cron", daemon=True)
-            self._cron_thread.start()
-
-    def _cron_subscribe(self):
-        adapter = self.ctx.call("openclaw_adapter", default=None)
-        if adapter is None or not hasattr(adapter, "subscribe_events"):
-            return None
-        self._cron_client = self.ctx.call("openclaw_client", default=None)
-        return adapter.subscribe_events({"cron"}, 256)
-
-    def _cron_close(self):
-        sub, self._cron_sub = self._cron_sub, None
-        if sub is not None:
-            try:
-                sub.close()
-            except Exception:
-                pass
-
-    def _cron_main(self):
-        while not self._stop.is_set():
-            if self._cron_sub is None:
-                try:
-                    self._cron_sub = self._cron_subscribe()
-                except Exception:
-                    self._cron_sub = None
-                if self._cron_sub is None:
-                    self._stop.wait(CLIENT_CHECK_S)
-                    continue
-            try:
-                frame = self._cron_sub.get(timeout=1.0)
-            except queue.Empty:
-                if time.monotonic() >= self._next_client_check:
-                    self._next_client_check = time.monotonic() + CLIENT_CHECK_S
-                    client = self.ctx.call("openclaw_client", default=None)
-                    if client is not self._cron_client or getattr(self._cron_sub, "_closed", False):
-                        self._cron_close()   # the shared client was replaced: subscribe again
-                continue
-            except Exception:
-                self._cron_close()
-                self._stop.wait(5.0)
-                continue
-            if isinstance(frame, dict) and frame.get("type") == "event":
-                self.on_cron_frame(frame)
-        self._cron_close()
 
     # ── wiring ──
     def attach(self):
@@ -1165,7 +1063,6 @@ class Sources:
         self.attach()
         self._thread = threading.Thread(target=self._run, name="office-life-sources", daemon=True)
         self._thread.start()
-        self.boot_openclaw()
         return self
 
     def stop(self):
@@ -1177,7 +1074,6 @@ class Sources:
             except Exception:
                 pass
         self._removers = []
-        self._cron_close()
 
 
 SOURCES = None

@@ -35,7 +35,6 @@ class ProviderSessionDurabilityTests(unittest.TestCase):
     def test_native_history_loaders_read_requested_window_without_changing_active_session(self):
         fixtures = [
             ("hermes", "astra", server._save_hermes_state, server._load_hermes_state, server._load_hermes_session_history),
-            ("codex", "main", server._save_codex_state, server._load_codex_state, server._load_codex_session_history),
             ("claude-code", "main", server._save_claude_code_state, server._load_claude_code_state, server._load_claude_code_session_history),
         ]
         for kind, profile, save_state, load_state, load_requested in fixtures:
@@ -307,12 +306,6 @@ class ProviderSessionDurabilityTests(unittest.TestCase):
 
     def test_builtin_rekeys_do_not_steal_a_later_selection(self):
         cases = [
-            (
-                "codex",
-                server._activate_codex_session,
-                server._rekey_codex_session_history,
-                server._get_codex_session_id,
-            ),
             (
                 "claude-code",
                 server._activate_claude_code_session,

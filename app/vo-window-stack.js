@@ -8,7 +8,7 @@
   'use strict';
 
   const BANDS = {
-    window: { base: 300, cap: 399, sel: '.chat-panel, .sms-panel, .browser-panel, .agent-workspace-panel, .agent-preview-panel, .chat-back' },
+    window: { base: 300, cap: 399, sel: '.chat-panel, .sms-panel, .browser-panel, .agent-workspace-panel, .agent-preview-panel, .chat-back, .vo-app-window' },
     modal: { base: 600, cap: 619, sel: '.modal, .main-menu-panel, .agent-panel, .vo-window:not(.vo-dialog), .ap-back' }
   };
   const ANY = Object.values(BANDS).map(b => b.sel).join(', ');

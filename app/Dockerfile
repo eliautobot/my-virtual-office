@@ -9,6 +9,11 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
+# The OpenSSH client: Agent Providers' Codex connections to another computer ("over SSH") run `codex app-server proxy`
+# there through it, as Codex's own desktop app does (docs/CODEX_PROVIDER.md).
+RUN apt-get update && apt-get install -y --no-install-recommends openssh-client \
+    && rm -rf /var/lib/apt/lists/*
+
 # Install dependencies. Pin the installer above the audited vulnerable base
 # version so the shipped image does not retain known pip advisories.
 RUN python -m pip install --no-cache-dir --upgrade pip==26.2.1 \

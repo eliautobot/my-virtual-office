@@ -1,5 +1,5 @@
 // My Virtual Office. Copyright (c) 2026 My Virtual Office. Licensed under the GNU AGPL-3.0 (see LICENSE).
-// The office's mount of the copied OpenClaw + Hermes chat window and Agent Providers window (VO_PROVIDER_LAYER=1).
+// The office's mount of the copied OpenClaw + Hermes chat window and Agent Providers window.
 // Loaded by vo-provider-layer.js (a classic script) only when the office runs the layer. It gives the copied modules the
 // page they expect (toast, key hooks, the agents, the socket, the passcode confirm), loads their styles, and exposes
 //   window.voPL = { open(officeId, opts), isLayerAgent(officeId), openProviders(kind|connectionId), mountProviders(host,
@@ -11,8 +11,8 @@
 // server, extensions) as the layer's kind `office`, keyed by the office agent's id. One window hosts any of them and its
 // agent picker switches in place; "+" and a picker row's ⧉ open another. The Chat button reopens the agent and chat this
 // browser used last (vo.chat.last). The windows fire the office's hooks (vo:chat-opened-agent, vo:chat-windows,
-// vo:chat-unread, vo:agent-tool-preview). The office's own window remains only with the layer off (VO_PROVIDER_LAYER=0)
-// or without Node.js; both window managers share the office's window stack and the limit of four.
+// vo:chat-unread, vo:agent-tool-preview). The office's own window remains only while the layer is not running (no
+// Node.js, or it failed to start); both window managers share the office's window stack and the limit of four.
 import { S, bus, setAgents } from './core/state.js';
 import { auth } from './core/auth.js';
 import { Net, getJSON } from './core/net.js';
@@ -23,7 +23,10 @@ import * as providers from './ui/agent-providers.js';
 import { mountProviderScreen } from './ui/provider-screen.js';
 import { mountProviderBrowser } from './ui/provider-browser.js';
 
-const KINDS = new Set(['openclaw', 'hermes']);
+// (the kinds the layer connects natively — an office row of one is the layer's agent; SCREEN_KINDS: those whose own
+// computer has a screen or a browser the Agent PC shows)
+const KINDS = new Set(['openclaw', 'hermes', 'codex']);
+const SCREEN_KINDS = new Set(['openclaw', 'hermes']);
 const PLACE_KEY = 'mvw.chat.place';   // (chat-window.js GEO_KEY)
 const STYLES = ['/pl/css/chat.css', '/pl/css/agent-providers.css', '/pl/css/pl-office.css', '/pl/css/pl-voice.css'];   // (pl-voice: uV-voice)
 const office = { rows: [], byNeedle: new Map() };   // the office roster (/agents-list): who sits at which desk
@@ -117,7 +120,7 @@ async function loadOffice() {
   for (const r of rows) for (const n of rowNames(r)) if (!office.byNeedle.has(n)) office.byNeedle.set(n, r);
 }
 
-/** The layer agent the office's agent `needle` is (null: not an OpenClaw/Hermes agent of the layer). */
+/** The layer agent the office's agent `needle` is (null: not an agent of the layer). */
 function layerAgent(needle) {
   const id = String(needle ?? '').trim();
   if (!id) return null;
@@ -391,7 +394,7 @@ function icons() {
   scan();
 }
 
-/** Mounts once per page. page: 'office' (index.html) or 'providers' (providers.html). Resolves window.voPL. */
+/** Mounts once on the office page (index.html). Resolves window.voPL. */
 export async function mount({ page = 'office' } = {}) {
   if (mounted) return mounted;
   mounted = (async () => {
@@ -470,31 +473,21 @@ export async function mount({ page = 'office' } = {}) {
        *  agent's browser (its tabs, live frames). Returns { destroy } or null when `id` is not a layer agent. */
       mountScreen(el, id) {
         const a = layerAgent(id);
-        if (!a || !el || !KINDS.has(kindOf(a))) return null;   // (an office provider's agent: the office's own Agent PC)
+        if (!a || !el || !SCREEN_KINDS.has(kindOf(a))) return null;   // (an office provider's agent, or one with no screen: the office's own Agent PC)
         return kindOf(a) === 'hermes' ? mountProviderScreen(el, a.id, { toast }) : mountProviderBrowser(el, a.id);
       },
-      screenKind: id => { const a = layerAgent(id); return a && KINDS.has(kindOf(a)) ? (kindOf(a) === 'hermes' ? 'screen' : 'browser') : null; },
-      /** The Agent Providers window: on a provider's first connection of `kind`, or on connection `id`. */
-      async openProviders(which = null) {
-        let id = Number.isInteger(Number(which)) && which !== null && which !== '' ? Number(which) : null;
-        if (id === null && which) {
-          try { const d = await getJSON('/api/agent-providers'); id = (d.providers || []).find(p => p.kind === which)?.id ?? null; } catch { /* the window says why */ }
-        }
-        return providers.open(id);
+      screenKind: id => { const a = layerAgent(id); return a && SCREEN_KINDS.has(kindOf(a)) ? (kindOf(a) === 'hermes' ? 'screen' : 'browser') : null; },
+      /** The Agent Providers window: on connection `which` (its id), or on provider kind `which` (its connection
+       *  `connection`, else its first; a provider built into the office: its settings), or where it was. */
+      openProviders(which = null, connection = null) {
+        const w = which === null || which === undefined ? '' : String(which);
+        return providers.open(/^\d+$/.test(w) ? { id: Number(w) } : { kind: w, connection: connection === null || connection === undefined ? '' : String(connection) });
       },
       /** (uV-voice) Settings → Voice drawn into `host` (office-voice-settings.js). */
       mountVoice: host => import('./ui/office-voice-settings.js').then(m => m.mountVoiceSettings(host, { toast })),
       /** (uV-voice) The office agent `id`'s own voice (its Agent Studio's Voice tab, Settings → Voice) drawn into `host`;
        `name`: what the office calls it (else the layer's name). `id` "pl:<n>": the layer's agent n (no office id). */
       mountAgentVoice: (host, id, name) => import('./ui/office-voice-settings.js').then(m => { const a = /^pl:\d+$/.test(String(id)) ? (S.agentList || []).find(x => x.id === Number(String(id).slice(3))) : layerAgent(id); return m.mountAgentVoice(host, a ? { id: a.id, name: name || a.name } : null, { toast }); }),
-      /** providers.html: the office's Agent Providers slot for OpenClaw/Hermes opens the copied window. */
-      mountProviders(host, { kind = '', open = true } = {}) {
-        if (!host) return;
-        host.innerHTML = `<div class="pl-ap-slot"><p>${kind === 'hermes' ? 'Hermes' : 'OpenClaw'} connections, their agents and the provider's own menu (models, tools, skills, automations, approvals, sessions, settings) are in Agent Providers.</p>
-          <button type="button" class="ps-button primary pl-ap-open">Open Agent Providers</button></div>`;
-        host.querySelector('.pl-ap-open').onclick = () => api.openProviders(kind || null);
-        if (open) api.openProviders(kind || null);   // (VO: open false = the page shows the office's own rows first)
-      },
     };
     window.voPL = api;
     try { window.dispatchEvent(new CustomEvent('vo:pl-ready')); } catch { /* old browser */ }

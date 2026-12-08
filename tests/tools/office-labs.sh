@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 # A private office with EVERY chat provider on labs and fakes, for the one-window chat e2e (tests/e2e/pl_office_chat.mjs):
-#   Codex       "Dex"            tests/tools/fake-codex    (app-server; LABS_CODEX_EXEC=1 -> exec --json)
 #   Claude Code "Clara"          tests/tools/fake-claude   (stream-json, resume)
 #   OpenCode    "OpenCode Main"  tests/tools/fake-opencode (run --format json)
 #   Antigravity "Gravity"        tests/tools/fake-agy      (--print)
 #   Hermes API  "Astra"          tests/tools/lab-hermes-api.sh (a real `hermes gateway` API server, stub model)
 #   OpenClaw    "Main", "Ops"    tests/tools/lab-openclaw.sh   (a real OpenClaw gateway, stub model; the layer's connection)
-# The office is tests/tools/pl-office.sh (layer ON unless PL_LAYER=0) with a vo-config.json written here first: each
-# provider's `binary` is the fake, every provider home is under the office's scratch HOME (never ~/.codex, ~/.claude,
+# The office is tests/tools/pl-office.sh (the provider layer) with a vo-config.json written here first: each
+# provider's `binary` is the fake, every provider home is under the office's scratch HOME (never ~/.claude,
 # ~/.config/opencode, ~/.gemini or ~/.hermes), and PATH has no real CLI. Every socket is on 127.0.0.1.
 # Usage: tests/tools/office-labs.sh start|run|stop|status|env   (run = start and stay in the foreground until stopped)
 # Inputs (environment, all optional):
@@ -16,9 +15,8 @@
 #   LABS_OC_PORT    lab OpenClaw gateway (default 19690; its stub model +1; the gateway may use a few ports above)
 #   LABS_HAPI_PORT  lab Hermes API server (default 19704; its stub model +1)
 #   LABS_OC=0 / LABS_HAPI=0   leave that lab out (the office then has no OpenClaw / Hermes API agent)
-#   LABS_CODEX_EXEC=1         Codex through `codex exec --json` instead of the app-server
 #   LABS_FAKE_ENV="K=V ..."   extra variables for the fakes, e.g. FAKE_SLOW_STEP=0.3 (written to the fakes' wrapper)
-#   PL_LAYER=0                the office with the layer OFF (the old window)
+#   (PL_LAYER=0, the layer-OFF office, was removed in 0.15)
 #   PL_TREE=<worktree>        run the office from another tree (default: this one; the fakes always come from this one)
 # `env` prints VO_URL, VO_LOG, LAB_OC, LAB_HAPI, OC_PORT, HAPI_PORT, LABS_ROOT for the e2e.
 set -euo pipefail
@@ -37,7 +35,7 @@ fake_wrappers() {
   # The office runs each provider binary with its own narrow environment; a wrapper per fake adds LABS_FAKE_ENV.
   mkdir -p "$ROOT/bin"
   local f
-  for f in fake-codex fake-claude fake-opencode fake-agy; do
+  for f in fake-claude fake-opencode fake-agy; do
     {
       echo '#!/bin/sh'
       for kv in ${LABS_FAKE_ENV:-}; do printf 'export %q\n' "$kv"; done
@@ -51,15 +49,12 @@ seed_office() {
   local H="$OFFICE/home" D="$OFFICE/data"
   mkdir -p "$H" "$D"
   # Named office agents (the office's own creation format), so names differ from the lab OpenClaw's "Main".
-  mkdir -p "$D/codex-agents/dex" "$D/claude-agents/clara" "$D/opencode-agents" "$D/antigravity-agents"
-  cat > "$D/codex-agents/dex/office-agent.json" <<'JSON'
-{"profile": "dex", "name": "Dex", "emoji": "⌨️", "role": "Codex lab agent", "prompt": "Answer briefly.", "creationMode": "virtual-office"}
-JSON
+  mkdir -p "$D/claude-agents/clara" "$D/opencode-agents" "$D/antigravity-agents"
   cat > "$D/claude-agents/clara/office-agent.json" <<'JSON'
 {"profile": "clara", "name": "Clara", "emoji": "✳️", "role": "Claude Code lab agent", "prompt": "Answer briefly.", "creationMode": "virtual-office"}
 JSON
   # A demo office shows at most 3 agents (app/license.py DEMO_LIMITS): the lab office gets a local activation receipt
-  # (scratch data only, never a real key) so all seven agents sit at desks. LABS_DEMO=1 keeps the demo limit.
+  # (scratch data only, never a real key) so all six agents sit at desks. LABS_DEMO=1 keeps the demo limit.
   if [ "${LABS_DEMO:-0}" != 1 ]; then
     cat > "$D/license.json" <<'JSON'
 {"activated": true, "key": "OFFICE-LABS-SCRATCH", "instanceId": "office-labs", "tier": "FULL", "activatedAt": "2026-11-13T00:00:00Z"}
@@ -70,11 +65,8 @@ JSON
     local key; key="$(cat "$ROOT/hapi/api-key")"
     hermes=$(printf '{"enabled": true, "preferApi": false, "timeoutSec": 600, "platformEnabled": false, "platformAgentId": "hermes-gateway", "localProfilesEnabled": false, "followActiveSession": true, "sessionSyncIntervalSec": 3, "connections": [{"id": "astra", "name": "Astra", "apiUrl": "http://127.0.0.1:%s", "apiKey": "%s", "emoji": "⚕️", "role": "Hermes Agent", "resourcePath": "", "resourceAccess": "inherit", "enabled": true, "endpointMode": "auto"}]}' "$HAPI_PORT" "$key")
   fi
-  local app=true; [ "${LABS_CODEX_EXEC:-0}" = 1 ] && app=false
   cat > "$D/vo-config.json" <<JSON
-{"codex": {"enabled": true, "binary": "$ROOT/bin/fake-codex", "homePath": "$H/.codex", "workspaceRoot": "$D/codex-agents",
-           "preferAppServer": $app, "approvalPolicy": "on-request", "includeMain": false, "includeNativeAgents": false, "registerNativeAgents": false},
- "claudeCode": {"enabled": true, "binary": "$ROOT/bin/fake-claude", "homePath": "$H/.claude", "workspaceRoot": "$D/claude-agents",
+{"claudeCode": {"enabled": true, "binary": "$ROOT/bin/fake-claude", "homePath": "$H/.claude", "workspaceRoot": "$D/claude-agents",
                 "includeMain": false, "includeNativeAgents": false, "registerNativeAgents": false},
  "openCode": {"enabled": true, "binary": "$ROOT/bin/fake-opencode", "homePath": "$H/.config/opencode", "workspaceRoot": "$D/opencode-agents"},
  "antigravity": {"enabled": true, "binary": "$ROOT/bin/fake-agy", "homePath": "$H/.gemini/config", "workspaceRoot": "$D/antigravity-agents"},
@@ -108,7 +100,7 @@ stop() {
   [ -d "$ROOT/hapi" ] && hapi_env "$HERE/lab-hermes-api.sh" stop || true
   [ -d "$ROOT/oc" ] && oc_env "$HERE/lab-openclaw.sh" stop || true
   # fakes the office started and left behind (a killed run): only processes running a fake from $ROOT/bin or this tree
-  pkill -f "^python3 $HERE/fake-(codex|claude|opencode|agy)" 2>/dev/null || true
+  pkill -f "^python3 $HERE/fake-(claude|opencode|agy)" 2>/dev/null || true
   echo "office-labs: stopped"
 }
 

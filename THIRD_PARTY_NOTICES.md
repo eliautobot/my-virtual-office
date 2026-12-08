@@ -20,8 +20,22 @@ The fonts are WOFF2 web subsets: latin and latin-ext in `app/fonts`, latin only 
   (`eleven_text_to_sound_v2`) and mastered for the office. Sound effects created with ElevenLabs. Every file's prompt,
   origin and SHA-256 is listed in [docs/office-foley-provenance.json](docs/office-foley-provenance.json). Nothing is
   generated while the office runs.
-- **Background music** (`app/office-score/`): original compositions written and synthesized for My Virtual Office by
-  `tools/office-score/compose.py` (no samples or third-party melodies), distributed with the rest of the project.
+- **Background music** (`app/office-score/`): instrumental loops generated for My Virtual Office with the ElevenLabs
+  music model (`music_v2_5`) and made into seamless loops by `tools/office-score/generate.py`. Music created with
+  ElevenLabs. Every file's prompt, model, song id and SHA-256 is listed in
+  [app/office-score/provenance.json](app/office-score/provenance.json). Nothing is generated while the office runs.
+
+## Apps built into the office
+
+| Component | Version | Licence | Where | Licence text |
+|---|---|---|---|---|
+| Host-Caster web app (office copy) | see `app/apps/hostcaster/bundle/office.json` | AGPL-3.0 | `app/apps/hostcaster/bundle/` | [app/apps/hostcaster/LICENSE](app/apps/hostcaster/LICENSE); the open-source packages built into it: [app/apps/hostcaster/THIRD_PARTY_LICENSES.txt](app/apps/hostcaster/THIRD_PARTY_LICENSES.txt) |
+
+Host-Caster is a separate program (https://github.com/eliautobot/host-caster), shipped with the office as a built copy
+and run in its own window. Its source is Host-Caster 0.1.26 plus
+[tools/hostcaster-office/office-shell-app.patch](tools/hostcaster-office/office-shell-app.patch) (see
+[app/apps/hostcaster/README.md](app/apps/hostcaster/README.md)). The Host-Caster name, logo and icon are not covered by
+the AGPL. Its account, plans and online service are Host-Caster's own (https://host-caster.com).
 
 ## Installed when the image is built
 

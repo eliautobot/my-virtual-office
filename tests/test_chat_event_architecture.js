@@ -195,8 +195,8 @@ for (const provider of ['hermes', 'codex', 'claude-code']) {
     /if \(this\.isServeHermesSelected\(\)\) \{\s*return await this\.loadServeHistory\(/.test(chat) && /'\/api\/agent-chat\/history'/.test(chat));
   check('Universal stream resumes from the snapshot seq', /'\/api\/agent-chat\/state'/.test(chat) && /this\.openChatStream\(\{ since: state\.seq \}\)/.test(chat) && /'\/api\/agent-chat\/events\?'/.test(chat) && /addEventListener\('resync'/.test(chat));
   check('Universal frames enter the shared reducer', /handleUniversalFrame\(frame\) \{[\s\S]*?this\.universal\.toReducer\(frame\)[\s\S]*?applyUniversalEvent/.test(chat) && /applyUniversalEvent\(event\) \{[\s\S]*?this\.applyTurnEvent\(event\)/.test(chat));
-  check('Universal approvals use chat-cards; legacy Hermes and Codex keep their cards', /action\.kind === 'approval' && action\.provider === 'universal'/.test(chat) &&
-    /ChatCards\.approvalCard\(/.test(chat) && /appendHermesPendingApproval\(action\.approval/.test(chat) && /appendCodexPendingApproval\(action\.approval/.test(chat));
+  check('Universal approvals use chat-cards; legacy Hermes keeps its cards (Codex: Agent Providers only)', /action\.kind === 'approval' && action\.provider === 'universal'/.test(chat) &&
+    /ChatCards\.approvalCard\(/.test(chat) && /appendHermesPendingApproval\(action\.approval/.test(chat) && !/appendCodexPendingApproval|CodexApproval/.test(chat));
   check('Answered cards settle in every window', /function settleEverywhere\(kind, id, outcome, origin\)/.test(chat) && /ChatCards\.settleApproval\(this\.messages, action\.approvalId/.test(chat));
   // C2: send while working, pickers, OpenClaw cards over the filtered chat stream.
   check('Enter / Ctrl+Enter go through the send-while-working decision (redirect, steer, local queue)',
@@ -221,7 +221,8 @@ for (const provider of ['hermes', 'codex', 'claude-code']) {
   check('Media in messages go through chat-media.js (signed hub links kept, size limits, viewer)',
     /function normalizeOneChatMedia\(item\) \{\s*if \(globalThis\.ChatMedia\) return globalThis\.ChatMedia\.normalize\(item\);/.test(chat)
     && /function renderChatMedia\(media\) \{[\s\S]{0,160}globalThis\.ChatMedia\.render\(document, media\)/.test(chat));
-  check('Provider settings link stays in the dock More menu', /<div id="vo-more-menu"[\s\S]*<a class="vo-menu-item" role="menuitem" href="\/providers\.html">[\s\S]*Providers<\/a>/.test(index));
+  check('Agent Providers stays in the dock More menu (one item, opened in place)', /<div id="vo-more-menu"[\s\S]*<a class="vo-menu-item" role="menuitem" href="\/\?agent-providers=" data-ap-manage="">[\s\S]*Agent Providers<\/a>/.test(index)
+    && !/href="\/(providers|models)\.html"/.test(index));
 }
 
 const failed = checks.filter(item => !item.ok);

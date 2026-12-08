@@ -280,7 +280,9 @@ export class Connections {
     if (patch.secrets || patch.config !== undefined) this.setSecrets(c.id, m, patch.secrets || {}, withDefaults(m, cfg));
     this.q.upd.run({ w: this.w, id: c.id, label, config: JSON.stringify(cfg), enabled: enabled ? 1 : 0, now: this.now() });
     // a token a provider issued this connection (a device's, a sign-in's: perAddress) is for that provider: another address forgets it
-    if (cfg.url !== c.config.url) for (const f of m.fields) if (f.system && f.perAddress) this.setSystemSecret(c.id, f.key, null);
+    // (addressKeys: the settings that say which machine it is, where a provider has more than an address — Codex's SSH host)
+    const at = x => JSON.stringify((m.addressKeys || ['url']).map(k => (x && x[k] !== undefined ? x[k] : null)));
+    if (at(cfg) !== at(c.config)) for (const f of m.fields) if (f.system && f.perAddress) this.setSystemSecret(c.id, f.key, null);
     this.audit?.log('connection.update', { actor, detail: { id: c.id, fields: Object.keys(patch).filter(k => k !== 'secrets'), secretsChanged: patch.secrets ? Object.keys(patch.secrets) : [] } });
     this.fire(c.id, 'update');
     return this.get(c.id);

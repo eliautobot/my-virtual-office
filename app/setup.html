@@ -110,7 +110,7 @@
         }
     </style>
     <link rel="stylesheet" href="v08-panels.css?v=20261101-v08">
-    <link rel="stylesheet" href="agent-providers.css?v=20261101-hp3">
+    <link rel="stylesheet" href="agent-providers.css?v=20261207-v0141">
 </head>
 <body class="setup-page">
     <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -199,7 +199,7 @@
         <!-- Step 2: Connect Agent Providers -->
         <section class="step" id="step-2" aria-labelledby="t-2">
             <h2 class="step-title" id="t-2">2. CONNECT AGENT PROVIDERS</h2>
-            <div class="step-desc">Tell the Virtual Office where your agent runtimes live. OpenClaw, Hermes, Codex, and Claude Code agents can appear together in the same office.</div>
+            <div class="step-desc">Tell the Virtual Office where your agent runtimes live. OpenClaw, Hermes and Claude Code agents can appear together in the same office.</div>
 
             <label for="s-ocpath">OpenClaw Home Directory</label>
             <input type="text" id="s-ocpath" placeholder="/home/youruser/.openclaw" autocomplete="off" spellcheck="false">
@@ -285,38 +285,9 @@
             </div>
 
             <div class="section">
-                <div class="section-title">⌘ Codex CLI Agents</div>
-                <label class="check"><input type="checkbox" id="s-codex-enable" data-section="codex"> Auto-detect Codex CLI agents</label>
-                <div class="hint">Create and chat with Codex-backed workspace agents through the native Codex CLI app-server protocol.</div>
-                <div id="codex-fields">
-                    <label for="s-codex-home">Codex Home Directory</label>
-                    <input type="text" id="s-codex-home" data-section="codex" placeholder="/home/youruser/.codex" autocomplete="off" spellcheck="false">
-                    <label for="s-codex-bin">Codex CLI Path</label>
-                    <input type="text" id="s-codex-bin" data-section="codex" placeholder="codex or /home/youruser/.local/bin/codex" autocomplete="off" spellcheck="false">
-                    <label for="s-codex-workspace">Codex Workspace Root</label>
-                    <input type="text" id="s-codex-workspace" data-section="codex" placeholder="/data/codex-agents" autocomplete="off" spellcheck="false">
-                    <label for="s-codex-main-workspace">Codex Main Workspace</label>
-                    <input type="text" id="s-codex-main-workspace" data-section="codex" placeholder="/data/codex-main" autocomplete="off" spellcheck="false">
-                    <label for="s-codex-model">Default Model <span class="optional">(optional)</span></label>
-                    <input type="text" id="s-codex-model" data-section="codex" placeholder="leave blank to use the Codex default" autocomplete="off">
-                    <label for="s-codex-sandbox">Sandbox</label>
-                    <select id="s-codex-sandbox" data-section="codex">
-                        <option value="workspace-write">workspace-write</option>
-                        <option value="danger-full-access">danger-full-access</option>
-                        <option value="read-only">read-only</option>
-                    </select>
-                    <label for="s-codex-approval">Starting approval for new agents</label>
-                    <select id="s-codex-approval" data-section="codex">
-                        <option value="untrusted">untrusted (Ask first)</option>
-                        <option value="on-request">on-request</option>
-                        <option value="on-failure">on-failure</option>
-                        <option value="never">never (Full access)</option>
-                    </select>
-                    <div class="hint">Only for Codex agents nobody has set yet. What you pick in an agent's chat window (Permissions) is saved and wins over this.</div>
-                    <label class="check"><input type="checkbox" id="s-codex-appserver" data-section="codex"> Prefer app-server protocol</label>
-                    <div class="inline-actions"><button type="button" class="small" data-action="test-codex"><svg class="vo-icon" aria-hidden="true" focusable="false"><use href="#i-search"/></svg>Test Codex</button></div>
-                    <div id="codex-test-status" role="status"></div>
-                </div>
+                <div class="section-title">⌘ Codex</div>
+                <div class="hint">Codex connects in Agent Providers, the way Codex's own apps do: this computer's Codex, another computer's over SSH, or a Codex app server address. Its chats and projects are Codex's own, and a chat open in the office and Codex in a terminal are the same live chat.</div>
+                <div class="inline-actions"><button type="button" class="small" data-action="open-agent-providers" data-kind="codex">Connect Codex in Agent Providers</button></div>
             </div>
 
             <div class="section">
@@ -486,7 +457,7 @@
         </section>
     </main>
 
-    <script src="agent-providers.js?v=20261113-relfix3"></script>
+    <script src="agent-providers.js?v=20261207-v0141"></script>
     <script>
     (function () {
         'use strict';
@@ -575,11 +546,11 @@
         // ---------- toggles ----------
         function syncToggles() {
             [['s-browser-enable', 'browser-fields'], ['s-sms-enable', 'sms-fields'], ['s-pcmetrics-enable', 'pcmetrics-fields'],
-             ['s-hermes-enable', 'hermes-fields'], ['s-codex-enable', 'codex-fields'], ['s-claude-enable', 'claude-fields']].forEach(function (pair) {
+             ['s-hermes-enable', 'hermes-fields'], ['s-claude-enable', 'claude-fields']].forEach(function (pair) {
                 $(pair[1]).hidden = !$(pair[0]).checked;
             });
         }
-        ['s-browser-enable', 's-sms-enable', 's-pcmetrics-enable', 's-hermes-enable', 's-codex-enable', 's-claude-enable'].forEach(function (id) {
+        ['s-browser-enable', 's-sms-enable', 's-pcmetrics-enable', 's-hermes-enable', 's-claude-enable'].forEach(function (id) {
             $(id).addEventListener('change', function () {
                 syncToggles();
                 if (id === 's-sms-enable' && this.checked) populateSmsAgentSelect();
@@ -661,15 +632,6 @@
             if (h.platformTokenConfigured) $('s-hermes-platform-token').placeholder = 'Saved. Leave blank to keep it';
             setValue('s-hermes-platform-agent', h.platformAgentId || 'hermes-gateway');
 
-            var c = cfg.codex || {};
-            setChecked('s-codex-enable', c.enabled !== false);
-            setValue('s-codex-home', c.homePath || ''); setValue('s-codex-bin', c.binary || '');
-            setValue('s-codex-workspace', c.workspaceRoot || ''); setValue('s-codex-main-workspace', c.mainWorkspace || '');
-            setValue('s-codex-model', c.model || '');
-            setSelect('s-codex-sandbox', c.sandbox || 'workspace-write');
-            setSelect('s-codex-approval', c.approvalPolicy || 'untrusted');
-            setChecked('s-codex-appserver', c.preferAppServer !== false);
-
             var cl = cfg.claudeCode || {};
             setChecked('s-claude-enable', cl.enabled !== false);
             setValue('s-claude-home', cl.homePath || ''); setValue('s-claude-bin', cl.binary || '');
@@ -749,7 +711,7 @@
                 return (p.name || p.label || p.id) + ' (' + hermesApStateWord(p) + ', ' + n + (n === 1 ? ' agent' : ' agents') + ')';
             }).join(', ') + '. '));
             var link = document.createElement('a');
-            link.href = '/providers.html?provider=hermes';
+            link.href = '/?agent-providers=hermes';
             link.target = '_blank';
             link.rel = 'noopener';
             link.textContent = 'Manage in Agent Providers';
@@ -849,9 +811,6 @@
             if (changed('s-hermes-platform-agent')) add('hermes', 'platformAgentId', $('s-hermes-platform-agent').value.trim() || 'hermes-gateway', 'Hermes');
             if ($('s-hermes-platform-token').value.trim()) add('hermes', 'platformToken', $('s-hermes-platform-token').value.trim(), 'Hermes');
 
-            var codexMap = { 's-codex-enable': 'enabled', 's-codex-home': 'homePath', 's-codex-bin': 'binary', 's-codex-workspace': 'workspaceRoot',
-                's-codex-main-workspace': 'mainWorkspace', 's-codex-model': 'model', 's-codex-sandbox': 'sandbox', 's-codex-approval': 'approvalPolicy', 's-codex-appserver': 'preferAppServer' };
-            Object.keys(codexMap).forEach(function (id) { if (changed(id)) add('codex', codexMap[id], fieldPayloadValue(id, codexMap[id]), 'Codex'); });
             var claudeMap = { 's-claude-enable': 'enabled', 's-claude-home': 'homePath', 's-claude-bin': 'binary', 's-claude-workspace': 'workspaceRoot',
                 's-claude-main-workspace': 'mainWorkspace', 's-claude-model': 'model', 's-claude-permission': 'permissionMode', 's-claude-main': 'includeMain',
                 's-claude-native': 'includeNativeAgents', 's-claude-register': 'registerNativeAgents' };
@@ -900,12 +859,6 @@
         }
 
         // ---------- tests: use the form values, never save first (CH-36) ----------
-        function codexTestPayload() {
-            return { enabled: true, homePath: $('s-codex-home').value.trim() || null, binary: $('s-codex-bin').value.trim() || null,
-                workspaceRoot: $('s-codex-workspace').value.trim() || null, mainWorkspace: $('s-codex-main-workspace').value.trim() || null,
-                model: $('s-codex-model').value.trim(), sandbox: $('s-codex-sandbox').value, approvalPolicy: $('s-codex-approval').value,
-                preferAppServer: $('s-codex-appserver').checked };
-        }
         function claudeTestPayload() {
             return { enabled: true, homePath: $('s-claude-home').value.trim() || null, binary: $('s-claude-bin').value.trim() || null,
                 workspaceRoot: $('s-claude-workspace').value.trim() || null, mainWorkspace: $('s-claude-main-workspace').value.trim() || null,
@@ -1090,7 +1043,7 @@
             var api = window.VOAgentProviders;
             el.hidden = false;
             if (!api || typeof api.mountStatus !== 'function') {
-                el.innerHTML = '<div class="note">The connection status could not load here. <a href="/providers.html?provider=openclaw" target="_blank" rel="noopener">Open Agent Providers</a> to see it.</div>';
+                el.innerHTML = '<div class="note">The connection status could not load here. <a href="/?agent-providers=openclaw" target="_blank" rel="noopener">Open Agent Providers</a> to see it.</div>';
                 return;
             }
             if (ocLayer.status) { ocLayer.status.refresh(); return; }
@@ -1261,7 +1214,7 @@
             else if (action === 'hermes-ap-again') mountHermesForm();
             else if (action === 'remove-hermes') { var r = btn.closest('.hermes-connection'); if (r) r.remove(); }
             else if (action === 'test-hermes') testHermes(btn);
-            else if (action === 'test-codex') testCli(btn, '/api/codex/test', codexTestPayload(), 'codex-test-status', 'Codex', 's-codex-bin');
+            else if (action === 'open-agent-providers') window.open('/?agent-providers=' + encodeURIComponent(btn.dataset.kind || ''), '_blank', 'noopener');
             else if (action === 'test-claude') testCli(btn, '/api/claude-code/test', claudeTestPayload(), 'claude-test-status', 'Claude Code', 's-claude-bin');
             else if (action === 'test-browser') testBrowser(btn);
             else if (action === 'test-pcmetrics') testPcMetrics(btn);

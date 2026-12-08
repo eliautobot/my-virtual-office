@@ -287,9 +287,8 @@ class PresenceCoordinatorTests(unittest.TestCase):
                 ]
 
         with mock.patch.object(server, "_get_provider_registry", return_value=Registry()), \
-             mock.patch.object(server, "_pl_owns", return_value=False), \
              mock.patch.object(server, "_hermes_platform_roster_agent", return_value=None), \
-             mock.patch.object(server.agent_providers, "discovery_rows", return_value=[]), \
+             mock.patch.object(server.provider_layer_ids, "roster_rows", return_value=[]), \
              mock.patch.object(server, "_load_discovery_cache", return_value=[]), \
              mock.patch.object(server, "_save_discovery_cache"):
             roster = {row["id"]: row for row in server._discover_roster()}
@@ -437,76 +436,6 @@ class PresenceCoordinatorTests(unittest.TestCase):
                 time.sleep(0.005)
             self.assertTrue(runtime.get("done"))
             self.assertEqual("finishing", presence.get_agent_state("hermes-default")["state"])
-
-    def test_codex_exec_mode_run_start_is_a_200_fallback_not_a_409(self):
-        # v0.11 relux (playtest #10): codex.preferAppServer off -> "use /api/codex/chat", answered 200 (no console 409)
-        class Provider:
-            prefer_app_server = False
-
-        agent = {"id": "codex-main", "statusKey": "codex-main", "providerKind": "codex", "profile": "main"}
-        with mock.patch.object(server, "_get_codex_agent", return_value=agent), \
-             mock.patch.object(server, "_codex_provider", return_value=Provider()):
-            out = server._handle_codex_run_start({"agentId": "codex-main", "message": "hi"})
-        self.assertEqual((out["ok"], out["fallback"], out["mode"], out["_status"]), (False, True, "exec", 200))
-
-    def test_native_codex_finishes_without_browser_event_attachment(self):
-        entered = threading.Event()
-        release = threading.Event()
-
-        class State:
-            completed = False
-
-        class Run:
-            thread_id = "thread-one"
-            turn_id = "turn-one"
-            state = State()
-
-            def next_event(self, timeout=0.5):
-                entered.set()
-                release.wait(timeout=2)
-                self.state.completed = True
-                return {
-                    "event": "run.completed", "ok": True, "reply": "done",
-                    "sessionId": self.thread_id, "tools": [], "thinking": "",
-                }
-
-            def snapshot(self):
-                return {
-                    "sessionId": self.thread_id, "reply": "done", "tools": [],
-                    "thinking": "", "error": "",
-                }
-
-            def close(self):
-                return None
-
-        class Provider:
-            prefer_app_server = True
-
-            @staticmethod
-            def start_chat_stream(*_args, **_kwargs):
-                return Run()
-
-        agent = {
-            "id": "codex-main", "statusKey": "codex-main", "providerKind": "codex",
-            "profile": "main", "providerAgentId": "main",
-        }
-        with mock.patch.object(server, "_get_codex_agent", return_value=agent), \
-             mock.patch.object(server, "_codex_provider", return_value=Provider()), \
-             mock.patch.object(server, "_get_codex_session_id", return_value=""), \
-             mock.patch.object(server, "_set_codex_session_id"), \
-             mock.patch.object(server, "_load_codex_history", return_value=[]), \
-             mock.patch.object(server, "_save_codex_history"):
-            started = server._handle_codex_run_start({"agentId": "codex-main", "message": "test"})
-            self.assertTrue(started["ok"])
-            self.assertTrue(entered.wait(timeout=1))
-            self.assertEqual("working", presence.get_agent_state("codex-main")["state"])
-            release.set()
-            runtime = server._get_codex_active_run("turn-one")["runtime"]
-            deadline = time.time() + 2
-            while not runtime.get("done") and time.time() < deadline:
-                time.sleep(0.005)
-            self.assertTrue(runtime.get("done"))
-            self.assertEqual("finishing", presence.get_agent_state("codex-main")["state"])
 
 
 if __name__ == "__main__":

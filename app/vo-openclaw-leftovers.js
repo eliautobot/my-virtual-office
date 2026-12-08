@@ -144,7 +144,8 @@
         else acts.appendChild(button('I will run ' + (d.command || 'openclaw doctor --fix'), '', chooseDoctor));
         if (opts.link) {
             var a = el('a', 'ocl-link', 'Open Agent Providers');
-            a.href = 'providers.html?provider=openclaw';
+            a.href = '/?agent-providers=openclaw';
+            a.setAttribute('data-ap-manage', 'openclaw');
             acts.appendChild(a);
         }
         if (opts.close) acts.appendChild(button('Close', 'ocl-ghost', opts.close));

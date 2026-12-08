@@ -6,7 +6,10 @@ const w={};vm.runInNewContext(fs.readFileSync(process.argv[2],'utf8'),{window:w,
 const score=w.VOScore,step=async(on=true)=>{score.tick(ctx,{},on);await new Promise(r=>setImmediate(r))};
 (async()=>{assert.deepEqual([4.99,5,7,11,14,18,22,23.9,0].map(x=>score.phase(x)),['night','dawn','morning','midday','afternoon','evening','night','night','night']);
 await step(false);assert.equal(paths.length,0);await step();assert.equal(started.length,1);sim=2;await step(false);assert.equal(score.inspect().playing,null);await step();assert.equal(paths.length,1);assert(started.at(-1).off>1);
-let ids=[],versions=[];for(let i=0;i<9;i++){let v=started.at(-1);ids.push(score.inspect().playing);sim=v.t+v.node.buffer.duration-v.off-6;await step();assert(started.at(-1)!==v);assert(started.at(-1).t<v.node.end||i===4||i===3||i===8);sim=started.at(-1).t+2;versions.push(score.inspect().version)}
-assert(versions.includes('focus'));assert(ids.every((x,i)=>!i||ids[i-1]!==x));for(let i=0;i<9;i+=3)assert.equal(new Set(ids.slice(i,i+3)).size,3);
+let ids=[],versions=[];for(let i=0;i<9;i++){let v=started.at(-1);ids.push(score.inspect().playing);const plays=score.catalog.find(x=>x.title===score.inspect().playing).plays||1;
+// a track plays `plays` times round (a seamless loop), then the next one comes in
+sim=v.t+v.node.buffer.duration*plays-v.off-6;if(plays>1){const mid=sim-v.node.buffer.duration;sim=mid;await step();assert(started.at(-1)===v,'still on its first round');sim=v.t+v.node.buffer.duration*plays-v.off-6}await step();assert(started.at(-1)!==v);assert(started.at(-1).t<v.node.end||i===4||i===3||i===8);sim=started.at(-1).t+2;versions.push(score.inspect().version)}
+// tracks with a quiet arrangement alternate to it on a revisit; tracks marked focus:false never ask for one
+const anyFocus=score.catalog.some(x=>x.focus!==false);assert(anyFocus?versions.includes('focus'):!versions.includes('focus'));assert(anyFocus||!paths.some(p=>p.includes('-focus')));assert(ids.every((x,i)=>!i||ids[i-1]!==x));for(let i=0;i<9;i+=3)assert.equal(new Set(ids.slice(i,i+3)).size,3);
 for(hour of [7,11,14,18,22,5]){let before=started.length;await step();assert.equal(started.length,before+1);assert(started.at(-1).t-sim<13);sim=started.at(-1).t+3;assert.equal(score.catalog.find(x=>x.title===score.inspect().playing).phase,score.phase(hour))}
-console.log('six boundaries, nine rotations, shuffle, focus, crossfade, pause/resume passed')})().catch(e=>{console.error(e);process.exitCode=1});
+console.log('six boundaries, nine rotations, rounds per track, shuffle, focus, crossfade, pause/resume passed')})().catch(e=>{console.error(e);process.exitCode=1});

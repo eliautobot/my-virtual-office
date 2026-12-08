@@ -23,7 +23,7 @@ services:
     #                         set VO_GATEWAY_URL=ws://127.0.0.1:18789 in .env)
     ports:
       - "${VO_PORT:-8090}:${VO_PORT:-8090}"
-      # Old raw gateway tunnel: nothing listens unless VO_OPENCLAW_BROWSER_TRANSPORT=direct.
+      # Unused since 0.15 (the old raw gateway tunnel was removed); kept so existing setups start unchanged.
       - "${VO_WS_PORT:-8091}:${VO_WS_PORT:-8091}"
     extra_hosts:
       - "host.docker.internal:host-gateway"  # Makes host.docker.internal work on Linux too
@@ -37,6 +37,9 @@ services:
       # Hermes runtime traffic uses its authenticated API. This separate,
       # narrowly scoped mount is only for declared profile resources/skills.
       - ${VO_HERMES_HOST_DATA:-~/.hermes}:${VO_HERMES_RESOURCE_ROOT:-/data/hermes}:${VO_HERMES_RESOURCE_VOLUME_MODE:-rw}
+      # Optional: your music for Host-Caster (Settings > Apps > Host-Caster > Music of this computer). Read-only; add
+      # the folder there as /music (or a folder inside it). Set VO_MUSIC_PATH in .env and uncomment:
+      # - ${VO_MUSIC_PATH:-~/Music}:/music:ro
     environment:
       - VO_OPENCLAW_PATH=/openclaw
       # Optional host/Gateway namespace for the same mounted directory. The
@@ -44,9 +47,6 @@ services:
       # unavailable or your Gateway uses a nonstandard workspace root.
       - VO_OPENCLAW_GATEWAY_PATH=${VO_OPENCLAW_GATEWAY_PATH:-}
       - VO_STATUS_DIR=/data
-      # v0.11: OpenClaw and Hermes run on the integration copied from My Virtual World (Node is
-      # in the image). 0 keeps 0.10's Python path for this release (legacy).
-      - VO_PROVIDER_LAYER=${VO_PROVIDER_LAYER:-1}
       - VO_GATEWAY_URL=${VO_GATEWAY_URL:-ws://host.docker.internal:18789}
       - VO_GATEWAY_HTTP=${VO_GATEWAY_HTTP:-http://host.docker.internal:18789}
       - VO_PORT=${VO_PORT:-8090}
@@ -79,22 +79,13 @@ services:
       - VO_HERMES_CONTEXT_MAX_CHARS=${VO_HERMES_CONTEXT_MAX_CHARS:-120000}
       - VO_HERMES_CONTEXT_MAX_MESSAGE_CHARS=${VO_HERMES_CONTEXT_MAX_MESSAGE_CHARS:-32000}
       - VO_HERMES_BIN=${VO_HERMES_BIN:-hermes}
-      # Optional native Codex support. Install codex in the image/container PATH
-      # or set VO_CODEX_BIN to an absolute path available inside the container.
-      - VO_CODEX_ENABLED=${VO_CODEX_ENABLED:-true}
-      - CODEX_HOME=${VO_CODEX_HOME:-/data/codex-home}
-      - VO_CODEX_HOME=${VO_CODEX_HOME:-/data/codex-home}
-      - VO_CODEX_BIN=${VO_CODEX_BIN:-codex}
-      - VO_CODEX_WORKSPACE_ROOT=${VO_CODEX_WORKSPACE_ROOT:-/data/codex-agents}
-      - VO_CODEX_MAIN_WORKSPACE=${VO_CODEX_MAIN_WORKSPACE:-/data/codex-main}
-      - VO_CODEX_PREFER_APP_SERVER=${VO_CODEX_PREFER_APP_SERVER:-1}
-      - VO_CODEX_SANDBOX=${VO_CODEX_SANDBOX:-danger-full-access}
-      # Starting mode of a Codex agent nobody has set yet (untrusted = Ask first). What you pick in the
-      # agent's chat window (Permissions) is saved in /data and always wins over these two.
-      - VO_CODEX_APPROVAL_POLICY=${VO_CODEX_APPROVAL_POLICY:-untrusted}
-      - VO_CODEX_INCLUDE_MAIN=${VO_CODEX_INCLUDE_MAIN:-1}
-      - VO_CODEX_INCLUDE_NATIVE_AGENTS=${VO_CODEX_INCLUDE_NATIVE_AGENTS:-1}
-      - VO_CODEX_REGISTER_NATIVE_AGENTS=${VO_CODEX_REGISTER_NATIVE_AGENTS:-1}
+      # Codex: add a connection in Agent Providers (docs/CODEX_PROVIDER.md) — this computer's Codex, another computer's
+      # over SSH, or an app server address. For "this computer" with the office in Docker, set CODEX_HOME below to your
+      # Codex home and mount it and its socket folder at the same paths (read-only is enough):
+      #   - /home/you/.codex:/home/you/.codex:ro
+      #   - /tmp/codex-daemon-1000:/tmp/codex-daemon-1000
+      # Codex's home inside the container, for a "this computer" connection (the path you mounted above)
+      - CODEX_HOME=${CODEX_HOME:-/data/codex-home}
       # Optional native Claude Code support. Install claude in the image/container PATH
       # or set VO_CLAUDE_CODE_BIN to an absolute path available inside the container.
       - VO_CLAUDE_CODE_ENABLED=${VO_CLAUDE_CODE_ENABLED:-true}

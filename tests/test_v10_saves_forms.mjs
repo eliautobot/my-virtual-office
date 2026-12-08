@@ -219,71 +219,7 @@ async function partFullReset(browser) {
   }
 }
 
-// ---------------------------------------------------------------- S5 Agent Providers settings
-async function partProviderSettings(browser) {
-  const provider = () => ({ id: 'gen', name: 'Generic', icon: '*', description: 'Test provider', capabilities: {}, health: { ok: true },
-    values: { label: 'one', timeoutSec: 600 },
-    settingsSchema: { sections: [{ id: 's', label: 'Setup', fields: [
-      { key: 'label', type: 'text', label: 'Label' }, { key: 'timeoutSec', type: 'number', label: 'Timeout' }] }] } });
-  const state = makeState({
-    fixtures: { '/api/provider-settings': { ok: true, providers: [provider()] }, '/api/agent-providers': { ok: true, providers: [] } },
-    answer: { '/api/provider-settings/save': (e) => {
-      const p = provider(); Object.assign(p.values, (e.body && e.body.values) || {}); return { ok: true, provider: p }; } },
-  });
-  const { context, page } = await openPage(browser, state, '/providers.html');
-  try {
-    await page.waitForSelector('#ps-gen-label', { timeout: 15000 });
-    const type = (id, v) => page.evaluate(([i, val]) => { const el = document.getElementById(i); el.value = val; el.dispatchEvent(new Event('input', { bubbles: true })); }, [id, v]);
-    state.hold['/api/provider-settings/save'] = 1;
-    await type('ps-gen-label', 'two');
-    await page.click('#ps-save');
-    await waitHeld(state);
-    await type('ps-gen-timeoutSec', '42');
-    release(state);
-    await page.waitForFunction(() => !document.getElementById('ps-save').disabled, null, { timeout: 10000 });
-    await sleep(100);
-    const shown = await page.evaluate(() => document.getElementById('ps-gen-timeoutSec').value);
-    check.ok(shown === '42', 'providers: a field typed during the save keeps its value', shown);
-    await page.click('#ps-save');
-    for (let i = 0; i < 80 && state.posts.filter(p => p.path === '/api/provider-settings/save').length < 2; i++) await sleep(25);
-    const sent = state.posts.filter(p => p.path === '/api/provider-settings/save').map(p => p.body.values);
-    check.ok(sent.length === 2 && sent[0].label === 'two' && sent[1].timeoutSec === 42 && !('label' in sent[1]),
-      'providers: the next save sends it (and only it)', JSON.stringify(sent));
-    check.ok(state.errors.length === 0, 'providers: no page errors', state.errors[0]);
-  } finally {
-    await context.close();
-  }
-}
-
-// ---------------------------------------------------------------- S6 Models page redraw
-async function partModelsPage(browser) {
-  let reads = 0;
-  const native = { openclaw: { ok: true, defaultModel: '', models: [], providers: [], authProfiles: [], agents: {} },
-    hermes: { profiles: [] }, codex: { enabled: true, homePath: '/x', sandbox: 'workspace-write', approvalPolicy: 'never' },
-    claudeCode: { enabled: true, permissionMode: 'default', homePath: '/c' } };
-  const state = makeState({
-    fixtures: { '/api/native-models': () => { reads++; return native; }, '/api/agent-providers': { ok: true, providers: [] } },
-    answer: { '/setup/save': (e) => { Object.assign(native.claudeCode, (e.body && e.body.claudeCode) || {}); return { ok: true }; } },
-  });
-  const { context, page } = await openPage(browser, state, '/models.html');
-  try {
-    await page.waitForSelector('#setup-codex-home', { state: 'attached', timeout: 15000 });
-    const type = (id, v) => page.evaluate(([i, val]) => { const el = document.getElementById(i); el.value = val; el.dispatchEvent(new Event('input', { bubbles: true })); }, [id, v]);
-    await type('setup-codex-home', '/typed/codex');            // not saved yet
-    await type('setup-claude-home', '/saved/claude');
-    const before = reads;
-    await page.evaluate(() => document.querySelector('[data-action="save-claude"]').click());
-    for (let i = 0; i < 120 && reads <= before; i++) await sleep(25);
-    await sleep(300);
-    const v = await page.evaluate(() => ({ codex: document.getElementById('setup-codex-home').value, claude: document.getElementById('setup-claude-home').value }));
-    check.ok(reads > before, 'models: the page redrew after the save');
-    check.ok(v.codex === '/typed/codex', 'models: an unsaved field in another form survives the redraw', JSON.stringify(v));
-    check.ok(v.claude === '/saved/claude', 'models: the saved field shows the saved value', JSON.stringify(v));
-    check.ok(state.errors.length === 0, 'models: no page errors', state.errors[0]);
-  } finally {
-    await context.close();
-  }
-}
+// (S5 Agent Providers settings and S6: tests/test_pl_office_settings.mjs, the window that replaced those pages)
 
 // ---------------------------------------------------------------- A1 Agent Studio save during a save
 async function partStudio(browser) {
@@ -450,7 +386,7 @@ async function partProjects(browser) {
   }
 }
 
-const PARTS = { settings: partSettings, offline: partOfflineBoot, reset: partFullReset, providers: partProviderSettings, models: partModelsPage, studio: partStudio, desk: partDesk, projects: partProjects };
+const PARTS = { settings: partSettings, offline: partOfflineBoot, reset: partFullReset, studio: partStudio, desk: partDesk, projects: partProjects };
 
 async function main() {
   setTimeout(() => { console.log('[FAIL] test_v10_saves_forms: timed out'); process.exit(1); }, 280000).unref();

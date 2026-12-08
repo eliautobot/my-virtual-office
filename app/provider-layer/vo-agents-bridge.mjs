@@ -20,6 +20,9 @@ import { OFFICE_KIND } from './server/office-bridge.mjs';
 import { clean } from './server/agents.js';
 import { ensureOfficeTables, legacyHermesId } from './vo-migrate.mjs';
 
+/** The office ids the office gave its own agents of a kind the layer now connects natively: kind → native id → office id. */
+export const LEGACY_OFFICE_IDS = Object.freeze({ codex: Object.freeze({ main: 'codex-main' }) });
+
 export class OfficeAgents {
   /** @param {{ dbs: { db: object, worldId: string }, agents: object, connections: object, log?: object, now?: () => number }} o */
   constructor({ dbs, agents, connections, log = null, now = () => Date.now() }) {
@@ -34,6 +37,7 @@ export class OfficeAgents {
       ins: db.prepare('INSERT INTO vo_office_agents (world_id, agent_id, office_id, state, created, updated) VALUES (?, ?, ?, \'live\', ?, ?)'),
       state: db.prepare('UPDATE vo_office_agents SET state = ?, updated = ? WHERE world_id = ? AND agent_id = ?'),
       rule: db.prepare('SELECT rule FROM vo_migrated WHERE world_id = ? AND connection_id = ?'),
+      drop: db.prepare('DELETE FROM vo_office_agents WHERE world_id = ? AND agent_id = ?'),
     };
     this.listeners = new Set();
     this.seen = new Map();   // agent id -> 'name|emoji' last told (rename runs on every sync)
@@ -45,6 +49,17 @@ export class OfficeAgents {
   agentIdOf(officeId) { return this.q.byOffice.get(this.w, String(officeId))?.agent_id ?? null; }
   isOffice(a) { const c = a && a.connectionId ? this.connections.get(a.connectionId) : null; return !!c && c.kind === OFFICE_KIND; }
   freshId(a) {
+    // (a kind the layer now connects natively where the office ran it itself before — Codex: its general agent takes the
+    // office id the office gave its own Codex agent, `codex-main`, when that one no longer has it or is the office's older
+    // agent for the same Codex: the same desk, look and journal. Only the first such connection's: another is its own.)
+    const c = a && a.connectionId ? this.connections.get(a.connectionId) : null;
+    const taken = c && LEGACY_OFFICE_IDS[c.kind] && LEGACY_OFFICE_IDS[c.kind][String(a.nativeId)];
+    if (taken) {
+      const holder = this.q.byOffice.get(this.w, taken);
+      if (!holder) return taken;
+      const h = this.agents.get(holder.agent_id);
+      if (h && this.isOffice(h)) { this.q.drop.run(this.w, holder.agent_id); this.log?.info?.(`[office-agents] ${a.key} takes the office id ${taken} from the office's own ${c.kind} agent`); return taken; }
+    }
     if (this.isOffice(a)) {
       const own = clean(a.nativeId, 120);
       if (own && !this.q.byOffice.get(this.w, own)) return own;

@@ -940,6 +940,7 @@
         { id: 'life', label: 'Office life', icon: 'sparkle' },
         { id: 'voice', label: 'Voice', icon: 'mic' },
         { id: 'sound', label: 'Sound', icon: 'music' },
+        { id: 'apps', label: 'Apps', icon: 'grid' },
         { id: 'connections', label: 'Connections', icon: 'plug' },
         { id: 'performance', label: 'Usage', icon: 'pulse' },
         { id: 'integrations', label: 'Integrations', icon: 'globe' },
@@ -1126,6 +1127,9 @@
         if (category === 'security') mountAccessSettings();
         if (category === 'life') mountLifeSettings();
         if (category === 'voice') mountVoiceSettings();
+        if (category === 'apps' && window.VOApps && typeof window.VOApps.mountSettings === 'function') {
+            window.VOApps.mountSettings(document.getElementById('voAppsSettings'));
+        }
     }
 
     // Setting scrollTop forces a layout: while the page loads, and while nothing scrolled the element since its
@@ -2291,9 +2295,7 @@
     function providerNoteRow(text) {
         var li = make('li', 'vo-empty vo-provider-note', text + ' ');
         var link = make('a', 'vo-provider-note-link', 'Open Agent Providers');
-        link.href = '/providers.html?provider=openclaw';
-        link.target = '_blank';
-        link.rel = 'noopener';
+        link.href = '/?agent-providers=openclaw';
         link.dataset.apManage = 'openclaw';   // (the copied Agent Providers window opens in place: vo-provider-layer.js)
         li.appendChild(link);
         return li;

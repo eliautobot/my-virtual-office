@@ -260,7 +260,15 @@ try {
     await p.reload({ waitUntil: 'domcontentloaded' }); await p.evaluate(async () => !!(await window.voPLReady)); await openChat(p);
     const kept = await card(p);
     check('phone: opened by the person, it is open again after a reload', kept === 'open', kept);
-    await toggleCard(p);   // (closed again for the desktop part's own choice)
+    // the person scrolling back to read (a real wheel) still folds it out of the way
+    const sb = await p.locator(`${W_} .cw-scroll`).boundingBox();
+    await p.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
+    for (let i = 0; i < 8; i++) { await p.mouse.wheel(0, -400); await sleep(60); }
+    await sleep(500);
+    const folded = await card(p);
+    check('phone: scrolling back to read folds the open card', folded === 'closed', folded);
+    if (folded === 'closed') await toggleCard(p);   // (open again, as the person's choice ...)
+    await toggleCard(p);   // (... then closed again for the desktop part's own choice)
     await ctx.close();
   }
 
@@ -293,6 +301,11 @@ try {
   // desktop: as 0.12, and its card keeps the person's choice too
   {
     const { ctx, p } = await page(browser, { width: 1600, height: 1000 }, false);
+    // a new chat's card is first drawn open on a wide screen (until its steps are done); laying the conversation out
+    // must not fold it (only the person scrolling back does)
+    const first = await card(p);
+    check('desktop: a new chat\'s card is open on a wide screen', first === 'open', first);
+    if (first === 'open') await toggleCard(p);
     const m = await measure(p); detail.desk = m;
     const c = await composer(p, false); detail.deskComposer = c;
     check('desktop 1600x1000: the composer as 0.12 (box, + 34 px, Send 36 px, the message box\'s own ring, no phone ring)',
@@ -300,7 +313,6 @@ try {
         && !/0px 0px 0px 1px/.test(c.boxShadow) && c.after.every(a => a === 'none'), JSON.stringify([c.boxRad, c.boxPad, m.attach.w, m.send.w, c.attachSvg, c.sendSvg, c.inOutline, c.inOff, c.boxShadow, c.after]));
     check('desktop 1600x1000: window, title bar, messages and card as 0.12', m.win.w === 380 && m.win.h === 500 && m.head.h === 55 && m.mdFont === 15 && m.mdLH === 24.3 && m.inFont === 15 && m.card.h === 37,
       JSON.stringify([m.win.w, m.win.h, m.head.h, m.mdFont, m.mdLH, m.inFont, m.card.h]));
-    if ((await card(p)) === 'open') await toggleCard(p);
     const closed = await card(p);
     await p.evaluate(W => document.querySelector(`${W} .cw-x, ${W} [aria-label="Close"]`)?.click(), W_); await sleep(800);
     await openChat(p);

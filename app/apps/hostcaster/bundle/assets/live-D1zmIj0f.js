@@ -1,0 +1,1 @@
+import{p as e}from"./db-HvANiwvu.js";function t(t,n){let r=e(t).subscribe({next:n,error:e=>console.error(`[hostcaster] live query failed`,e)});return()=>r.unsubscribe()}export{t};

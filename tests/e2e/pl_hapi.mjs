@@ -210,25 +210,11 @@ async function restartChecks() {
   seed();
   const gw = { PL_GATEWAY_URL: `ws://127.0.0.1:${OC_PORT}`, PL_GATEWAY_HTTP: `http://127.0.0.1:${OC_PORT}`, PL_GATEWAY_TOKEN: fs.readFileSync(path.join(LAB_OC, 'token'), 'utf8').trim() };
   try {
-    console.log(office('start', { ...gw, PL_LAYER: '0' }));
-    const off = await until(async () => { const r = await roster(B); return r.some(x => (x.key || x.id) === AGENT) ? r : null; }, 60000, 1500) || [];
-    const layerOff = (await api(B, '/api/office/provider-layer')).body;
-    check('(e) layer OFF (0.10.1): Astra in the roster, the layer not running', off.some(x => (x.key || x.id) === AGENT) && layerOff?.enabled === false, `${off.map(x => x.key || x.id).join(',')} layer ${JSON.stringify(layerOff).slice(0, 80)}`);
-    let { browser, page, errors } = await browse(B, { layer: false });
-    try {
-      await own.open(page, AGENT);
-      await own.send(page, 'plhapi-before-restart');
-      const ok = await own.waitText(page, /plhapi-before-restart[\s\S]*Stub reply/i, 60000); await own.idle(page);
-      check('(e) layer OFF: Astra answers in the office window', ok, (await own.text(page)).replace(/\s+/g, ' ').slice(-120));
-      check('(e) layer OFF: no page errors / 5xx', !errors.length, errors.slice(0, 3).join(' | '));
-    } finally { await browser.close(); }
-    console.log(office('stop', {}));
-
-    console.log(office('start', { ...gw, PL_LAYER: '1' }));
+    console.log(office('start', { ...gw }));
     const on = await until(async () => { const r = await roster(B); return ['main', 'ops', AGENT].every(id => r.some(x => (x.key || x.id) === id)) ? r : null; }, 90000, 1500) || await roster(B);
     const kinds = Object.fromEntries(on.map(r => [r.key || r.id, r.providerKind]));
     const layerOn = (await api(B, '/api/office/provider-layer')).body;
-    check('(e) restarted with the layer ON: running, roster keeps Astra beside main + ops', layerOn?.running === true && kinds[AGENT] === 'hermes' && kinds.main === 'openclaw' && kinds.ops === 'openclaw', `${JSON.stringify(kinds)} running ${layerOn?.running}`);
+    check('(e) the layer: running, roster has Astra beside main + ops', layerOn?.running === true && kinds[AGENT] === 'hermes' && kinds.main === 'openclaw' && kinds.ops === 'openclaw', `${JSON.stringify(kinds)} running ${layerOn?.running}`);
     ({ browser, page, errors } = await browse(B));
     try {
       const gate = await page.evaluate(i => window.voPL.isLayerAgent(i), AGENT);

@@ -1,0 +1,365 @@
+{
+  "about": "My Virtual Office soundtrack v2: piano with soft 16-bit/8-bit retro sounds, three loops per clock phase. Generated once, offline, with the ElevenLabs music model (instrumental), made seamless by tools in tmp/office-score-v2 (start/end matched, 1 s equal-power crossfade, -20 dBFS RMS). No credential in the app; no generation at playback.",
+  "tracks": [
+    {
+      "id": "pixel-sunrise",
+      "title": "Pixel Sunrise",
+      "phase": "dawn",
+      "bpm": 58,
+      "file": "pixel-sunrise.mp3",
+      "bytes": 1689697,
+      "sha256": "cf4c7b39a069e61603ab328586c0f2dd3f6585f4da2eb84f37ce5c5e9d790286",
+      "seconds": 70.33,
+      "model": "ElevenLabs music_v2_5",
+      "songId": "RsYxfRHvMWVOOEnYqPGG",
+      "generated": "2026-12-07T17:49:16-0500",
+      "prompt": "Instrumental background music for a calm office, to work to all day. Seamless loop: steady texture from the first second to the last, no intro, no build-up, no ending, no fade-out, no big climax. Warm, soft, low dynamics, nothing sharp or busy. Relaxing background music: a warm acoustic piano leads, with soft retro video game sounds from 16-bit and 8-bit consoles around it (rounded square-wave and triangle-wave melodies, gentle pulse-wave arpeggios, chiptune bass, twinkling bit-crushed bells). The chip sounds are soft, low-pass filtered and pleasant, never harsh or loud; the piano stays the heart of it. Calm enough to work to all day. Very calm and peaceful, slow and spacious, gentle dynamics, no drums. Hopeful sunrise: slow rising felt-piano arpeggios in a major key, a soft triangle-wave melody answering, music-box chip sparkles like the first light over a pixel-art village. Around 58 BPM.",
+      "loop": {
+        "sourceStart": 8.53,
+        "sourceEnd": 78.86,
+        "crossfade": 1.0,
+        "match": 0.975
+      }
+    },
+    {
+      "id": "kettle-steam",
+      "title": "Kettle Steam",
+      "phase": "dawn",
+      "bpm": 62,
+      "file": "kettle-steam.mp3",
+      "bytes": 1860850,
+      "sha256": "e1cd8421a5fb926f109d472a010db2154725d40487c35156d374daaa462eca77",
+      "seconds": 77.45,
+      "model": "ElevenLabs music_v2_5",
+      "songId": "JGXpbsRiZTAYZvikwpBD",
+      "generated": "2026-12-07T17:49:33-0500",
+      "prompt": "Instrumental background music for a calm office, to work to all day. Seamless loop: steady texture from the first second to the last, no intro, no build-up, no ending, no fade-out, no big climax. Warm, soft, low dynamics, nothing sharp or busy. Relaxing background music: a warm acoustic piano leads, with soft retro video game sounds from 16-bit and 8-bit consoles around it (rounded square-wave and triangle-wave melodies, gentle pulse-wave arpeggios, chiptune bass, twinkling bit-crushed bells). The chip sounds are soft, low-pass filtered and pleasant, never harsh or loud; the piano stays the heart of it. Calm enough to work to all day. Very calm and peaceful, slow and spacious, gentle dynamics, no drums. Quiet early morning in a cozy room: gentle piano chords over a warm pad, a slow pulse-wave arpeggio like a soft music box, a calm 8-bit lullaby melody now and then. Around 62 BPM.",
+      "loop": {
+        "sourceStart": 0.29,
+        "sourceEnd": 77.74,
+        "crossfade": 1.0,
+        "match": 0.98
+      }
+    },
+    {
+      "id": "save-point",
+      "title": "Save Point",
+      "phase": "dawn",
+      "bpm": 64,
+      "file": "save-point.mp3",
+      "bytes": 1441426,
+      "sha256": "040b3bcaf6b16779c14d184891bae00193270c65278f9688cc59ac0759f5d554",
+      "seconds": 59.99,
+      "model": "ElevenLabs music_v2_5",
+      "songId": "8CZluv2xewIehNxTZDke",
+      "generated": "2026-12-07T17:49:50-0500",
+      "prompt": "Instrumental background music for a calm office, to work to all day. Seamless loop: steady texture from the first second to the last, no intro, no build-up, no ending, no fade-out, no big climax. Warm, soft, low dynamics, nothing sharp or busy. Relaxing background music: a warm acoustic piano leads, with soft retro video game sounds from 16-bit and 8-bit consoles around it (rounded square-wave and triangle-wave melodies, gentle pulse-wave arpeggios, chiptune bass, twinkling bit-crushed bells). The chip sounds are soft, low-pass filtered and pleasant, never harsh or loud; the piano stays the heart of it. Calm enough to work to all day. Calm, with a light, gently playful lilt; very soft percussion only. The calm of a save point in a retro game: Rhodes and piano chords, a soft flute-like square-wave lead, a faint shaker, warm and reassuring. Around 64 BPM.",
+      "loop": {
+        "sourceStart": 3.1,
+        "sourceEnd": 63.09,
+        "crossfade": 1.0,
+        "match": 0.992
+      }
+    },
+    {
+      "id": "coffee-quest",
+      "title": "Coffee Quest",
+      "phase": "morning",
+      "bpm": 74,
+      "file": "coffee-quest.mp3",
+      "bytes": 1869000,
+      "sha256": "852c74e10769c21994417c5cc52d06c1d1c5e4b6ae3a71e2dde426ebe5832801",
+      "seconds": 77.82,
+      "model": "ElevenLabs music_v2_5",
+      "songId": "xw2bnCSL14DgqOaFWlrz",
+      "generated": "2026-12-07T17:50:06-0500",
+      "prompt": "Instrumental background music for a calm office, to work to all day. Seamless loop: steady texture from the first second to the last, no intro, no build-up, no ending, no fade-out, no big climax. Warm, soft, low dynamics, nothing sharp or busy. Relaxing background music: a warm acoustic piano leads, with soft retro video game sounds from 16-bit and 8-bit consoles around it (rounded square-wave and triangle-wave melodies, gentle pulse-wave arpeggios, chiptune bass, twinkling bit-crushed bells). The chip sounds are soft, low-pass filtered and pleasant, never harsh or loud; the piano stays the heart of it. Calm enough to work to all day. Still relaxed background music, but with a hint of fun and a gentle bounce, cozy and smiling; soft light percussion. A bright gentle morning: piano trio feel with brushed drums and upright bass, a soft chiptune lead answering the piano, a little 16-bit town theme charm, major key. Around 74 BPM.",
+      "loop": {
+        "sourceStart": 0.64,
+        "sourceEnd": 78.45,
+        "crossfade": 1.0,
+        "match": 0.954
+      }
+    },
+    {
+      "id": "inbox-meadow",
+      "title": "Inbox Meadow",
+      "phase": "morning",
+      "bpm": 68,
+      "file": "inbox-meadow.mp3",
+      "bytes": 2034512,
+      "sha256": "fd005e918482991cee02dc86bc5a9e09b3aeab18576f038efca7b1e2a42ed89c",
+      "seconds": 84.71,
+      "model": "ElevenLabs music_v2_5",
+      "songId": "daYflZRnFRqk8A7BUrrV",
+      "generated": "2026-12-07T17:50:22-0500",
+      "prompt": "Instrumental background music for a calm office, to work to all day. Seamless loop: steady texture from the first second to the last, no intro, no build-up, no ending, no fade-out, no big climax. Warm, soft, low dynamics, nothing sharp or busy. Relaxing background music: a warm acoustic piano leads, with soft retro video game sounds from 16-bit and 8-bit consoles around it (rounded square-wave and triangle-wave melodies, gentle pulse-wave arpeggios, chiptune bass, twinkling bit-crushed bells). The chip sounds are soft, low-pass filtered and pleasant, never harsh or loud; the piano stays the heart of it. Calm enough to work to all day. Very calm and peaceful, slow and spacious, gentle dynamics, no drums. Open and airy: piano with vibraphone, slow soft chip arpeggios like a peaceful meadow in a 16-bit game, light and spacious, major key. Around 68 BPM.",
+      "loop": {
+        "sourceStart": 1.38,
+        "sourceEnd": 86.09,
+        "crossfade": 1.0,
+        "match": 0.97
+      }
+    },
+    {
+      "id": "little-victories",
+      "title": "Little Victories",
+      "phase": "morning",
+      "bpm": 78,
+      "file": "little-victories.mp3",
+      "bytes": 1773709,
+      "sha256": "946f7b94d879b8d690b32fb152d1598d14344a687dd31a7bb1286aff26dbca55",
+      "seconds": 73.84,
+      "model": "ElevenLabs music_v2_5",
+      "songId": "hSef6mMcH5TaW20ikLhF",
+      "generated": "2026-12-07T17:50:39-0500",
+      "prompt": "Instrumental background music for a calm office, to work to all day. Seamless loop: steady texture from the first second to the last, no intro, no build-up, no ending, no fade-out, no big climax. Warm, soft, low dynamics, nothing sharp or busy. Relaxing background music: a warm acoustic piano leads, with soft retro video game sounds from 16-bit and 8-bit consoles around it (rounded square-wave and triangle-wave melodies, gentle pulse-wave arpeggios, chiptune bass, twinkling bit-crushed bells). The chip sounds are soft, low-pass filtered and pleasant, never harsh or loud; the piano stays the heart of it. Calm enough to work to all day. Still relaxed background music, but with a hint of fun and a gentle bounce, cozy and smiling; soft light percussion. Light and bouncy but soft: playful piano melody, a gentle retro drum machine tick, a soft square-wave hook that smiles, a chip bass line, like a cheerful little shop theme turned down low. Around 78 BPM.",
+      "loop": {
+        "sourceStart": 3.31,
+        "sourceEnd": 77.15,
+        "crossfade": 1.0,
+        "match": 0.99
+      }
+    },
+    {
+      "id": "lunch-at-the-inn",
+      "title": "Lunch at the Inn",
+      "phase": "midday",
+      "bpm": 72,
+      "file": "lunch-at-the-inn.mp3",
+      "bytes": 1921667,
+      "sha256": "2c9d5fe0968371f082df2cb76e0179beff909502b7a5f855d2db2ce6664ca8c7",
+      "seconds": 79.99,
+      "model": "ElevenLabs music_v2_5",
+      "songId": "lKeTcm8PSsp0yCnPYmHC",
+      "generated": "2026-12-07T17:50:54-0500",
+      "prompt": "Instrumental background music for a calm office, to work to all day. Seamless loop: steady texture from the first second to the last, no intro, no build-up, no ending, no fade-out, no big climax. Warm, soft, low dynamics, nothing sharp or busy. Relaxing background music: a warm acoustic piano leads, with soft retro video game sounds from 16-bit and 8-bit consoles around it (rounded square-wave and triangle-wave melodies, gentle pulse-wave arpeggios, chiptune bass, twinkling bit-crushed bells). The chip sounds are soft, low-pass filtered and pleasant, never harsh or loud; the piano stays the heart of it. Calm enough to work to all day. Calm, with a light, gently playful lilt; very soft percussion only. Warm midday jazz: Rhodes chords and acoustic piano, soft upright bass doubled by a chip bass, gentle bossa groove, a square-wave melody and the piano taking turns, like the inn of a 16-bit adventure game. Around 72 BPM.",
+      "loop": {
+        "sourceStart": 3.59,
+        "sourceEnd": 83.58,
+        "crossfade": 1.0,
+        "match": 0.971
+      }
+    },
+    {
+      "id": "sunlit-sprites",
+      "title": "Sunlit Sprites",
+      "phase": "midday",
+      "bpm": 76,
+      "file": "sunlit-sprites.mp3",
+      "bytes": 1820728,
+      "sha256": "52923f50ffb5e204dcf66d5abae6ba8890d61cecd6fc6cc439cbcbde3398125d",
+      "seconds": 75.79,
+      "model": "ElevenLabs music_v2_5",
+      "songId": "WZAua1cL5jWQ2cjkrJHE",
+      "generated": "2026-12-07T17:51:11-0500",
+      "prompt": "Instrumental background music for a calm office, to work to all day. Seamless loop: steady texture from the first second to the last, no intro, no build-up, no ending, no fade-out, no big climax. Warm, soft, low dynamics, nothing sharp or busy. Relaxing background music: a warm acoustic piano leads, with soft retro video game sounds from 16-bit and 8-bit consoles around it (rounded square-wave and triangle-wave melodies, gentle pulse-wave arpeggios, chiptune bass, twinkling bit-crushed bells). The chip sounds are soft, low-pass filtered and pleasant, never harsh or loud; the piano stays the heart of it. Calm enough to work to all day. Still relaxed background music, but with a hint of fun and a gentle bounce, cozy and smiling; soft light percussion. Sunny and playful: piano with plucky pulse-wave arpeggios and sparkling chip bells, light soft percussion, a bright major key, cozy and smiling. Around 76 BPM.",
+      "loop": {
+        "sourceStart": 1.82,
+        "sourceEnd": 77.61,
+        "crossfade": 1.0,
+        "match": 0.964
+      }
+    },
+    {
+      "id": "courtyard-fountain",
+      "title": "Courtyard Fountain",
+      "phase": "midday",
+      "bpm": 66,
+      "file": "courtyard-fountain.mp3",
+      "bytes": 2095958,
+      "sha256": "dcb34bb79432dffc63d6b78f3c36c8ddcc823eb82e1a42b9c06260cbd2b83f87",
+      "seconds": 87.26,
+      "model": "ElevenLabs music_v2_5",
+      "songId": "qf2uUweUdAaiUR9Zvr9W",
+      "generated": "2026-12-07T17:51:29-0500",
+      "prompt": "Instrumental background music for a calm office, to work to all day. Seamless loop: steady texture from the first second to the last, no intro, no build-up, no ending, no fade-out, no big climax. Warm, soft, low dynamics, nothing sharp or busy. Relaxing background music: a warm acoustic piano leads, with soft retro video game sounds from 16-bit and 8-bit consoles around it (rounded square-wave and triangle-wave melodies, gentle pulse-wave arpeggios, chiptune bass, twinkling bit-crushed bells). The chip sounds are soft, low-pass filtered and pleasant, never harsh or loud; the piano stays the heart of it. Calm enough to work to all day. Very calm and peaceful, slow and spacious, gentle dynamics, no drums. A calm courtyard at noon: flowing piano with harp-like chiptune arpeggios and a soft warm pad, gentle and bright, like water in a pixel-art garden. Around 66 BPM.",
+      "loop": {
+        "sourceStart": 3.89,
+        "sourceEnd": 91.15,
+        "crossfade": 1.0,
+        "match": 0.985
+      }
+    },
+    {
+      "id": "deep-work-dungeon",
+      "title": "Deep Work Dungeon",
+      "phase": "afternoon",
+      "bpm": 64,
+      "file": "deep-work-dungeon.mp3",
+      "bytes": 1975585,
+      "sha256": "01728a1f3e14fe46004876b49b5419d77c916eec81f865508ac655a871f7099d",
+      "seconds": 82.25,
+      "model": "ElevenLabs music_v2_5",
+      "songId": "0Tv04lHg3lgCjyL59OfW",
+      "generated": "2026-12-07T17:51:45-0500",
+      "prompt": "Instrumental background music for a calm office, to work to all day. Seamless loop: steady texture from the first second to the last, no intro, no build-up, no ending, no fade-out, no big climax. Warm, soft, low dynamics, nothing sharp or busy. Relaxing background music: a warm acoustic piano leads, with soft retro video game sounds from 16-bit and 8-bit consoles around it (rounded square-wave and triangle-wave melodies, gentle pulse-wave arpeggios, chiptune bass, twinkling bit-crushed bells). The chip sounds are soft, low-pass filtered and pleasant, never harsh or loud; the piano stays the heart of it. Calm enough to work to all day. Very calm and peaceful, slow and spacious, gentle dynamics, no drums. Steady and focused: a gentle repeating piano figure, a soft triangle-wave bass, a quiet chip pad, warm dorian mood, like a calm puzzle room in a retro game, good for concentration. Around 64 BPM.",
+      "loop": {
+        "sourceStart": 0.55,
+        "sourceEnd": 82.8,
+        "crossfade": 1.0,
+        "match": 0.974
+      }
+    },
+    {
+      "id": "paper-planes",
+      "title": "Paper Planes",
+      "phase": "afternoon",
+      "bpm": 72,
+      "file": "paper-planes.mp3",
+      "bytes": 1441428,
+      "sha256": "e0a47f2923f7e1cac6f00741a441143a51f08227ba6a495fccc9b74e28738e7b",
+      "seconds": 60.0,
+      "model": "ElevenLabs music_v2_5",
+      "songId": "4hYxlhE6OiWS8NdP6K66",
+      "generated": "2026-12-07T17:52:01-0500",
+      "prompt": "Instrumental background music for a calm office, to work to all day. Seamless loop: steady texture from the first second to the last, no intro, no build-up, no ending, no fade-out, no big climax. Warm, soft, low dynamics, nothing sharp or busy. Relaxing background music: a warm acoustic piano leads, with soft retro video game sounds from 16-bit and 8-bit consoles around it (rounded square-wave and triangle-wave melodies, gentle pulse-wave arpeggios, chiptune bass, twinkling bit-crushed bells). The chip sounds are soft, low-pass filtered and pleasant, never harsh or loud; the piano stays the heart of it. Calm enough to work to all day. Still relaxed background music, but with a hint of fun and a gentle bounce, cozy and smiling; soft light percussion. Light afternoon breeze: piano melody with a soft chiptune whistle lead and a light brushed groove, gentle and playful, major key. Around 72 BPM.",
+      "loop": {
+        "sourceStart": 3.59,
+        "sourceEnd": 63.59,
+        "crossfade": 1.0,
+        "match": 0.975
+      }
+    },
+    {
+      "id": "slow-afternoon",
+      "title": "Slow Afternoon",
+      "phase": "afternoon",
+      "bpm": 62,
+      "file": "slow-afternoon.mp3",
+      "bytes": 1685936,
+      "sha256": "8a8e7e45600c3b7cc22c33531706c11e96e5fd562e176162e05b960d7ce20ae5",
+      "seconds": 70.17,
+      "model": "ElevenLabs music_v2_5",
+      "songId": "pGsqlLHEcOPsjA18uRBC",
+      "generated": "2026-12-07T17:52:20-0500",
+      "prompt": "Instrumental background music for a calm office, to work to all day. Seamless loop: steady texture from the first second to the last, no intro, no build-up, no ending, no fade-out, no big climax. Warm, soft, low dynamics, nothing sharp or busy. Relaxing background music: a warm acoustic piano leads, with soft retro video game sounds from 16-bit and 8-bit consoles around it (rounded square-wave and triangle-wave melodies, gentle pulse-wave arpeggios, chiptune bass, twinkling bit-crushed bells). The chip sounds are soft, low-pass filtered and pleasant, never harsh or loud; the piano stays the heart of it. Calm enough to work to all day. Calm, with a light, gently playful lilt; very soft percussion only. A slow warm afternoon: Rhodes chords, felt-piano melody, soft chip bells, an easy relaxed swing, like a quiet afternoon in a 16-bit town. Around 62 BPM.",
+      "loop": {
+        "sourceStart": 0.31,
+        "sourceEnd": 70.48,
+        "crossfade": 1.0,
+        "match": 0.962
+      }
+    },
+    {
+      "id": "lantern-hour",
+      "title": "Lantern Hour",
+      "phase": "evening",
+      "bpm": 70,
+      "file": "lantern-hour.mp3",
+      "bytes": 1976834,
+      "sha256": "91113fa8ff2edba871ebd18af820fc08cd0c1ffe449b08567a9a8b75d5918a89",
+      "seconds": 82.29,
+      "model": "ElevenLabs music_v2_5",
+      "songId": "ABy409LRkzDxyy8zMdAy",
+      "generated": "2026-12-07T17:43:14-0500",
+      "prompt": "Instrumental background music for a calm office, to work to all day. Seamless loop: steady texture from the first second to the last, no intro, no build-up, no ending, no fade-out, no big climax. Warm, soft, low dynamics, nothing sharp or busy. Relaxing piano and retro video game music fusion: a warm acoustic piano plays the melody together with clearly audible 16-bit and 8-bit game console sounds: soft rounded square-wave lead answering the piano, gentle pulse-wave arpeggios, a triangle-wave chiptune bass line, twinkling bit-crushed bell sparkles. Cozy, playful and calm, like the music of a peaceful town or a cozy cafe in a classic 16-bit game. The chip sounds are soft, low-pass filtered and pleasant, never harsh, shrill or loud. Warm golden evening mood, 70 BPM, mellow jazzy chords on Rhodes and piano, soft upright bass doubled by a chip bass, gentle bossa groove; the square-wave melody and the piano take turns, like a calm evening at the inn in a 16-bit adventure game.",
+      "loop": {
+        "sourceStart": 7.14,
+        "sourceEnd": 89.43,
+        "crossfade": 1.0,
+        "match": 0.988
+      }
+    },
+    {
+      "id": "harbor-lights",
+      "title": "Harbor Lights",
+      "phase": "evening",
+      "bpm": 66,
+      "file": "harbor-lights.mp3",
+      "bytes": 1398170,
+      "sha256": "d45d86d756f72b92ae2383de5c2f2494182f6b417a61cc957e72e05b48f9cf6b",
+      "seconds": 58.18,
+      "model": "ElevenLabs music_v2_5",
+      "songId": "VqyVrRVQZXnfeUvgzG2D",
+      "generated": "2026-12-07T17:52:37-0500",
+      "prompt": "Instrumental background music for a calm office, to work to all day. Seamless loop: steady texture from the first second to the last, no intro, no build-up, no ending, no fade-out, no big climax. Warm, soft, low dynamics, nothing sharp or busy. Relaxing background music: a warm acoustic piano leads, with soft retro video game sounds from 16-bit and 8-bit consoles around it (rounded square-wave and triangle-wave melodies, gentle pulse-wave arpeggios, chiptune bass, twinkling bit-crushed bells). The chip sounds are soft, low-pass filtered and pleasant, never harsh or loud; the piano stays the heart of it. Calm enough to work to all day. Calm, with a light, gently playful lilt; very soft percussion only. Warm evening jazz by the harbor: Rhodes and piano, soft upright bass with a chip bass under it, a gentle square-wave melody, golden and cozy, soft brushes. Around 66 BPM.",
+      "loop": {
+        "sourceStart": 8.46,
+        "sourceEnd": 66.65,
+        "crossfade": 1.0,
+        "match": 0.994
+      }
+    },
+    {
+      "id": "hearth-and-pixels",
+      "title": "Hearth and Pixels",
+      "phase": "evening",
+      "bpm": 60,
+      "file": "hearth-and-pixels.mp3",
+      "bytes": 1921668,
+      "sha256": "e6b4ef10dee30aa982462b5af9db4bae70706dc14b645dc47744ef82bcc7bd63",
+      "seconds": 79.99,
+      "model": "ElevenLabs music_v2_5",
+      "songId": "RueD0K0hqGN2ax2ZTSP3",
+      "generated": "2026-12-07T17:52:54-0500",
+      "prompt": "Instrumental background music for a calm office, to work to all day. Seamless loop: steady texture from the first second to the last, no intro, no build-up, no ending, no fade-out, no big climax. Warm, soft, low dynamics, nothing sharp or busy. Relaxing background music: a warm acoustic piano leads, with soft retro video game sounds from 16-bit and 8-bit consoles around it (rounded square-wave and triangle-wave melodies, gentle pulse-wave arpeggios, chiptune bass, twinkling bit-crushed bells). The chip sounds are soft, low-pass filtered and pleasant, never harsh or loud; the piano stays the heart of it. Calm enough to work to all day. Very calm and peaceful, slow and spacious, gentle dynamics, no drums. By the fire at home: soft piano with a warm pad, a tender triangle-wave melody and a little chip music box, cozy and peaceful, no drums. Around 60 BPM.",
+      "loop": {
+        "sourceStart": 5.33,
+        "sourceEnd": 85.32,
+        "crossfade": 1.0,
+        "match": 0.975
+      }
+    },
+    {
+      "id": "quiet-keys",
+      "title": "Quiet Keys",
+      "phase": "night",
+      "bpm": 60,
+      "file": "quiet-keys.mp3",
+      "bytes": 1921661,
+      "sha256": "e0af233e1c46f37cfac063c998dfa8ae9e92574cc9ac357bf11cf64e24a6bd50",
+      "seconds": 79.99,
+      "model": "ElevenLabs music_v2_5",
+      "songId": "5uMoHPI0jIt0RXo0XUTp",
+      "generated": "2026-12-07T17:43:29-0500",
+      "prompt": "Instrumental background music for a calm office, to work to all day. Seamless loop: steady texture from the first second to the last, no intro, no build-up, no ending, no fade-out, no big climax. Warm, soft, low dynamics, nothing sharp or busy. Relaxing piano and retro video game music fusion: a warm acoustic piano plays the melody together with clearly audible 16-bit and 8-bit game console sounds: soft rounded square-wave lead answering the piano, gentle pulse-wave arpeggios, a triangle-wave chiptune bass line, twinkling bit-crushed bell sparkles. Cozy, playful and calm, like the music of a peaceful town or a cozy cafe in a classic 16-bit game. The chip sounds are soft, low-pass filtered and pleasant, never harsh, shrill or loud. Calm late-night mood, 60 BPM, soft felt piano chords and a slow melody, no drums; a soft triangle-wave and pulse-wave lullaby melody and slow 8-bit arpeggios float above, like a quiet starry night scene in a retro game. Sleepy, peaceful, a little magical.",
+      "loop": {
+        "sourceStart": 4.24,
+        "sourceEnd": 84.23,
+        "crossfade": 1.0,
+        "match": 0.976
+      }
+    },
+    {
+      "id": "starfield-lullaby",
+      "title": "Starfield Lullaby",
+      "phase": "night",
+      "bpm": 54,
+      "file": "starfield-lullaby.mp3",
+      "bytes": 1873394,
+      "sha256": "92cb01cde1ebdae8c0a6f0f587d462a5c91f2ff9d0bd426cfca8013ded867d4d",
+      "seconds": 77.98,
+      "model": "ElevenLabs music_v2_5",
+      "songId": "we3UJoToxLwJUmmVFyPO",
+      "generated": "2026-12-07T17:53:13-0500",
+      "prompt": "Instrumental background music for a calm office, to work to all day. Seamless loop: steady texture from the first second to the last, no intro, no build-up, no ending, no fade-out, no big climax. Warm, soft, low dynamics, nothing sharp or busy. Relaxing background music: a warm acoustic piano leads, with soft retro video game sounds from 16-bit and 8-bit consoles around it (rounded square-wave and triangle-wave melodies, gentle pulse-wave arpeggios, chiptune bass, twinkling bit-crushed bells). The chip sounds are soft, low-pass filtered and pleasant, never harsh or loud; the piano stays the heart of it. Calm enough to work to all day. Very calm and peaceful, slow and spacious, gentle dynamics, no drums. A very quiet night: soft felt piano, a slow triangle-wave lullaby and gentle 8-bit arpeggios floating above, like a starry sky in a retro game, sleepy and peaceful. Around 54 BPM.",
+      "loop": {
+        "sourceStart": 10.6,
+        "sourceEnd": 88.58,
+        "crossfade": 1.0,
+        "match": 0.967
+      }
+    },
+    {
+      "id": "moonlit-terminal",
+      "title": "Moonlit Terminal",
+      "phase": "night",
+      "bpm": 58,
+      "file": "moonlit-terminal.mp3",
+      "bytes": 1689700,
+      "sha256": "a34b2e96ef049abe8ecb3851d2857a5ac477ff2b4141cf035706fe90da1222f8",
+      "seconds": 70.33,
+      "model": "ElevenLabs music_v2_5",
+      "songId": "G4PLXaeMsy6wy9yFAi4H",
+      "generated": "2026-12-07T17:53:36-0500",
+      "prompt": "Instrumental background music for a calm office, to work to all day. Seamless loop: steady texture from the first second to the last, no intro, no build-up, no ending, no fade-out, no big climax. Warm, soft, low dynamics, nothing sharp or busy. Relaxing background music: a warm acoustic piano leads, with soft retro video game sounds from 16-bit and 8-bit consoles around it (rounded square-wave and triangle-wave melodies, gentle pulse-wave arpeggios, chiptune bass, twinkling bit-crushed bells). The chip sounds are soft, low-pass filtered and pleasant, never harsh or loud; the piano stays the heart of it. Calm enough to work to all day. Very calm and peaceful, slow and spacious, gentle dynamics, no drums. Late night in a quiet office: soft Rhodes and felt piano, distant echoing chip notes, warm and calm, a little magical, no drums. Around 58 BPM.",
+      "loop": {
+        "sourceStart": 9.11,
+        "sourceEnd": 79.45,
+        "crossfade": 1.0,
+        "match": 0.986
+      }
+    }
+  ]
+}

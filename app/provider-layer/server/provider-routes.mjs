@@ -153,6 +153,7 @@ export function addProviderRoutes(router, d) {
   router.add({ method: 'POST', path: '/api/providers/watch', cap: 'chat.use', handler: ({ P, body }) => chatCall(() => d.chat.watch(P, body.agent, body.session, body.on !== false)) });
   // what the agent asks the person (Agent Providers: its questions), and the slash commands it takes
   router.add({ method: 'POST', path: '/api/providers/questions', cap: 'chat.use', handler: ({ P, body }) => chatCall(() => d.chat.answer(P, body.run, body.question, { answers: body.answers ?? null, cancel: body.cancel === true })) });
+  router.add({ method: 'GET', path: '/api/providers/permissions', cap: 'chat.use', handler: ({ P, url }) => chatCall(() => d.chat.permissions(P, need(qnum(url, 'agent'), 'agent'), qnum(url, 'session'))) });
   router.add({ method: 'GET', path: '/api/providers/commands', cap: 'chat.use', handler: ({ P, url }) => chatCall(() => d.chat.commands(P, need(qnum(url, 'agent'), 'agent'), qnum(url, 'session'))) });
   // approvals waiting on visitors' runs of the agents this account owns (C129)
   router.add({ method: 'GET', path: '/api/providers/approvals', cap: 'chat.use', handler: ({ P }) => chatCall(() => d.chat.pendingApprovals(P)) });

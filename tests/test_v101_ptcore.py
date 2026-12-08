@@ -99,7 +99,7 @@ class CacheHeaderTests(unittest.TestCase):
         return res.status, out, body
 
     def test_pages_are_gzipped_and_revalidated(self):
-        for page in ("/", "/providers.html"):
+        for page in ("/", "/setup.html"):
             status, headers, body = self.get(page, {"Accept-Encoding": "gzip, deflate, br"})
             self.assertEqual(200, status, page)
             self.assertEqual("gzip", headers.get("content-encoding"), page)

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0a0a0b" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="description" content="Your personal AI radio station." />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Host-Caster" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="icon" type="image/svg+xml" href="./logo.svg" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <title>Host-Caster</title>
+    <script>
+      // Apply the last known theme before first paint (the real value lives in IndexedDB settings).
+      (function () {
+        try {
+          // once: the key from before the rename to Host-Caster (the database moves in core/db/legacy.ts)
+          var legacy = localStorage.getItem('airwave.theme');
+          if (legacy !== null) {
+            if (localStorage.getItem('hostcaster.theme') === null) localStorage.setItem('hostcaster.theme', legacy);
+            localStorage.removeItem('airwave.theme');
+          }
+          var pref = localStorage.getItem('hostcaster.theme') || 'dark';
+          var light = pref === 'light' || (pref === 'system' && matchMedia('(prefers-color-scheme: light)').matches);
+          document.documentElement.dataset.theme = light ? 'light' : 'dark';
+        } catch (e) {}
+      })();
+    </script>
+    <style>html[data-theme=dark]{background:#0a0a0b}html[data-theme=light]{background:#f3f3f4}</style>
+    <script type="module" crossorigin src="./assets/index-bHZOpzJq.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/rolldown-runtime-XKyaHtl9.js">
+    <link rel="modulepreload" crossorigin href="./assets/dist-BgWkr7jk.js">
+    <link rel="modulepreload" crossorigin href="./assets/preload-helper-CRzLMJPS.js">
+    <link rel="modulepreload" crossorigin href="./assets/esm-BifNwZiU.js">
+    <link rel="modulepreload" crossorigin href="./assets/desktop-bqiVGJZK.js">
+    <link rel="modulepreload" crossorigin href="./assets/office-2e0aIs0-.js">
+    <link rel="modulepreload" crossorigin href="./assets/http-CpRdh-Os.js">
+    <link rel="modulepreload" crossorigin href="./assets/db-HvANiwvu.js">
+    <link rel="modulepreload" crossorigin href="./assets/kv-DPuN54j8.js">
+    <link rel="modulepreload" crossorigin href="./assets/text-Bk2HPnbr.js">
+    <link rel="modulepreload" crossorigin href="./assets/brains-JvkbFVG1.js">
+    <link rel="modulepreload" crossorigin href="./assets/files-CeSOBuJl.js">
+    <link rel="modulepreload" crossorigin href="./assets/url-C9KyovOu.js">
+    <link rel="modulepreload" crossorigin href="./assets/artwork-CM19qi9O.js">
+    <link rel="modulepreload" crossorigin href="./assets/components-Cu4dcymG.js">
+    <link rel="modulepreload" crossorigin href="./assets/adapter-Qu9C4Y9g.js">
+    <link rel="modulepreload" crossorigin href="./assets/live-D1zmIj0f.js">
+    <link rel="modulepreload" crossorigin href="./assets/time-CvyMTqpD.js">
+    <link rel="modulepreload" crossorigin href="./assets/local-BwL3ETI7.js">
+    <link rel="modulepreload" crossorigin href="./assets/status-BezZsSNA.js">
+    <link rel="modulepreload" crossorigin href="./assets/route-CYBM_ePa.js">
+    <link rel="modulepreload" crossorigin href="./assets/json-BIFoUWXQ.js">
+    <link rel="modulepreload" crossorigin href="./assets/cards-0MOkv60P.js">
+    <link rel="modulepreload" crossorigin href="./assets/headsup-D0I4uTmf.js">
+    <link rel="modulepreload" crossorigin href="./assets/videoWindow-NgJCydfI.js">
+    <link rel="modulepreload" crossorigin href="./assets/group-D-Mbs0MQ.js">
+    <link rel="modulepreload" crossorigin href="./assets/context-BCvPK205.js">
+    <link rel="modulepreload" crossorigin href="./assets/hosts-_dSNxXQm.js">
+    <link rel="modulepreload" crossorigin href="./assets/library-DafAC5D9.js">
+    <link rel="modulepreload" crossorigin href="./assets/errors-BYU7Y3ZJ.js">
+    <link rel="modulepreload" crossorigin href="./assets/player-BsUCaVcE.js">
+    <link rel="modulepreload" crossorigin href="./assets/adapter-DXZYzBOA.js">
+    <link rel="modulepreload" crossorigin href="./assets/journal-DgdbPn7z.js">
+    <link rel="modulepreload" crossorigin href="./assets/memory-DXWI-xaK.js">
+    <link rel="modulepreload" crossorigin href="./assets/provider-BaQN4MEQ.js">
+    <link rel="modulepreload" crossorigin href="./assets/copies-BAbVyH-W.js">
+    <link rel="modulepreload" crossorigin href="./assets/radio-Jxbkb_V6.js">
+    <link rel="modulepreload" crossorigin href="./assets/devices-CmcRGfQv.js">
+    <link rel="modulepreload" crossorigin href="./assets/check-Cos-dtD8.js">
+    <link rel="modulepreload" crossorigin href="./assets/activity-BIuFzuKu.js">
+    <link rel="modulepreload" crossorigin href="./assets/metadata-DjmMZHEC.js">
+    <link rel="modulepreload" crossorigin href="./assets/tracks-Dduxi59k.js">
+    <link rel="modulepreload" crossorigin href="./assets/serving-JWYJil7m.js">
+    <link rel="modulepreload" crossorigin href="./assets/actions-4slf1BO5.js">
+    <link rel="modulepreload" crossorigin href="./assets/smartphone-CwXJlBGD.js">
+    <link rel="modulepreload" crossorigin href="./assets/heart-CAar_gML.js">
+    <link rel="modulepreload" crossorigin href="./assets/list-music-RvQuhNe1.js">
+    <link rel="modulepreload" crossorigin href="./assets/call-CrcVpXIi.js">
+    <link rel="modulepreload" crossorigin href="./assets/globe-Dbn_2D95.js">
+    <link rel="modulepreload" crossorigin href="./assets/monitor-x3sxFGDv.js">
+    <link rel="modulepreload" crossorigin href="./assets/icons-Br3lOj5E.js">
+    <link rel="stylesheet" crossorigin href="./assets/components-8f8Q-4Hw.css">
+    <link rel="stylesheet" crossorigin href="./assets/index-CrczjIWM.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

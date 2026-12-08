@@ -1,6 +1,6 @@
 """The office's own providers for the copied chat window (unify WP-A, .work/unify/DESIGN.md 3.1).
 
-Codex (app-server and exec), Claude Code, OpenCode, Antigravity, Hermes API-server agents and extension providers keep
+Claude Code, OpenCode, Antigravity, Hermes API-server agents and extension providers keep
 running through their existing office code paths in app/server.py. This module is the one place that runs them for the
 copied window and speaks the provider layer's event vocabulary (provider-layer/server/providers/bus.js EVENT_SPEC):
 run.start, run.delta {text | thinking, replace}, tool.start/update/end, approval.requested/resolved, usage.update and
@@ -38,6 +38,8 @@ import threading
 import time
 import urllib.parse
 import uuid
+
+from provider_layer_ids import LAYER_ONLY_KINDS
 
 PREFIX = "/api/office-bridge/"
 PRINCIPAL_HEADER = "X-VO-Principal"
@@ -410,7 +412,7 @@ class Translator:
 
 # ── the office's native streams, read by the bridge only ────────────────────
 class BufferStream:
-    """Codex app-server and Hermes API runs: server.py's `meta.runtime` buffer (condition, events, done)."""
+    """Hermes API runs: server.py's `meta.runtime` buffer (condition, events, done)."""
 
     def __init__(self, runtime):
         self.runtime = runtime
@@ -489,7 +491,7 @@ class QueueStream:
 
 
 class CallStream:
-    """A provider path that answers in one call (Codex exec, Hermes' messaging fallback): run in a thread, its answer
+    """A provider path that answers in one call (Hermes' messaging fallback): run in a thread, its answer
     is one terminal snapshot."""
 
     def __init__(self, fn, body):
@@ -598,7 +600,7 @@ class BridgeError(Exception):
 # ── the bridge ───────────────────────────────────────────────────────────────
 class Bridge:
     """Routes, runs and their records. `ops` reaches the office's provider code (ServerOps for server.py, a fake in
-    tests); `secret` returns the layer's boot secret (None while the layer is off: every call is refused)."""
+    tests); `secret` returns the layer's boot secret (None while the layer is not running: every call is refused)."""
 
     def __init__(self, ops, secret, watch_s=WATCH_S):
         self.ops = ops
@@ -619,7 +621,7 @@ class Bridge:
         while True:
             time.sleep(self.watch_s)
             if not (self.secret() if callable(self.secret) else self.secret):
-                self.signature = None   # (the layer is off: nothing to tell; it reads /agents again when it starts)
+                self.signature = None   # (the layer is not running: nothing to tell; it reads /agents again when it starts)
                 continue
             try:
                 signature = self._agents_signature(self.agents(cached=True))   # (never starts a discovery itself)
@@ -675,8 +677,8 @@ class Bridge:
 
     # runs
     def _lock_key(self, ref, session):
-        if ref["provider"] == "codex" or ref["transport"] == "sdk":
-            return f"{ref['provider']}:{ref['profile']}"   # (one turn per Codex profile; provider-runs reserve the same)
+        if ref["transport"] == "sdk":
+            return f"{ref['provider']}:{ref['profile']}"   # (one turn per profile: provider-runs reserve the same)
         return f"{ref['provider']}:{ref['profile']}:{session or uuid.uuid4().hex}"
 
     def _prune(self):
@@ -1045,7 +1047,7 @@ def _send(handler, status, payload):
     handler.wfile.write(data)
 
 
-PROVIDER_LABELS = {"codex": "Codex", "claude-code": "Claude Code", "opencode": "OpenCode", "antigravity": "Antigravity",
+PROVIDER_LABELS = {"claude-code": "Claude Code", "opencode": "OpenCode", "antigravity": "Antigravity",
                    "hermes": "Hermes"}
 
 
@@ -1055,18 +1057,17 @@ def office_caps(flags, provider, transport):
     layer's capability names. Model and effort pickers are not offered this round (the model shows read-only)."""
     flags = flags if isinstance(flags, dict) else {}
     on = lambda name: bool(flags.get(name))
-    app_server = provider == "codex" and transport == "app-server"
     caps = {
         "chat": on("chat"),
         "sessions": on("sessions"),
         "sessionCreate": on("sessions") and (on("sessionCreate") or on("sessions.create")),
         "sessionDelete": on("sessions") and (on("sessionDelete") or on("sessions.delete")),
         "stop": on("interrupt") or on("stop"),
-        "approvals": on("approvals") and (provider != "codex" or app_server),
+        "approvals": on("approvals"),
         "attachments": on("attachments"),
         "tools": on("tools"),
-        "streaming": on("streaming") and not (provider == "codex" and not app_server),
-        "context": provider in {"codex", "claude-code"} and (provider != "codex" or app_server),
+        "streaming": on("streaming"),
+        "context": provider == "claude-code",
         "models": False, "effort": False, "queue": False, "questions": False, "plan": False, "tasks": False,
         "browser": False, "files": False, "commands": False, "rewrite": False, "rewind": False, "branch": False,
         "archive": False, "presence": False,
@@ -1076,21 +1077,20 @@ def office_caps(flags, provider, transport):
 
 def describe_agent(row, ops):
     """{officeId, id, name, emoji, provider, transport, profile, model, caps} for a chattable office agent; None for
-    OpenClaw, the layer's own Hermes agents (pl- connections), Hermes serve agents and agents that cannot chat."""
+    OpenClaw, every agent of the provider layer's own connections (pl-<id>: Hermes, Codex...) and the kinds only it
+    connects (Codex), Hermes serve agents and agents that cannot chat: those chat in the layer's window directly."""
     if not isinstance(row, dict) or not row.get("id"):
         return None
     kind = str(row.get("providerKind") or "openclaw").strip().lower()
-    if kind == "openclaw":
+    if kind == "openclaw" or kind in LAYER_ONLY_KINDS or str(row.get("providerConnectionId") or "").startswith("pl-"):
         return None
     office_id = str(row.get("statusKey") or row.get("id"))
     if kind in {"claudecode", "claude"}:
         kind = "claude-code"
     if kind == "hermes":
-        if str(row.get("providerConnectionId") or "").startswith("pl-") or ops.is_serve_agent(row.get("id")):
+        if ops.is_serve_agent(row.get("id")):
             return None
         transport = "api" if row.get("apiAvailable") else "sdk"
-    elif kind == "codex":
-        transport = "app-server" if ops.codex_app_server() else "exec"
     elif kind == "claude-code":
         transport = "cli"
     else:
@@ -1115,7 +1115,7 @@ _DELIVERY_RE = re.compile(r"^\s*Message from [^\n]{1,200}? via [^\n]{1,200}?\.[ 
 
 def person_text(text):
     """What the person typed, not the office's delivery wrapper around it ("[A2A from=user ... isUser=true]",
-    "Message from X via Virtual Office Chat. ... Reply directly to the user. ..."): Codex and Claude Code keep the text
+    "Message from X via Virtual Office Chat. ... Reply directly to the user. ..."): Claude Code keeps the text
     they were sent, so their histories carry the wrapper (the old window unwraps it too). A note from another agent
     (an A2A header without isUser=true) is left whole. Returns (text, file names from the office's attachment note)."""
     value = str(text or "")
@@ -1223,10 +1223,6 @@ class ServerOps:
         if layer is not None and getattr(layer, "port", None):
             layer.call(layer.internal_principal(), "POST", "/api/pl/internal/office/sync", {}, timeout=10.0)
 
-    def codex_app_server(self):
-        provider = self._f("_codex_provider")()
-        return bool(provider and getattr(provider, "prefer_app_server", False))
-
     def models(self, ref):
         model = ref.get("model") or ""
         return {"models": [{"id": model, "label": model}] if model else [], "effort": [], "current": model or None,
@@ -1234,16 +1230,6 @@ class ServerOps:
 
     def start(self, ref, body):
         provider, transport = ref["provider"], ref["transport"]
-        if provider == "codex":
-            if transport == "app-server":
-                started = self._f("_handle_codex_run_start")(dict(body))
-                if started.get("ok"):
-                    meta = self._f("_get_codex_active_run")(started.get("runId")) or {}
-                    return {**started, "_streamObject": BufferStream(meta["runtime"]), "_stream": "app-server"}
-                if not started.get("fallback"):
-                    return started
-            return {"ok": True, "runId": "", "_stream": "exec",
-                    "_streamObject": CallStream(self._f("_handle_codex_chat"), dict(body))}
         if provider == "claude-code":
             started = self._f("_handle_claude_code_run_start")(dict(body))
             if started.get("ok"):
@@ -1271,8 +1257,6 @@ class ServerOps:
     def interrupt(self, ref, native_run_id, native_kind):
         body = {"agentId": ref["id"], "runId": native_run_id}
         provider = ref["provider"]
-        if provider == "codex":
-            return self._f("_handle_codex_interrupt")(body)
         if provider == "claude-code":
             return self._f("_handle_claude_code_interrupt")(body)
         if provider == "hermes" and ref["transport"] == "api":
@@ -1281,10 +1265,6 @@ class ServerOps:
 
     def respond_approval(self, ref, approval, approved):
         approval_id = str(approval.get("id") or approval.get("approval_id") or "")
-        if ref["provider"] == "codex":
-            return self._f("_handle_codex_approval_respond")({
-                "agentId": ref["id"], "approval_id": approval_id, "approval": approval,
-                "choice": "approve" if approved else "cancel"})
         if ref["provider"] == "hermes":
             return self._f("_handle_hermes_approval_respond")({
                 "agentId": ref["id"], "approval_id": approval_id, "approval": approval,
@@ -1311,9 +1291,6 @@ class ServerOps:
 
     def history(self, ref, session):
         provider, profile = ref["provider"], ref["profile"]
-        if provider == "codex":
-            usage = self._f("_get_codex_token_usage")(profile)
-            return {"messages": self._f("_load_codex_session_history")(profile, session), "tokenUsage": usage}
         if provider == "claude-code":
             return {"messages": self._f("_load_claude_code_session_history")(profile, session)}
         if provider == "hermes" and ref["transport"] == "api":

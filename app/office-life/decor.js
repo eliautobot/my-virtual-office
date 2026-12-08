@@ -288,22 +288,31 @@
         types.forEach(function (t) { (h.furniture(t) || []).forEach(function (f) { out.push(f); }); });
         return out;
     }
-    // Window glass rect as drawn (window 60x40; weather window 36x44 inside a 4 px sill).
+    // A window as drawn (v0.10: both kinds 44 x 52 from (x - 4, y - 4)): the plain window's sill top is at y + 41,
+    // the weather window's at y + 48. (The plain one was 60 x 40 before v0.10: its snow ran 22 px past the frame.)
     function windowRect(f) {
-        return f.type === 'interactiveWindow' ? { x: f.x - 4, y: f.y - 4, w: 44, h: 52 } : { x: f.x, y: f.y, w: 60, h: 40 };
+        return f.type === 'interactiveWindow' ? { x: f.x - 4, y: f.y - 4, w: 44, h: 52 } : { x: f.x - 4, y: f.y - 4, w: 44, h: 46 };
     }
-    function boardRects(h, spots) {
+    // The notice board and the whiteboards, each with the piece it is (item: null when unknown).
+    function boardPieces(h, spots) {
         var out = [];
-        if (spots.noticeBoard) out.push({ x: spots.noticeBoard.x, y: spots.noticeBoard.y, w: spots.noticeBoard.w, h: spots.noticeBoard.h });
+        if (spots.noticeBoard) out.push({ item: spots.noticeBoard.item || null, r: { x: spots.noticeBoard.x, y: spots.noticeBoard.y, w: spots.noticeBoard.w, h: spots.noticeBoard.h } });
         (h.furniture('whiteboard') || []).forEach(function (f) {
             if (spots.noticeBoard && spots.noticeBoard.item === f) return;
-            out.push({ x: f.x, y: f.y, w: 28, h: 40 });
+            out.push({ item: f, r: { x: f.x, y: f.y, w: 28, h: 40 } });
         });
         return out;
     }
 
     // ---- static drawing (world space, once per layer rebuild) ----
-    function px(ctx, c, x, y, w, hh) { ctx.fillStyle = c; ctx.fillRect(Math.round(x), Math.round(y), w, hh); }
+    function px(ctx, c, x, y, w, hh) { if (!ctx) return; ctx.fillStyle = c; ctx.fillRect(Math.round(x), Math.round(y), w, hh); }
+    // A long band on the wall (a window's snow, a banner). The turned 3D view draws each rect upright at its own centre,
+    // so one long rect would lie flat across the slanted wall (a white bar floating under the window): there it is
+    // drawn in 2 px columns, each placed on the wall, and the band follows the wall's slant.
+    function band(ctx, c, x, y, w, hh) {
+        if (!ctx.__billboard) { px(ctx, c, x, y, w, hh); return; }
+        for (var i = 0; i < w; i += 2) px(ctx, c, x + i, y, Math.min(2, w - i), hh);
+    }
     function blossoms(ctx, f, tall) {
         var pts = tall ? [[2, -4], [9, -11], [14, -2], [0, 6], [16, 4], [6, 2]] : [[2, -1], [8, -6], [13, 0], [5, 5], [11, 6], [16, 3]];
         pts.forEach(function (q, i) { px(ctx, i % 2 ? '#f8bbd0' : '#fce4ec', f.x + q[0], f.y + q[1], 2, 2); px(ctx, '#f06292', f.x + q[0] + 1, f.y + q[1] + 1, 1, 1); });
@@ -316,16 +325,16 @@
         px(ctx, '#c62828', f.x - 3, f.y + (tall ? 47 : 23), 2, 1);
     }
     function snowSill(ctx, r) {
-        px(ctx, '#ffffff', r.x - 2, r.y + r.h - 1, r.w + 4, 3);
-        for (var i = 0; i < r.w; i += 7) px(ctx, '#ffffff', r.x + i + 1, r.y + r.h - 3, 4, 2);
-        px(ctx, '#e3f2fd', r.x - 2, r.y + r.h + 2, r.w + 4, 1);
+        band(ctx, '#ffffff', r.x - 2, r.y + r.h - 1, r.w + 4, 3);
+        for (var i = 0; i < r.w; i += 7) band(ctx, '#ffffff', r.x + i + 1, r.y + r.h - 3, 4, 2);
+        band(ctx, '#e3f2fd', r.x - 2, r.y + r.h + 2, r.w + 4, 1);
         for (var j = 0; j < 4; j++) px(ctx, 'rgba(255,255,255,0.85)', r.x + 6 + j * (r.w / 4), r.y + 5 + (j % 2) * 9, 2, 2);
     }
     function sunGlint(ctx, r) {
         px(ctx, 'rgba(255,241,118,0.9)', r.x + r.w - 9, r.y + 4, 3, 3);
         px(ctx, 'rgba(255,249,196,0.85)', r.x + r.w - 12, r.y + 5, 2, 1);
         px(ctx, 'rgba(255,249,196,0.85)', r.x + r.w - 7, r.y + 9, 1, 2);
-        px(ctx, 'rgba(255,255,255,0.35)', r.x + 4, r.y + r.h - 8, 10, 2);
+        band(ctx, 'rgba(255,255,255,0.35)', r.x + 4, r.y + r.h - 8, 10, 2);
     }
     // A swag along the top of a wall item: pennants (garland) or bulbs (lights).
     function swag(ctx, r, kind, glow) {
@@ -350,8 +359,8 @@
     function ribbon(ctx, r, tint) {
         px(ctx, '#6d4c41', r.x - 4, r.y - 7, 2, 7);
         px(ctx, '#6d4c41', r.x + r.w + 2, r.y - 7, 2, 7);
-        px(ctx, tint, r.x - 2, r.y - 7, r.w + 4, 5);
-        px(ctx, 'rgba(255,255,255,0.45)', r.x - 2, r.y - 7, r.w + 4, 1);
+        band(ctx, tint, r.x - 2, r.y - 7, r.w + 4, 5);
+        band(ctx, 'rgba(255,255,255,0.45)', r.x - 2, r.y - 7, r.w + 4, 1);
         for (var x = r.x + 2; x < r.x + r.w - 1; x += 6) px(ctx, '#ffffff', x, r.y - 5, 2, 1);
     }
 
@@ -369,6 +378,23 @@
         var used = 0;
         function slot() { return slots[used++] || null; }
         var glow = [];
+        // Decor on a piece on the wall (the windows, the notice board, a whiteboard, the banner strip), one entry
+        // per piece. The 3D view builds it into the scene (VOStack.decorSink), depth-sorted, so a person walking
+        // past stands in front of it (drawn over the scene it covered their head); the classic view, and anything
+        // the 3D view does not take (a whiteboard standing in the room), draws it here, after the rest.
+        var wall = [];
+        function onWall(item, r, part, draw) {
+            var e = null;
+            for (var k = 0; k < wall.length && !e; k++) if (item ? wall[k].item === item : (!wall[k].item && wall[k].r === r)) e = wall[k];
+            if (!e) wall.push(e = { item: item || null, r: r, parts: [], draws: [], box: null });
+            var ax = e.item ? e.item.x : e.r.x, ay = e.item ? e.item.y : e.r.y;
+            e.parts.push(part + ':' + (r.x - ax) + ',' + (r.y - ay) + ',' + r.w + ',' + r.h);
+            e.draws.push(draw);
+            // what the drawing may touch: the rect and room round it (swags and ribbons hang above it, the fan and
+            // the snow's edge go below it)
+            var b = { x: r.x - 16, y: r.y - 16, x1: r.x + r.w + 16, y1: r.y + r.h + 24 };
+            e.box = e.box ? { x: Math.min(e.box.x, b.x), y: Math.min(e.box.y, b.y), x1: Math.max(e.box.x1, b.x1), y1: Math.max(e.box.y1, b.y1) } : b;
+        }
 
         // Seasons
         if (p.season === 'spring') plants.forEach(function (f) { blossoms(ctx, f, f.type === 'tallPlant'); });
@@ -377,23 +403,33 @@
         }
         if (p.season === 'summer') windows.forEach(function (f, i) {
             var r = windowRect(f);
-            sunGlint(ctx, r);
-            if (i < 3) sp.draw(ctx, 'decorFan', r.x + r.w - 8, r.y + r.h - 8, BIG);
+            onWall(f, r, 'glint', function (c) { sunGlint(c, r); });
+            if (i < 3) onWall(f, r, 'fan', function (c) { sp.draw(c, 'decorFan', r.x + r.w - 8, r.y + r.h - 8, BIG); });
         });
         if (p.season === 'winter') {
-            windows.forEach(function (f) { snowSill(ctx, windowRect(f)); });
+            windows.forEach(function (f) { var r = windowRect(f); onWall(f, r, 'snow', function (c) { snowSill(c, r); }); });
             var rack = slot();
             if (rack) sp.draw(ctx, 'decorCoatRack', rack.x, rack.y - 26, BIG);
         }
 
         // Holidays
-        var walls = windows.map(windowRect).concat(boardRects(h, spots));
-        if (p.holidays.indexOf('yearEndLights') >= 0) walls.forEach(function (r) { swag(ctx, r, 'lights', glow); });
-        if (p.holidays.indexOf('newYear') >= 0) walls.forEach(function (r) { swag(ctx, { x: r.x, y: r.y + 4, w: r.w, h: r.h }, 'garland'); });
-        if (p.holidays.indexOf('valentines') >= 0) boardRects(h, spots).forEach(function (r) {
-            sp.draw(ctx, 'heart', r.x + 6, r.y + r.h - 6);
-            sp.draw(ctx, 'heart', r.x + r.w - 7, r.y + 7, { tint: '#f06292' });
-            sp.draw(ctx, 'heart', r.x + r.w / 2, r.y + r.h / 2 + 2, { tint: '#ec407a' });
+        var boards = boardPieces(h, spots);
+        var walls = windows.map(function (f) { return { item: f, r: windowRect(f) }; }).concat(boards);
+        if (p.holidays.indexOf('yearEndLights') >= 0) walls.forEach(function (q) {
+            swag(null, q.r, 'lights', glow);   // (the glow points only: the bulbs are drawn with the piece's decor)
+            onWall(q.item, q.r, 'lights', function (c) { swag(c, q.r, 'lights', null); });
+        });
+        if (p.holidays.indexOf('newYear') >= 0) walls.forEach(function (q) {
+            var r = { x: q.r.x, y: q.r.y + 4, w: q.r.w, h: q.r.h };
+            onWall(q.item, r, 'garland', function (c) { swag(c, r, 'garland'); });
+        });
+        if (p.holidays.indexOf('valentines') >= 0) boards.forEach(function (q) {
+            var r = q.r;
+            onWall(q.item, r, 'hearts', function (c) {
+                sp.draw(c, 'heart', r.x + 6, r.y + r.h - 6);
+                sp.draw(c, 'heart', r.x + r.w - 7, r.y + 7, { tint: '#f06292' });
+                sp.draw(c, 'heart', r.x + r.w / 2, r.y + r.h / 2 + 2, { tint: '#ec407a' });
+            });
         });
         if (p.holidays.indexOf('earthDay') >= 0) (h.furniture('desk') || []).slice(0, 40).forEach(function (f) {
             sp.draw(ctx, 'decorSeedling', f.x - 27, f.y - 18, BIG);
@@ -430,7 +466,17 @@
         // Banner over the notice board, or on the top wall when there is none
         // (text in screen space, see drawScreen).
         if (!S.board && S.banner) S.board = topWallBoard(h);
-        if (S.banner && S.board) ribbon(ctx, S.board, S.banner.tint);
+        if (S.banner && S.board) {
+            var br = S.board, tint = S.banner.tint;
+            onWall(spots.noticeBoard ? spots.noticeBoard.item || null : null, br, 'ribbon' + tint, function (c) { ribbon(c, br, tint); });
+        }
+        var sink = root.VOStack && typeof root.VOStack.decorSink === 'function' ? root.VOStack.decorSink : null;
+        wall.forEach(function (e) {
+            var draw = function (c) { e.draws.forEach(function (fn) { fn(c); }); };
+            var box = { x: e.box.x, y: e.box.y, w: e.box.x1 - e.box.x, h: e.box.y1 - e.box.y };
+            if (sink && sink({ item: e.item, anchor: e.item ? null : { x: e.r.x, y: e.r.y }, box: box, key: (e.item ? e.item.type : 'wall') + '|' + e.parts.join('|'), draw: draw })) return;
+            draw(ctx);
+        });
 
         // Friday treat on the kitchen spot.
         if (p.friday && spots.kitchen) sp.draw(ctx, 'donutBox', spots.kitchen.x, spots.kitchen.y);

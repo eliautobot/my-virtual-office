@@ -17,7 +17,9 @@ export class HostError extends Error {
 /** The environment the helper gets: enough to run, nothing from the server's own environment. */
 export function minimalEnv(env = process.env, extra = {}) {
   const keep = {};
-  for (const k of ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TZ', 'TMPDIR']) if (env[k] !== undefined) keep[k] = env[k];
+  // (CODEX_HOME: where Codex keeps its home on this machine — Codex's own documented setting, no secret; the Codex adapter's
+  //  "this computer" connection reaches Codex's background service through it)
+  for (const k of ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TZ', 'TMPDIR', 'CODEX_HOME']) if (env[k] !== undefined) keep[k] = env[k];
   return { ...keep, NODE_ENV: env.NODE_ENV || 'production', ...extra };
 }
 

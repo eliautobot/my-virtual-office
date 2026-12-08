@@ -9,7 +9,12 @@ import { auth } from '../core/auth.js';
 import { getJSON } from '../core/net.js';
 import { bus } from '../core/state.js';
 // The office master scales speech independently of the effects and ambience buses.
-const level = () => globalThis.window?.VOSound?.master() ?? 1;
+/** (VO) Settings → Sound for an agent's voice, 0–1: General volume (0 with Mute) times the voice's own slider — 'office'
+ *  for the agents speaking around the office, 'chat' for the voice of the agent in the chat window. */
+export function voiceLevel(kind = 'chat') {
+  const S = globalThis.window?.VOSound;
+  return (S?.master?.() ?? 1) * (S?.voices?.(kind === 'office' ? 'office' : 'chat') ?? 1);
+}
 if(typeof window!=='undefined')window.addEventListener?.('vo:office-volume',()=>bus.emit('sound'));
 
 export const can = {
@@ -81,16 +86,16 @@ export async function speak(body, signal) {
 }
 
 // ------------------------------------------------------------------------------------------------ sound out
-let AC = null, OUT = null, VOL = null;   // OUT: what the agent says, measured (its orb and mouth); VOL: the Agents' voices volume
+let AC = null, OUTS = null;   // (VO) where agents' voices go out: { office, chat }, each at its own volume (voiceLevel)
 /** The page's one audio context (phones allow a handful): made and resumed inside a tap, where sound may start. */
 export function audioCtx() {
   if (!AC) {
     const C = window.AudioContext || window.webkitAudioContext;
     if (!C) return null;
     AC = new C();
-    OUT = AC.createAnalyser(); OUT.fftSize = 512;
-    VOL = AC.createGain(); VOL.gain.value = level('voices'); OUT.connect(VOL); VOL.connect(AC.destination);
-    bus.on('sound', () => { if (VOL) VOL.gain.setTargetAtTime(level('voices'), AC.currentTime, 0.05); });
+    OUTS = {};
+    for (const kind of ['office', 'chat']) { const g = AC.createGain(); g.gain.value = voiceLevel(kind); g.connect(AC.destination); OUTS[kind] = g; }
+    bus.on('sound', () => { for (const [kind, g] of Object.entries(OUTS)) g.gain.setTargetAtTime(voiceLevel(kind), AC.currentTime, 0.05); });
   }
   if (AC.state === 'suspended') AC.resume().catch(() => {});
   return AC;
@@ -139,21 +144,21 @@ function shortPieces(text, max = 200) {
   return out;
 }
 /** Says `text` in the browser's own voice; resolves when it has been said (or cancelled: `stopped()` true). */
-export function browserSay(text, { browserVoice = '', lang = '', rate = 1, spatial = null } = {}, stopped = () => false, onSpeaking = () => {}) {
+export function browserSay(text, { browserVoice = '', lang = '', rate = 1, spatial = null, kind = 'chat' } = {}, stopped = () => false, onSpeaking = () => {}) {
   if (!can.synth() || !String(text || '').trim()) return Promise.resolve(false);
   const voice = findVoice(browserVoice, lang), parts = shortPieces(text);
   return new Promise(resolve => {
     let k = 0, dog = null, over = false;
-    const volumeChanged=()=>{if(level()>0)return;finish();onSpeaking(false);try{speechSynthesis.cancel()}catch{}};
+    const volumeChanged=()=>{if(voiceLevel(kind)>0)return;finish();onSpeaking(false);try{speechSynthesis.cancel()}catch{}};
     const finish = () => { if (over) return; over = true; globalThis.window?.removeEventListener?.('vo:office-volume',volumeChanged);clearTimeout(dog); resolve(true); };
     globalThis.window?.addEventListener?.('vo:office-volume',volumeChanged);
     const next = () => {
       clearTimeout(dog);
-      if (stopped() || !level() || k >= parts.length) return finish();
+      if (stopped() || !voiceLevel(kind) || k >= parts.length) return finish();
       const u = new SpeechSynthesisUtterance(parts[k++]);
       if (voice) { u.voice = voice; u.lang = voice.lang; } else if (lang) u.lang = lang;
       u.rate = clamp(Number(rate) || 1, 0.5, 2);
-      u.volume = level('voices') * (spatial?.gain ?? 1);   // (Settings → Sound; taken as each part starts)
+      u.volume = voiceLevel(kind) * (spatial?.gain ?? 1);   // (Settings → Sound; taken as each part starts)
       let advanced=false;
       u.onstart=()=>{if(!advanced && !stopped())onSpeaking(true);};
       const advance=()=>{if(advanced||over)return;advanced=true;u.onstart=u.onend=u.onerror=null;onSpeaking(false);next();};
@@ -165,9 +170,11 @@ export function browserSay(text, { browserVoice = '', lang = '', rate = 1, spati
   });
 }
 
-/** Plays pieces one after another: { audio } through Web Audio, or { text, browserVoice, lang, rate } in the browser's voice. */
+/** Plays pieces one after another: { audio } through Web Audio, or { text, browserVoice, lang, rate } in the browser's voice.
+ *  (VO) opts.kind: 'chat' (the chat window's voice, the default) or 'office' (an agent speaking around the office): which
+ *  of Settings → Sound's voice sliders it follows. */
 export class Player {
-  constructor(agent = null) { this.agent = agent; this.gen = 0; this.src = null; this.buf = new Float32Array(512); this.browser = false; }
+  constructor(agent = null, { kind = 'chat' } = {}) { this.agent = agent; this.kind = kind === 'office' ? 'office' : 'chat'; this.gen = 0; this.src = null; this.buf = new Float32Array(512); this.browser = false; }
   track(on) {
     this.untrack?.();
     this.untrack = on && this.agent != null ? window.voPL?.trackSpeech?.(this.agent, () => this.meter && this.meter.context.state !== 'running' ? null : this.level()) : null;
@@ -184,19 +191,19 @@ export class Player {
         s.buffer = b;
         // Measure this source before the spatial mix: other voices must not light its tag.
         const meter=ctx.createAnalyser();meter.fftSize=this.buf.length;
-        s.connect(meter);let nodes=[meter];
+        s.connect(meter);let nodes=[meter];const out=OUTS[this.kind];
         if(v.spatial){
           const gain=ctx.createGain(),pan=ctx.createStereoPanner?.();
-          meter.connect(gain);if(pan){gain.connect(pan);pan.connect(OUT);}else gain.connect(OUT);
+          meter.connect(gain);if(pan){gain.connect(pan);pan.connect(out);}else gain.connect(out);
           this.spatial={ctx,gain,pan};nodes.push(gain);if(pan)nodes.push(pan);this.move(v.spatial);
-        }else meter.connect(OUT);
+        }else meter.connect(out);
         bus.emit('audio:speaking', true);   // (the background music dips while an agent speaks: audio/score.js)
         s.onended = () => { if (this.src === s) {this.track(false);this.src = null;this.meter=null;this.spatial=null;} s.disconnect();for(const n of nodes)n.disconnect(); bus.emit('audio:speaking', false); resolve(); };
         this.src = s; this.meter=meter; s.start(); this.track(true);
       });
     } else if (v && v.text) {
       this.browser = true; bus.emit('audio:speaking', true);
-      try { await browserSay(v.text, v, () => g !== this.gen, on => { if(g===this.gen)this.track(on); }); } finally { if(g===this.gen){this.track(false);this.browser = false;} bus.emit('audio:speaking', false); }
+      try { await browserSay(v.text, { ...v, kind: this.kind }, () => g !== this.gen, on => { if(g===this.gen)this.track(on); }); } finally { if(g===this.gen){this.track(false);this.browser = false;} bus.emit('audio:speaking', false); }
     }
   }
   /** How loud it is now (0–1); the browser's voice can't be measured: a gentle pulse instead. */

@@ -16,7 +16,6 @@ if APP_ROOT not in sys.path:
 import server  # noqa: E402
 from providers.antigravity import AntigravityProvider  # noqa: E402
 from providers.claude_code import ClaudeCodeProvider  # noqa: E402
-from providers.codex import CodexProvider  # noqa: E402
 from providers.hermes import HermesProvider  # noqa: E402
 from providers.opencode import OpenCodeProvider  # noqa: E402
 from providers.registry import ProviderManifest  # noqa: E402
@@ -116,7 +115,6 @@ class ProviderSdkResourceTests(unittest.TestCase):
         expected_skill_paths = {
             "openclaw": "skills",
             "hermes": "skills",
-            "codex": ".agents/skills",
             "claude-code": ".claude/skills",
             "opencode": ".opencode/skills",
             "antigravity": ".agents/skills",
@@ -276,7 +274,6 @@ class ProviderSdkResourceTests(unittest.TestCase):
             hermes_home.mkdir()
             providers = [
                 (HermesProvider(home_path=str(hermes_home), binary=binary), "Hermes", "hermes-test", "skills"),
-                (CodexProvider(home_path=str(self.root / "codex-home"), binary=binary, workspace_root=str(self.root / "codex")), "Codex", "codex-test", ".agents/skills"),
                 (ClaudeCodeProvider(home_path=str(self.root / "claude-home"), binary=binary, workspace_root=str(self.root / "claude")), "Claude", "claude-test", ".claude/skills"),
                 (OpenCodeProvider(home_path=str(self.root / "opencode-home"), binary=binary, workspace_root=str(self.root / "opencode")), "OpenCode", "opencode-test", ".opencode/skills"),
                 (AntigravityProvider(home_path=str(self.root / "antigravity-home"), binary=binary, workspace_root=str(self.root / "antigravity")), "Antigravity", "antigravity-test", ".agents/skills"),

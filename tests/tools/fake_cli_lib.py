@@ -1,15 +1,14 @@
-"""Shared script for the fake provider CLIs (tests/tools/fake-codex, fake-claude, fake-opencode, fake-agy).
+"""Shared script for the fake provider CLIs (tests/tools/fake-claude, fake-opencode, fake-agy).
 
 Deterministic: the same message gives the same answer, thinking and tool step. Directives in the user's message choose
 the script (several may be combined):
   [[tool]]      one tool step (a shell command `echo fake-tool-ok`) before the answer
-  [[approval]]  Codex app-server only: the command needs the user's approval first (accept -> runs, cancel -> declined)
   [[slow]]      a slow answer: one word every FAKE_SLOW_STEP seconds (default 0.5) for FAKE_SLOW_WORDS words (default 60),
                 so Stop can be tested
   [[error]]     the turn fails with "fake failure"
 Every answer: "<Label> reply <n>: <the message without directives>", n = the turn number in that chat (1, 2, ...).
 Thinking (where the CLI has it): "Thinking about: <message>".
-State lives under the CLI's own home (CODEX_HOME, CLAUDE_CONFIG_DIR, OPENCODE_CONFIG_DIR) or $HOME/.vo-fakes: never a
+State lives under the CLI's own home (CLAUDE_CONFIG_DIR, OPENCODE_CONFIG_DIR) or $HOME/.vo-fakes: never a
 real account. Every call is appended to <state>/calls.log (argv, one JSON line) so a test can see what the office ran.
 """
 from __future__ import annotations
@@ -20,7 +19,7 @@ import re
 import sys
 import time
 
-DIRECTIVE_RE = re.compile(r"\[\[(tool|approval|slow|error)\]\]", re.I)
+DIRECTIVE_RE = re.compile(r"\[\[(tool|slow|error)\]\]", re.I)
 
 
 def directives(message: str) -> set[str]:
@@ -34,7 +33,7 @@ def user_text(message: str) -> str:
       [A2A from=user name="User" to=... isUser=true sourceApp=... sourceSurface=...]\n
       Message from User via Virtual Office Chat.\n\n<message>\n\n
       [Attached files uploaded through Virtual Office:\n- name: path\n\n]Reply directly to the user. ...
-    and Codex exec / persona prompts end with "User message:\n<message>"."""
+    and persona prompts end with "User message:\n<message>"."""
     text = message or ""
     if "User message:\n" in text:
         text = text.rsplit("User message:\n", 1)[1]

@@ -133,13 +133,15 @@ test('legacy Hermes (API server) keeps one message at a time and two approval bu
   assert.deepEqual(d.sideTabs, []);
 });
 
-test('registry flags (Codex, Claude Code, ...) give the same buttons as before', () => {
-  const codex = ChatCaps.fromRegistry({ chat: true, streaming: true, sessions: true, sessionCreate: true,
-    sessionSwitch: true, interrupt: true, approvals: true, attachments: true }, { kind: 'codex', agent: 'codex-1' });
-  assert.equal(codex.ok, true);
-  assert.equal(codex.source, 'registry');
-  assert.equal(codex.transport, 'codex');
-  const d = ChatCaps.derive(codex);
+test('registry flags (Claude Code, OpenCode, ...) give the same buttons as before', () => {
+  const claude = ChatCaps.fromRegistry({ chat: true, streaming: true, sessions: true, sessionCreate: true,
+    sessionSwitch: true, interrupt: true, approvals: true, attachments: true }, { kind: 'claude-code', agent: 'claude-1' });
+  assert.equal(claude.ok, true);
+  assert.equal(claude.source, 'registry');
+  assert.equal(claude.transport, 'claude-code');
+  // Codex is never on the registry path any more (Agent Providers only): an unknown transport there
+  assert.equal(ChatCaps.fromRegistry({ chat: true }, { kind: 'codex' }).transport, '');
+  const d = ChatCaps.derive(claude);
   assert.equal(d.showSessions, true);
   assert.equal(d.showNewSession, true);
   assert.equal(d.showAttach, true);
@@ -148,7 +150,7 @@ test('registry flags (Codex, Claude Code, ...) give the same buttons as before',
   assert.equal(d.showModelPicker, false);
   assert.equal(d.queue, 'local');
   assert.deepEqual(d.approvalButtons.map((b) => b.value), ['allow-once', 'deny']);
-  assert.equal(d.settingsLocked, "This connection has Chat only access: Codex's settings are not changed from here.");
+  assert.equal(d.settingsLocked, "This connection has Chat only access: Claude Code's settings are not changed from here.");
   const switchOnly = ChatCaps.derive(ChatCaps.fromRegistry({ sessionSwitch: true }, { kind: 'opencode' }));
   assert.equal(switchOnly.showSessions, true, 'sessionSwitch alone still shows the drawer (as syncCapabilityControls)');
   assert.equal(switchOnly.showNewSession, false);

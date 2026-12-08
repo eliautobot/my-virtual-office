@@ -1,6 +1,6 @@
 """office_chat_bridge.py with in-process fake providers (no server.py, no real CLI or account).
 
-Golden event sequences per provider shape (Codex app-server snapshots, Codex exec one answer, Claude Code snapshots,
+Golden event sequences per provider shape (buffered snapshots, one-call answers, Claude Code snapshots,
 Hermes API partial payloads, generic turn.progress, Antigravity), replay from `since`, busy, stop, approval round trip,
 history in the layer's shape, and who may call (stranger refused, member chat-only, owner manage).
 Run: python3 tests/test_office_bridge.py
@@ -15,6 +15,7 @@ import tempfile
 import threading
 import time
 import unittest
+from types import SimpleNamespace
 from pathlib import Path
 from unittest import mock
 
@@ -42,9 +43,9 @@ class TranslatorTests(unittest.TestCase):
             out += tr.feed(name, payload)
         return out
 
-    def test_codex_app_server_snapshots(self):
+    def test_buffered_snapshots(self):
         running = {"id": "t1", "name": "shell", "status": "running", "arguments": {"command": "ls -la"}, "result": ""}
-        tr = ob.Translator("ob-1", "codex-main", "", "gpt-x")
+        tr = ob.Translator("ob-1", "ext-main", "", "gpt-x")
         ev = self.feed_all(tr, [
             ("run.started", snap()),
             ("reasoning.available", snap(thinking="Looking")),
@@ -83,7 +84,7 @@ class TranslatorTests(unittest.TestCase):
         self.assertEqual(tr.feed("message.delta", snap(reply="more")), [])
 
     def test_answer_through_bridge_resolves_once(self):
-        tr = ob.Translator("ob-2", "codex-main")
+        tr = ob.Translator("ob-2", "ext-main")
         tr.start()
         tr.feed("approval.request", snap(approval={"id": "ap-9", "status": "pending"}))
         first = tr.answered("ap-9", True, "allow-once")
@@ -141,12 +142,12 @@ class TranslatorTests(unittest.TestCase):
                          [("run.delta", "Hi"), ("run.delta", "Because"), ("run.delta", "!")])
 
     def test_exec_answer_in_one_snapshot_and_cancelled(self):
-        tr = ob.Translator("ob-6", "codex-main")
+        tr = ob.Translator("ob-6", "ext-main")
         ev = self.feed_all(tr, [("run.completed", {"ok": True, "reply": "R", "thinking": "T", "sessionId": "th-2",
                                                     "tools": [{"id": "x", "name": "apply_patch", "status": "done", "result": "ok"}]})])
         self.assertEqual(kinds(ev), ["run.start", "run.delta", "run.delta", "tool.start", "tool.end", "run.end"])
         self.assertEqual(ev[3]["toolKind"], "edit")
-        tr2 = ob.Translator("ob-7", "codex-main")
+        tr2 = ob.Translator("ob-7", "ext-main")
         tr2.feed("tool.started", {"tools": [{"id": "y", "name": "shell", "status": "running"}]})
         end = tr2.feed("run.cancelled", {"ok": False})
         self.assertEqual(kinds(end), ["tool.end", "run.end"])
@@ -178,7 +179,7 @@ class TranslatorTests(unittest.TestCase):
         self.assertNotIn("partial", json.dumps(steps[0]))
         self.assertEqual(steps[1]["input"], "echo hi")
         self.assertEqual(json.loads(steps[1]["raw"]), {"command": "echo hi", "description": "say hi"})
-        tr2 = ob.Translator("ob-10", "codex-main")
+        tr2 = ob.Translator("ob-10", "ext-main")
         start = [e for e in tr2.feed("tool.started", {"tools": [{"id": "c", "name": "shell", "status": "running",
                                                                   "arguments": {"command": ["ls", "-a"]}}]})
                  if e["type"] == "tool.start"][0]
@@ -202,8 +203,13 @@ class TranslatorTests(unittest.TestCase):
     def test_caps_per_provider(self):
         full = {"chat": True, "streaming": True, "sessions": True, "sessionCreate": True, "sessionDelete": True,
                 "interrupt": True, "approvals": True, "attachments": True, "tools": True}
-        self.assertTrue(ob.office_caps(full, "codex", "app-server")["approvals"])
-        self.assertFalse(ob.office_caps(full, "codex", "exec")["approvals"])
+        self.assertTrue(ob.office_caps(full, "acme", "sdk")["approvals"])
+        self.assertFalse(ob.office_caps({**full, "approvals": False}, "claude-code", "cli")["approvals"])
+        # Codex (Agent Providers only) and every agent of a provider-layer connection chat in the layer's window
+        ops = SimpleNamespace(is_serve_agent=lambda _id: False, provider_label=lambda k: k)
+        self.assertIsNone(ob.describe_agent({"id": "c", "providerKind": "codex", "capabilities": full}, ops))
+        self.assertIsNone(ob.describe_agent({"id": "h", "providerKind": "hermes", "providerConnectionId": "pl-2", "capabilities": full}, ops))
+        self.assertEqual("cli", ob.describe_agent({"id": "cc", "providerKind": "claude-code", "capabilities": full}, ops)["transport"])
         agy = ob.office_caps({"chat": True, "interrupt": True, "models": True}, "antigravity", "sdk")
         self.assertEqual((agy["sessions"], agy["stop"], agy["models"], agy["attachments"]), (False, True, False, False))
 
@@ -238,8 +244,13 @@ class FakeOps:
         full = {"chat": True, "streaming": True, "sessions": True, "sessionCreate": True, "sessionDelete": True,
                 "interrupt": True, "approvals": True, "attachments": True, "tools": True}
         self.rows = [
-            {"id": "codex-main", "statusKey": "codex-main", "name": "Codex", "providerKind": "codex", "profile": "main",
+            {"id": "ext-main", "statusKey": "ext-main", "name": "Acme", "providerKind": "acme", "profile": "main",
              "model": "gpt-x", "capabilities": full},
+            # the provider layer's own agents (its Codex connection, a pl- row of any kind) never go through the bridge
+            {"id": "codex-main", "statusKey": "codex-main", "name": "Codex", "providerKind": "codex", "profile": "main",
+             "providerConnectionId": "pl-3", "capabilities": full},
+            {"id": "codex-old", "statusKey": "codex-old", "name": "Old Codex", "providerKind": "codex", "profile": "x",
+             "capabilities": full},
             {"id": "claude-main", "statusKey": "claude-main", "name": "Claude", "providerKind": "claude-code", "profile": "main",
              "capabilities": {**full, "approvals": False}},
             {"id": "hermes-api", "statusKey": "hermes-api", "name": "Hermes", "providerKind": "hermes", "profile": "default",
@@ -266,9 +277,6 @@ class FakeOps:
 
     def is_serve_agent(self, office_id):
         return False
-
-    def codex_app_server(self):
-        return True
 
     def models(self, ref):
         return {"models": [{"id": ref["model"], "label": ref["model"]}], "effort": [], "current": ref["model"], "readOnly": True}
@@ -428,14 +436,14 @@ class BridgeHttpTests(unittest.TestCase):
         status, body = self.call("GET", "/api/office-bridge/agents", role="member")
         self.assertEqual(status, 200)
         ids = [a["officeId"] for a in body["agents"]]
-        self.assertEqual(ids, ["codex-main", "claude-main", "hermes-api", "agy-main"])
+        self.assertEqual(ids, ["ext-main", "claude-main", "hermes-api", "agy-main"])
         by = {a["officeId"]: a for a in body["agents"]}
-        self.assertEqual((by["codex-main"]["provider"], by["codex-main"]["transport"]), ("codex", "app-server"))
-        self.assertEqual((by["codex-main"]["providerLabel"], by["claude-main"]["providerLabel"]), ("Codex", "Claude Code"))
+        self.assertEqual((by["ext-main"]["provider"], by["ext-main"]["transport"]), ("acme", "sdk"))
+        self.assertEqual((by["ext-main"]["providerLabel"], by["claude-main"]["providerLabel"]), ("Acme", "Claude Code"))
         self.assertEqual(by["hermes-api"]["transport"], "api")
         self.assertFalse(by["agy-main"]["caps"]["sessions"])
         self.assertFalse(by["hermes-api"]["caps"]["attachments"])
-        status, models = self.call("GET", "/api/office-bridge/models?agent=codex-main")
+        status, models = self.call("GET", "/api/office-bridge/models?agent=ext-main")
         self.assertEqual((models["current"], models["readOnly"]), ("gpt-x", True))
         status, body = self.call("GET", "/api/office-bridge/models?agent=adler")
         self.assertEqual((status, body["code"]), (404, "not_office_agent"))
@@ -458,30 +466,30 @@ class BridgeHttpTests(unittest.TestCase):
             time.sleep(0.2)
 
     def test_sessions_history_and_manage_flag(self):
-        status, body = self.call("GET", "/api/office-bridge/sessions?agent=codex-main", role="member")
+        status, body = self.call("GET", "/api/office-bridge/sessions?agent=ext-main", role="member")
         self.assertEqual(body["sessions"][0], {"key": "th-1", "title": "First", "preview": None,
                                                "updatedAt": 1700000000000, "active": True})
-        self.assertIn(("sessions", "codex-main", False), self.ops.calls)
-        self.call("GET", "/api/office-bridge/sessions?agent=codex-main", role="owner")
-        self.assertIn(("sessions", "codex-main", True), self.ops.calls)
+        self.assertIn(("sessions", "ext-main", False), self.ops.calls)
+        self.call("GET", "/api/office-bridge/sessions?agent=ext-main", role="owner")
+        self.assertIn(("sessions", "ext-main", True), self.ops.calls)
         status, body = self.call("GET", "/api/office-bridge/sessions?agent=agy-main")
         self.assertEqual((status, body["supported"]), (200, False))
-        status, body = self.call("GET", "/api/office-bridge/history?agent=codex-main&session=th-1")
+        status, body = self.call("GET", "/api/office-bridge/history?agent=ext-main&session=th-1")
         self.assertEqual([m["role"] for m in body["messages"]], ["user", "assistant"])
         self.assertEqual(body["usage"], {"used": 5, "size": 10})
-        status, body = self.call("POST", "/api/office-bridge/sessions/create", {"agent": "codex-main"})
+        status, body = self.call("POST", "/api/office-bridge/sessions/create", {"agent": "ext-main"})
         self.assertEqual(body["session"]["pending"], True)
-        status, body = self.call("POST", "/api/office-bridge/sessions/delete", {"agent": "codex-main", "session": "th-1"})
+        status, body = self.call("POST", "/api/office-bridge/sessions/delete", {"agent": "ext-main", "session": "th-1"})
         self.assertEqual(status, 200)
         status, body = self.call("POST", "/api/office-bridge/sessions/create", {"agent": "agy-main"})
         self.assertEqual(status, 501)
-        status, body = self.call("POST", "/api/office-bridge/sessions/rename", {"agent": "codex-main", "session": "x"})
+        status, body = self.call("POST", "/api/office-bridge/sessions/rename", {"agent": "ext-main", "session": "x"})
         self.assertEqual(status, 501)
 
-    def test_codex_run_approval_busy_replay(self):
+    def test_run_approval_busy_replay(self):
         gate = threading.Event()
-        self.ops.gates["codex-main"] = gate
-        self.ops.scripts["codex-main"] = [
+        self.ops.gates["ext-main"] = gate
+        self.ops.scripts["ext-main"] = [
             ("run.started", snap(sessionId="th-1")),
             ("tool.started", snap(tools=[{"id": "t1", "name": "shell", "status": "running", "arguments": {"command": "make"}}])),
             ("approval.request", snap(approval={"id": "ap-1", "kind": "command", "description": "make", "status": "pending"})),
@@ -490,15 +498,15 @@ class BridgeHttpTests(unittest.TestCase):
             ("message.delta", snap(reply="Built.")),
             ("run.completed", snap(reply="Built.", ok=True)),
         ]
-        status, started = self.call("POST", "/api/office-bridge/runs", {"agent": "codex-main", "session": "th-1", "input": "build"},
+        status, started = self.call("POST", "/api/office-bridge/runs", {"agent": "ext-main", "session": "th-1", "input": "build"},
                                     role="member")
         self.assertEqual(status, 200, started)
         run = started["runId"]
         self.assertEqual(started["sessionKey"], "th-1")
         asked = self.wait_type(run, "approval.requested")
-        status, busy = self.call("POST", "/api/office-bridge/runs", {"agent": "codex-main", "session": "th-2", "input": "again"})
+        status, busy = self.call("POST", "/api/office-bridge/runs", {"agent": "ext-main", "session": "th-2", "input": "again"})
         self.assertEqual((status, busy["code"], busy["runId"]), (409, "busy", run))
-        status, hist = self.call("GET", "/api/office-bridge/history?agent=codex-main&session=th-1")
+        status, hist = self.call("GET", "/api/office-bridge/history?agent=ext-main&session=th-1")
         self.assertEqual(hist["running"]["runId"], run)
         status, body = self.call("POST", "/api/office-bridge/approve", {"run": run, "approvalId": "nope", "approved": True})
         self.assertEqual((status, body["code"]), (409, "not_pending"))
@@ -520,7 +528,7 @@ class BridgeHttpTests(unittest.TestCase):
         self.assertEqual(replay, events[5:])
         start_body = [c for c in self.ops.calls if c[0] == "start"][-1][2]
         self.assertEqual((start_body["sessionId"], start_body["message"], start_body["fromType"]), ("th-1", "build", "human"))
-        status, again = self.call("POST", "/api/office-bridge/runs", {"agent": "codex-main", "session": "", "input": "next"})
+        status, again = self.call("POST", "/api/office-bridge/runs", {"agent": "ext-main", "session": "", "input": "next"})
         self.assertEqual(status, 200)   # (the lock is free once the run ended)
         new_body = [c for c in self.ops.calls if c[0] == "start"][-1][2]
         self.assertTrue(new_body["newSessionPending"])
@@ -529,7 +537,7 @@ class BridgeHttpTests(unittest.TestCase):
 
     def test_provider_error_is_a_500_answer(self):
         with mock.patch.object(self.ops, "history", side_effect=RuntimeError("disk gone")):
-            status, body = self.call("GET", "/api/office-bridge/history?agent=codex-main&session=th-1")
+            status, body = self.call("GET", "/api/office-bridge/history?agent=ext-main&session=th-1")
         self.assertEqual((status, body["code"]), (500, "internal_error"))
         self.assertIn("disk gone", body["error"])
 

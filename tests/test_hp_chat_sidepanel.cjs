@@ -143,7 +143,8 @@ test('locked tabs show the plain Chat only text, the fix, and Open Agent Provide
   assert.equal(body.querySelector('.hp-side-fix').textContent, 'Open Agent Providers, Edit the connection and choose Full access.');
   const link = body.querySelector('.hp-side-open-providers');
   assert.equal(link.textContent, 'Open Agent Providers');
-  assert.equal(link.getAttribute('href'), 'providers.html');
+  assert.equal(link.getAttribute('href'), '/?agent-providers=');
+  assert.equal(link.dataset.apManage, '', 'opens the Agent Providers window in place');
   assert.equal(p.api.calls.filter(c => c.path.includes('/screen')).length, 0, 'a locked screen is never asked for');
   p.side.destroy();
 

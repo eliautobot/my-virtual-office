@@ -109,22 +109,10 @@ def main():
         check("Sync preserves extra static until reset", "old:manual" in profiles)
         check("Sync preserves local OAuth", "google:local-oauth" in profiles)
 
-        reset = server._reset_openclaw_static_auth_overrides("agent-a")
-        check("Reset succeeds", reset.get("ok"))
-        profiles = read_profiles(root, "agent-a")
-        check("Reset removes extra static", "old:manual" not in profiles)
-        check("Reset preserves local OAuth", "google:local-oauth" in profiles)
-
         saved = server._save_openclaw_api_key("openrouter", "sk-global", "openrouter:manual", sync_all=True)
         check("Global save succeeds", saved.get("ok"))
         check("Global save writes main", "openrouter:manual" in read_profiles(root, "main"))
         check("Global save syncs agent", "openrouter:manual" in read_profiles(root, "agent-a"))
-
-        deleted = server._delete_openclaw_auth("openrouter", "openrouter:manual", sync_all=True)
-        check("Global delete succeeds", deleted.get("ok"))
-        check("Global delete removes main static", "openrouter:manual" not in read_profiles(root, "main"))
-        check("Global delete removes agent static", "openrouter:manual" not in read_profiles(root, "agent-a"))
-        check("Global delete still preserves OAuth", "google:local-oauth" in read_profiles(root, "agent-a"))
 
     print("\n  OpenClaw managed auth: all checks passed")
 

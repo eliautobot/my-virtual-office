@@ -12,7 +12,6 @@ import os
 import re
 import glob
 import time
-from providers.codex import CodexProvider
 from providers.claude_code import ClaudeCodeProvider
 from providers.hermes import discover_api_connections
 
@@ -111,25 +110,6 @@ def discover_hermes_agents(hermes_home=None, hermes_bin=None, enabled=True, api_
     )
 
 
-def discover_codex_agents(codex_home=None, codex_bin=None, workspace_root=None, enabled=True, model="", sandbox="workspace-write", approval_policy="never", prefer_app_server=None, timeout_sec=900, main_workspace=None, include_main=None, include_native_agents=None, register_native_agents=None):
-    """Discover local Codex CLI-backed Virtual Office agents."""
-    return CodexProvider(
-        home_path=codex_home,
-        binary=codex_bin,
-        workspace_root=workspace_root,
-        enabled=enabled,
-        model=model or "",
-        sandbox=sandbox or "workspace-write",
-        approval_policy=approval_policy or "never",
-        prefer_app_server=prefer_app_server,
-        timeout_sec=timeout_sec,
-        main_workspace=main_workspace,
-        include_main=include_main,
-        include_native_agents=include_native_agents,
-        register_native_agents=register_native_agents,
-    ).discover_agents()
-
-
 def discover_claude_code_agents(claude_home=None, claude_bin=None, workspace_root=None, enabled=True, model="", permission_mode="acceptEdits", timeout_sec=900, main_workspace=None, include_main=None, include_native_agents=None, register_native_agents=None):
     """Discover local Claude Code CLI-backed Virtual Office agents."""
     return ClaudeCodeProvider(
@@ -147,8 +127,8 @@ def discover_claude_code_agents(claude_home=None, claude_bin=None, workspace_roo
     ).discover_agents()
 
 
-def discover_all_agents(oc_home, hermes_home=None, hermes_bin=None, hermes_enabled=True, hermes_api_url=None, hermes_api_key=None, hermes_desktop_url=None, hermes_desktop_token=None, hermes_desktop_host_header=None, hermes_desktop_tcp_host=None, hermes_desktop_tcp_port=None, hermes_prefer_api=True, hermes_timeout_sec=600, hermes_connections=None, codex_home=None, codex_bin=None, codex_workspace_root=None, codex_enabled=True, codex_model="", codex_sandbox="workspace-write", codex_approval_policy="never", codex_prefer_app_server=None, codex_timeout_sec=900, codex_main_workspace=None, codex_include_main=None, codex_include_native_agents=None, codex_register_native_agents=None, claude_home=None, claude_bin=None, claude_workspace_root=None, claude_enabled=True, claude_model="", claude_permission_mode="acceptEdits", claude_timeout_sec=900, claude_main_workspace=None, claude_include_main=None, claude_include_native_agents=None, claude_register_native_agents=None):
-    """Discover OpenClaw agents plus optional local Hermes, Codex, and Claude Code agents."""
+def discover_all_agents(oc_home, hermes_home=None, hermes_bin=None, hermes_enabled=True, hermes_api_url=None, hermes_api_key=None, hermes_desktop_url=None, hermes_desktop_token=None, hermes_desktop_host_header=None, hermes_desktop_tcp_host=None, hermes_desktop_tcp_port=None, hermes_prefer_api=True, hermes_timeout_sec=600, hermes_connections=None, claude_home=None, claude_bin=None, claude_workspace_root=None, claude_enabled=True, claude_model="", claude_permission_mode="acceptEdits", claude_timeout_sec=900, claude_main_workspace=None, claude_include_main=None, claude_include_native_agents=None, claude_register_native_agents=None):
+    """Discover OpenClaw agents plus optional local Hermes and Claude Code agents."""
     agents = discover_agents(oc_home)
     agents.extend(discover_hermes_agents(
         hermes_home=hermes_home,
@@ -164,21 +144,6 @@ def discover_all_agents(oc_home, hermes_home=None, hermes_bin=None, hermes_enabl
         prefer_api=hermes_prefer_api,
         timeout_sec=hermes_timeout_sec,
         connections=hermes_connections,
-    ))
-    agents.extend(discover_codex_agents(
-        codex_home=codex_home,
-        codex_bin=codex_bin,
-        workspace_root=codex_workspace_root,
-        enabled=codex_enabled,
-        model=codex_model,
-        sandbox=codex_sandbox,
-        approval_policy=codex_approval_policy,
-        prefer_app_server=codex_prefer_app_server,
-        timeout_sec=codex_timeout_sec,
-        main_workspace=codex_main_workspace,
-        include_main=codex_include_main,
-        include_native_agents=codex_include_native_agents,
-        register_native_agents=codex_register_native_agents,
     ))
     agents.extend(discover_claude_code_agents(
         claude_home=claude_home,

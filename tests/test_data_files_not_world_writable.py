@@ -14,7 +14,6 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-os.environ.setdefault("VO_PROVIDER_LAYER", "0")
 _DATA = tempfile.TemporaryDirectory(prefix="vo-world-writable-")
 os.environ.setdefault("VO_STATUS_DIR", _DATA.name)
 os.environ.setdefault("VO_CONFIG", str(Path(_DATA.name) / "vo-config.json"))

@@ -1,0 +1,218 @@
+/* Apps built into the office (vo-apps.js): the icon in the office's top-left corner, its glow, the app's window,
+   its menu, the folder chooser and Settings > Apps. Tokens only (ui-tokens.css), so every theme and mode works. */
+
+.vo-app-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* ---------------------------------------------------------------- the icon */
+.vo-app-tray {
+  position: absolute;
+  top: var(--vo-space-3);
+  left: var(--vo-space-3);
+  z-index: calc(var(--vo-z-canvas-ui) + 10);
+  display: flex;
+  gap: var(--vo-space-2);
+  pointer-events: none;
+}
+.vo-app-tray[hidden] { display: none; }
+body.ui-office-editing .vo-app-tray { display: none; }
+.vo-app-launch {
+  --vo-app-glow: #ff2d2d;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  min-height: 0;
+  padding: 4px;
+  border: var(--vo-border-w) solid var(--vo-border-subtle);
+  border-radius: 16px;
+  background: var(--vo-glass);
+  box-shadow: var(--vo-shadow-2);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+  pointer-events: auto;
+  transition: transform .15s ease, border-color .15s ease, box-shadow .25s ease;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.vo-app-launch:hover { transform: translateY(-1px); border-color: var(--vo-border-strong); }
+.vo-app-launch:focus-visible { outline: 2px solid var(--vo-accent); outline-offset: 2px; }
+.vo-app-launch.is-open { border-color: color-mix(in srgb, var(--vo-app-glow) 55%, var(--vo-border-strong)); }
+.vo-app-launch-icon { width: 42px; height: 42px; border-radius: 11px; pointer-events: none; user-select: none; }
+.vo-app-launch-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  display: none;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--vo-surface-1);
+  border-radius: 50%;
+  background: var(--vo-accent);
+}
+.vo-app-launch.has-update .vo-app-launch-badge { display: block; }
+
+/* glow: soft and slow while music plays, brighter and quicker while a host talks */
+.vo-app-launch.is-playing,
+.vo-app-launch.is-preview {
+  border-color: color-mix(in srgb, var(--vo-app-glow) 80%, white 10%);
+  animation: vo-app-breathe 2.6s ease-in-out infinite;
+}
+.vo-app-launch.is-talking {
+  border-color: var(--vo-app-glow);
+  animation: vo-app-talk .9s ease-in-out infinite;
+}
+@keyframes vo-app-breathe {
+  0%, 100% { box-shadow: 0 0 0 1px color-mix(in srgb, var(--vo-app-glow) 40%, transparent), 0 0 10px 1px color-mix(in srgb, var(--vo-app-glow) 35%, transparent); }
+  50% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--vo-app-glow) 60%, transparent), 0 0 20px 4px color-mix(in srgb, var(--vo-app-glow) 55%, transparent); }
+}
+@keyframes vo-app-talk {
+  0%, 100% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--vo-app-glow) 70%, transparent), 0 0 16px 3px color-mix(in srgb, var(--vo-app-glow) 60%, transparent); }
+  50% { box-shadow: 0 0 0 3px var(--vo-app-glow), 0 0 32px 9px color-mix(in srgb, var(--vo-app-glow) 80%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vo-app-launch.is-playing, .vo-app-launch.is-preview { animation: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--vo-app-glow) 60%, transparent), 0 0 16px 3px color-mix(in srgb, var(--vo-app-glow) 50%, transparent); }
+  .vo-app-launch.is-talking { animation: none; box-shadow: 0 0 0 3px var(--vo-app-glow), 0 0 26px 7px color-mix(in srgb, var(--vo-app-glow) 75%, transparent); }
+}
+
+/* ---------------------------------------------------------------- the menu */
+.vo-app-menu {
+  position: fixed;
+  z-index: var(--vo-z-popover);
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  padding: 4px;
+  border: var(--vo-border-w) solid var(--vo-border-subtle);
+  border-radius: var(--vo-radius-md);
+  background: var(--vo-surface-2);
+  box-shadow: var(--vo-shadow-3);
+}
+.vo-app-menu-item {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--vo-radius-sm);
+  background: transparent;
+  color: var(--vo-text-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.vo-app-menu-item:hover:not([disabled]), .vo-app-menu-item:focus-visible { background: var(--vo-surface-3); outline: none; }
+.vo-app-menu-item[disabled] { opacity: .45; cursor: default; }
+@media (pointer: coarse) { .vo-app-menu-item { min-height: 44px; } }
+
+/* ---------------------------------------------------------------- the window */
+.vo-app-window {
+  position: fixed;
+  z-index: var(--vo-z-window);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: var(--vo-border-w) solid var(--vo-border-strong);
+  border-radius: var(--vo-radius-lg);
+  background: var(--vo-surface-1);
+  box-shadow: var(--vo-shadow-3);
+}
+.vo-app-window[hidden] { display: none; }
+.vo-app-window-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--vo-space-2);
+  height: 42px;
+  padding: 0 4px 0 10px;
+  border-bottom: var(--vo-border-w) solid var(--vo-border-subtle);
+  background: var(--vo-surface-2);
+  color: var(--vo-text-1);
+  cursor: move;
+  user-select: none;
+  touch-action: none;
+}
+.vo-app-window-icon { width: 24px; height: 24px; border-radius: 6px; }
+.vo-app-window-title { font-weight: 700; white-space: nowrap; }
+.vo-app-window-now { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--vo-text-2); font-size: var(--vo-text-sm); text-overflow: ellipsis; white-space: nowrap; }
+.vo-app-window-btn { flex: 0 0 auto; }
+.vo-app-window-body { position: relative; flex: 1 1 auto; min-height: 0; background: #0a0a0b; }
+.vo-app-frame { display: block; width: 100%; height: 100%; border: 0; background: #0a0a0b; }
+.vo-app-window.is-moving .vo-app-frame { pointer-events: none; }
+.vo-app-window.is-moving { user-select: none; }
+.vo-app-resize { position: absolute; z-index: 2; touch-action: none; }
+.vo-app-resize-n, .vo-app-resize-s { left: 12px; right: 12px; height: 6px; cursor: ns-resize; }
+.vo-app-resize-n { top: -3px; }
+.vo-app-resize-s { bottom: -3px; }
+.vo-app-resize-e, .vo-app-resize-w { top: 12px; bottom: 12px; width: 6px; cursor: ew-resize; }
+.vo-app-resize-e { right: -3px; }
+.vo-app-resize-w { left: -3px; }
+.vo-app-resize-ne, .vo-app-resize-nw, .vo-app-resize-se, .vo-app-resize-sw { width: 14px; height: 14px; }
+.vo-app-resize-ne { top: -3px; right: -3px; cursor: nesw-resize; }
+.vo-app-resize-sw { bottom: -3px; left: -3px; cursor: nesw-resize; }
+.vo-app-resize-nw { top: -3px; left: -3px; cursor: nwse-resize; }
+.vo-app-resize-se { bottom: -3px; right: -3px; cursor: nwse-resize; }
+
+/* phones: the whole screen, no moving or resizing */
+@media (max-width: 640px) {
+  .vo-app-window { inset: 0 !important; width: auto !important; height: auto !important; border: 0; border-radius: 0; }
+  .vo-app-window-head { height: 48px; padding-top: env(safe-area-inset-top); cursor: default; }
+  .vo-app-resize { display: none; }
+  .vo-app-tray { top: var(--vo-space-2); left: var(--vo-space-2); }
+  .vo-app-launch { width: 48px; height: 48px; border-radius: 14px; }
+  .vo-app-launch-icon { width: 38px; height: 38px; }
+}
+
+/* ---------------------------------------------------------------- the folder chooser */
+.vo-app-folders .vo-window-body { display: flex; flex-direction: column; gap: var(--vo-space-2); max-height: min(60vh, 520px); }
+.vo-app-folders .vo-window-subtitle { display: block; color: var(--vo-text-2); font-size: var(--vo-text-sm); }
+.vo-app-folders-places { display: flex; flex-wrap: wrap; gap: 6px; }
+.vo-app-folders-places .is-current { border-color: var(--vo-accent); }
+.vo-app-folders-path { padding: 8px 10px; border-radius: var(--vo-radius-sm); background: var(--vo-surface-2); color: var(--vo-text-1); font-family: var(--vo-font-mono, ui-monospace, monospace); font-size: var(--vo-text-sm); word-break: break-all; }
+.vo-app-folders-list { display: flex; flex-direction: column; min-height: 160px; overflow: auto; border: var(--vo-border-w) solid var(--vo-border-subtle); border-radius: var(--vo-radius-sm); }
+.vo-app-folders-item { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 6px 10px; border: 0; border-bottom: 1px solid var(--vo-border-subtle); background: transparent; color: var(--vo-text-1); font: inherit; text-align: left; cursor: pointer; }
+.vo-app-folders-item:hover, .vo-app-folders-item:focus-visible { background: var(--vo-surface-3); outline: none; }
+.vo-app-folders-item.is-up { color: var(--vo-text-2); }
+.vo-app-error { color: var(--vo-danger, #ef4444); }
+
+/* ---------------------------------------------------------------- Settings > Apps */
+/* the big notice: approve "My Virtual Office" in Host-Caster's Your devices */
+.vo-apps-notice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vo-space-2);
+  margin: var(--vo-space-2) 0;
+  padding: var(--vo-space-4);
+  border: 2px solid var(--vo-accent);
+  border-radius: var(--vo-radius-md);
+  background: color-mix(in srgb, var(--vo-accent) 12%, var(--vo-surface-2));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--vo-accent) 14%, transparent);
+}
+.vo-apps-notice-title { color: var(--vo-text-1); font-size: 1.3rem; font-weight: 800; line-height: 1.25; }
+.vo-apps-notice-text { margin: 0; color: var(--vo-text-1); font-size: 1.02rem; line-height: 1.45; }
+.vo-apps-notice-text strong { font-weight: 800; }
+.vo-apps-notice-fine { margin: 0; color: var(--vo-text-2); font-size: var(--vo-text-sm); line-height: 1.45; }
+.vo-apps-notice .vo-btn { align-self: flex-start; }
+.vo-apps-card { display: flex; flex-direction: column; gap: var(--vo-space-2); padding: var(--vo-space-3); border: var(--vo-border-w) solid var(--vo-border-subtle); border-radius: var(--vo-radius-md); background: var(--vo-surface-1); }
+.vo-apps-card h4 { margin: var(--vo-space-3) 0 0; }
+.vo-apps-card-head { display: flex; align-items: center; gap: var(--vo-space-3); }
+.vo-apps-card-head > div { flex: 1 1 auto; }
+.vo-apps-card-icon { width: 48px; height: 48px; border-radius: 12px; }
+.vo-apps-check { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+@media (pointer: coarse) { .vo-apps-check { min-height: 44px; } }
+.vo-apps-range { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.vo-apps-range-input { flex: 1 1 12rem; max-width: 24rem; }
+.vo-apps-range-value { min-width: 3.5ch; font-variant-numeric: tabular-nums; color: var(--vo-text-2); }
+.vo-apps-glows { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.vo-apps-label { margin-right: 4px; color: var(--vo-text-2); }
+.vo-apps-swatch { width: 30px; height: 30px; min-height: 0; padding: 0; border: 2px solid var(--vo-border-strong); border-radius: 50%; background: var(--swatch); box-shadow: 0 0 10px color-mix(in srgb, var(--swatch) 55%, transparent); cursor: pointer; }
+/* (the page's pressed and hovered button looks must never repaint a colour swatch) */
+.vo-apps-glows .vo-apps-swatch,
+.vo-apps-glows .vo-apps-swatch:hover,
+.vo-apps-glows .vo-apps-swatch[aria-pressed="true"] { background: var(--swatch) !important; color: transparent; }
+.vo-apps-swatch.is-current { outline: 2px solid var(--vo-text-1); outline-offset: 2px; }
+@media (pointer: coarse) { .vo-apps-swatch { width: 40px; height: 40px; } }
+.vo-apps-custom { width: 40px; height: 32px; padding: 0; border: 0; background: none; cursor: pointer; }
+.vo-apps-folders { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.vo-apps-folders li { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 8px; border-radius: var(--vo-radius-sm); background: var(--vo-surface-2); }
+.vo-apps-folder-path { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-family: var(--vo-font-mono, ui-monospace, monospace); font-size: var(--vo-text-sm); }
+.vo-apps-actions { display: flex; flex-wrap: wrap; gap: 8px; }

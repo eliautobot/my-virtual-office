@@ -3,7 +3,8 @@
 > **Version 0.11:** the full connection (`hermes serve`) now runs on the integration copied from My Virtual World
 > (on by default): Agent Providers and the chat window are new, see the
 > [0.11.0 release notes](RELEASE-NOTES-0.11.0.md). Hermes API server connections work as described here.
-> The rest of this page describes the 0.10 path, which `VO_PROVIDER_LAYER=0` keeps for this release.
+> The office's own 0.10 `hermes serve` client (`VO_PROVIDER_LAYER=0`) was removed in 0.15; where the rest of this
+> page describes it, that is history.
 
 Virtual Office talks to Hermes in two ways:
 
@@ -16,9 +17,12 @@ Virtual Office talks to Hermes in two ways:
   legacy row can be switched to the full connection in one click (see
   [Switching an older connection](#switching-an-older-connection)).
 
-All Hermes connections are managed on the **Agent Providers** page (`/providers.html`, opened from
-**More tools > Providers** or **Settings > Connections > Manage in Agent Providers**). Hermes keeps
-ownership of its profiles, tools, sessions, credentials and terminal; the office is a client.
+All Hermes connections are managed in the **Agent Providers** window (the top bar's Agent Providers button,
+**More tools > Agent Providers**, or **Settings > Connections > Manage in Agent Providers**; the old
+`/providers.html` address opens it too). An older API-server connection is edited on its own page there (**Edit**),
+and the office-wide Hermes settings (home folder, executable, timeouts, session following) are folded under each
+Hermes connection. Hermes keeps ownership of its profiles, tools, sessions, credentials and terminal; the office is a
+client.
 
 
 ## Native sign-in redirects (current provider layer)

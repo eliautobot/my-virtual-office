@@ -7,8 +7,7 @@
 //     whatever its kind (Codex -> Claude Code -> OpenClaw); "+" opens another copied window;
 //   - never an office window, never the old window's provider routes or the legacy gateway feed.
 // Usage: VO_URL=http://127.0.0.1:<p> LAB_OC=<lab> LAB_OC_PORT=<port> [UR_ONLY=desktop|phone] node tests/e2e/unify_router.mjs [off]
-//   off: the same office started with PL_LAYER=0: the old window, exactly as before (0.9's windows come back in it, Dex
-//        included; nothing moves; no copied window).
+//   off: removed in 0.15 (the provider layer is the only OpenClaw path).
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -159,32 +158,8 @@ async function cases(phone) {
   }
 }
 
-async function offCases(phone) {
-  const tag = phone ? 'phone 412' : 'desktop 1600';
-  const { browser, page, errors } = await session({ phone, seed: V09 });
-  try {
-    const slots = () => page.evaluate(() => [...document.querySelectorAll('[data-chat-slot].open')].map(p => [p.dataset.chatSlot, p.querySelector('.chat-agent-select')?.value || '']));
-    const end = Date.now() + 20000;
-    let s = await slots();
-    while (Date.now() < end && !s.some(([, a]) => a === 'codex-dex')) { await sleep(300); s = await slots(); }
-    const v = await look(page);
-    const pl = await page.evaluate(async () => !!(await window.voPLReady));
-    check(`[${tag}] layer off: no copied layer, nothing moved (no vo.chat.unified.v1 / vo.chat.last)`, !pl && !v.shown.length && !v.unified && !v.last, JSON.stringify({ pl, v }));
-    check(`[${tag}] layer off: 0.9's office windows come back as before (${phone ? 'Dex in front only' : 'Main + Dex shown'})`,
-      phone ? JSON.stringify(s) === JSON.stringify([['secondary-2', 'codex-dex']]) : s.some(([k, a]) => k === 'primary' && a === 'main') && s.some(([k, a]) => k === 'secondary-2' && a === 'codex-dex'), JSON.stringify(s));
-    await clickChat(page);
-    await sleep(600);
-    const away = await slots();
-    await clickChat(page);
-    await sleep(600);
-    const back = await slots();
-    check(`[${tag}] layer off: the Chat button puts the office windows away and back`, !away.length && back.length >= 1, JSON.stringify({ away, back }));
-    check(`[${tag}] layer off: no page errors`, !errors.length, errors.slice(0, 2).join(' | '));
-  } finally { await browser.close(); }
-}
-
 const only = process.env.UR_ONLY || '';
 const sizes = [false, true].filter(p => !only || only === (p ? 'phone' : 'desktop'));
-if (process.argv[2] === 'off') for (const phone of sizes) await offCases(phone);
+if (process.argv[2] === 'off') throw new Error("'off' was removed in 0.15: the provider layer is the only OpenClaw path");
 else for (const phone of sizes) await cases(phone);
 process.exit(summary(`unify_router${process.argv[2] === 'off' ? '-off' : ''}`));

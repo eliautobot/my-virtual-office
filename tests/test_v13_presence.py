@@ -124,16 +124,14 @@ class LayerActivityPresence(unittest.TestCase):
 
 
 class MaintenanceRunsWithTheLayer(unittest.TestCase):
-    """With the provider layer (8085, 8096) the legacy gateway listener never starts, and with it never started the
-    coordinator's maintenance: a run's "finishing" never reached idle on its own (only /status's clock hid it)."""
+    """The coordinator's maintenance runs on its own (the provider layer's bus feeds presence): a run's "finishing"
+    reaches idle by itself (it once waited for /status's clock)."""
 
     def test_layer_office_runs_maintenance_and_a_finished_run_goes_idle(self):
         presence.stop_maintenance()
         presence.reset_state_for_tests()
         self.addCleanup(presence.stop_maintenance)
-        with mock.patch.object(server, "_pl_owns", return_value=True), mock.patch.object(presence, "start") as listener:
-            server._start_presence_listeners("ws://127.0.0.1:1", "token")
-        listener.assert_not_called()
+        server._start_presence_listeners()
         self.assertTrue(presence.get_connection_status()["coordinatorActive"])
         with mock.patch.object(presence, "FINISHING_GRACE_SEC", 0):
             presence.lifecycle_run_started("coder", "r1", "openclaw", "Working")

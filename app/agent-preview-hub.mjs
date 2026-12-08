@@ -757,11 +757,15 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
       const response = await fetchImpl(endpoint, { cache: 'no-store' });
       const data = await response.json();
       if (!response.ok || !data.ok) {
+        // (a refusal that stays true — no workspace, outside it, a file type or size it cannot show — is asked
+        //  again only now and then, not on every two-second refresh)
+        target.errorSettled = [403, 404, 413, 415].includes(response.status) ? Date.now() : 0;
         throw new Error(data?.error?.message || data?.error || data?.message || `Preview request failed (${response.status})`);
       }
       target.descriptor = data.preview;
       target.title = target.title || data.preview.name;
       target.error = '';
+      target.errorSettled = 0;
     } catch (error) {
       target.error = error.message || 'File preview unavailable';
     }
@@ -811,6 +815,13 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
       });
       item.append(tab, close);
       tabList.appendChild(item);
+    }
+    // (the file on show stays in sight when the tabs scroll sideways: the newest is last, past the edge)
+    const shown = tabList.querySelector('.agent-preview-bubble-tab-item[data-active="true"]');
+    if (shown) {
+      const x = shown.offsetLeft - tabList.offsetLeft, w = shown.offsetWidth;
+      if (x < tabList.scrollLeft) tabList.scrollLeft = Math.max(0, x - 5);
+      else if (x + w > tabList.scrollLeft + tabList.clientWidth) tabList.scrollLeft = x + w - tabList.clientWidth + 5;
     }
   }
 
@@ -873,11 +884,19 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
       state.renderedKey = renderKey;
       state.renderedVersion = version;
       const renderGeneration = ++state.renderGeneration;
-      Promise.resolve(renderTarget(state.el.querySelector('.agent-preview-bubble-stage'), target, true)).then(() => {
+      state.rendering = (state.rendering || 0) + 1;
+      const settle = () => {
+        state.rendering -= 1;
         if (state.renderGeneration === renderGeneration) return;
+        // A newer render started while this one ran. Only when none is running any more may this one have drawn
+        // last (an older file over the newer one): draw the current file once more. While one still runs it draws
+        // last itself. (Re-rendering on every superseded finish made each run supersede the others: files opened
+        // in quick succession kept the bubble rebuilding its frame and fetching the file, and it showed blank.)
+        if (state.rendering > 0) return;
         state.renderedKey = '';
         renderBubble(agentId);
-      });
+      };
+      Promise.resolve(renderTarget(state.el.querySelector('.agent-preview-bubble-stage'), target, true)).then(settle, settle);
     }
   }
 
@@ -1564,6 +1583,7 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
       return visibleInBubble || visibleInPC;
     });
     for (const target of fileTargets) {
+      if (target.error && target.errorSettled && Date.now() - target.errorSettled < 30000) continue;
       const previous = target.descriptor?.version || '';
       await hydrateFileTarget(target);
       if ((target.descriptor?.version || '') !== previous) renderAll();

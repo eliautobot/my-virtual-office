@@ -38,14 +38,8 @@ import vo_access  # noqa: E402
 PEOPLE_ONLY_POSTS = [
     "/api/provider-settings/save", "/setup/save", "/api/provider-test", "/api/browser/test", "/api/pc-metrics/test",
     "/api/hermes/test", "/api/agent/create", "/set-model", "/api/gateway/configure", "/api/openclaw/leftovers/cleanup",
-    "/config/providers/save-key", "/config/providers/delete-key", "/config/providers/save-custom",
     "/api/license/activate", "/api/license/deactivate", "/sms-mode", "/sms-thread-mode", "/sms-send",
-    "/api/native-models/openclaw/agent-model", "/api/native-models/openclaw/auth/api-key",
-    "/api/native-models/openclaw/auth/delete", "/api/native-models/openclaw/auth/sync-static",
-    "/api/native-models/openclaw/auth/reset-overrides", "/api/native-models/openclaw/provider",
-    "/api/native-models/openclaw/provider/delete", "/api/native-models/hermes/profile-model",
-    "/api/native-models/hermes/auth/api-key", "/api/native-models/hermes/auth/delete",
-    "/api/native-models/hermes/provider", "/api/native-models/hermes/provider/delete",
+    "/api/native-models/openclaw/agent-model",
 ]
 PEOPLE_ONLY_DELETES = ["/api/agent/delete"]
 # Agents' own work: chat, status, meetings, tasks, files, skills, previews, the office floor.
@@ -184,8 +178,8 @@ class AgentTokenGuardTests(_Office):
         for path in server.PEOPLE_ONLY_ROUTES["POST"] | server.PEOPLE_ONLY_ROUTES["DELETE"]:
             # (named once in the list and at least once more where the route is answered)
             self.assertGreaterEqual(len(re.findall('"' + re.escape(path) + '"', source)), 2, path)
-        self.assertTrue(server._people_only_route("POST", "/api/native-models/hermes/provider"))
-        self.assertFalse(server._people_only_route("GET", "/api/native-models/hermes/provider"))
+        self.assertTrue(server._people_only_route("POST", "/api/native-models/openclaw/agent-model"))
+        self.assertFalse(server._people_only_route("GET", "/api/native-models/openclaw/agent-model"))
         self.assertFalse(server._people_only_route("POST", "/api/native-models-x"))
 
 

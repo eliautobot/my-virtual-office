@@ -164,7 +164,8 @@ try {
     'Hermes serve row (hidden agents not counted)', JSON.stringify(s.hm));
   check(/^Astra · Switched off · 1 agent · older API server$/.test(s.hm[1][1]) && /\binfo\b/.test(s.hm[1][0]),
     'legacy Hermes row is marked and switched off', JSON.stringify(s.hm[1]));
-  check(s.manage.join(' ') === '/providers.html?provider=openclaw /providers.html?provider=hermes',
+  // (the More menu's Agent Providers item, then Settings > Connections: the window itself, OpenClaw, Codex, Hermes)
+  check(s.manage.join(' ') === '/?agent-providers= /?agent-providers= /?agent-providers=openclaw /?agent-providers=codex /?agent-providers=hermes',
     'Manage in Agent Providers links', s.manage.join(' '));
 
   // Only office changed: no hermes, no openclaw.
@@ -215,7 +216,7 @@ try {
   check(sel(modes.beta.editable), 'Hermes caps.models -> picker (no providerKind check)');
   check(!sel(modes.gamma.editable) && /placeholder="Use provider default"/.test(modes.gamma.editable),
     'caps.models false -> plain model field');
-  check(/data-aw-model-note/.test(modes.beta.locked) && /href="\/providers\.html\?provider=hermes&amp;connection=main"/.test(modes.beta.locked) && /readonly/.test(modes.beta.locked),
+  check(/data-aw-model-note/.test(modes.beta.locked) && /href="\/\?agent-providers=hermes&amp;connection=main" data-ap-manage="hermes" data-ap-connection="main"/.test(modes.beta.locked) && /readonly/.test(modes.beta.locked),
     'provider-managed model: read-only + "Change the default in Agent Providers"');
   check(/data-aw-model-note/.test(modes.chatOnly) && !/providers\.html/.test(modes.chatOnly), 'Chat only: note without the Agent Providers link');
   check(!/data-aw-model-note/.test(modes.gamma.locked), 'no note when the platform has no model switching');
@@ -266,7 +267,7 @@ try {
       clip: box && last ? { x: Math.max(0, box.left), y: Math.max(0, box.top), width: Math.min(412, box.width), height: Math.min(915 - Math.max(0, box.top), last.bottom - box.top) } : null };
   });
   check(geo.visible >= 2 && geo.over <= 1 && geo.docOver <= 1, 'phone: Connections fits without sideways scroll', JSON.stringify(geo));
-  check(geo.buttons.length === 2 && geo.buttons.every(hgt => hgt >= 40), 'phone: Manage buttons are tap-sized', geo.buttons.join(','));
+  check(geo.buttons.length === 4 && geo.buttons.every(hgt => hgt >= 40), 'phone: Manage buttons are tap-sized (Agent Providers, OpenClaw, Codex, Hermes)', geo.buttons.join(','));
   if (process.env.HP_OFFICE_SHOT && geo.clip) {
     await phone.page.screenshot({ path: process.env.HP_OFFICE_SHOT, type: 'jpeg', quality: 60, clip: geo.clip });
     console.log(`shot: ${process.env.HP_OFFICE_SHOT}`);

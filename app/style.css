@@ -1196,24 +1196,6 @@ button:active { transform: translateY(3px); box-shadow: none; }
     line-height: 1.4;
     margin-top: -4px;
 }
-.agent-create-codex-options {
-    display: grid;
-    gap: 8px;
-    padding: 10px;
-    border: var(--vo-border-w, 1px) solid var(--vo-border-subtle);
-    border-radius: 6px;
-    background: var(--vo-surface-2);
-}
-.agent-create-codex-options[hidden],
-.agent-create-codex-custom[hidden] {
-    display: none;
-}
-.agent-create-codex-note {
-    min-height: 16px;
-    color: var(--vo-text-3);
-    font-size: var(--vo-text-xs);
-    line-height: 1.4;
-}
 .agent-create-error {
     min-height: 16px;
     color: var(--vo-danger);

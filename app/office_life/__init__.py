@@ -11,7 +11,7 @@ Injected callables (all optional; a missing one makes its feature quiet, never a
 ``roster_rows()`` -> visible roster rows ``[{key, name, providerKind, createdAt, ...}]`` (10 s cache),
 ``presence()`` -> ``{key: {state, updated, ...}}``, ``layout_types()`` -> set of furniture types,
 ``append_meeting_history(record, replace=True)``, ``record_game(agent, played, won, title)``,
-``openclaw_start()``, ``openclaw_adapter()``, ``openclaw_client()``, ``sms_paths()`` -> (log, archive),
+``sms_paths()`` -> (log, archive),
 ``sms_owner()`` -> office id.
 """
 

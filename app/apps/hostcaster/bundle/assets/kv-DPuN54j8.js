@@ -1,0 +1,1 @@
+import{t as e}from"./db-HvANiwvu.js";async function t(t){return await e.kv.get(t)}async function n(t,n,r=Date.now()){let i=await e.kv.get(t),a=Date.now(),o={id:t,value:n,fetchedAt:r,createdAt:i?.createdAt??a,updatedAt:a};return await e.kv.put(o),o}function r(t){return e.kv.delete(t)}export{t as n,n as r,r as t};

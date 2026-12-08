@@ -20,7 +20,7 @@
   const canRequests = new Map();
   const LOCAL_GATEWAY_HOSTS = new Set(['127.0.0.1', 'localhost', '0.0.0.0', 'host.docker.internal']);
 
-  // v0.12: with the copied provider layer on (VO_PROVIDER_LAYER, the default since 0.11) OpenClaw and Hermes agents
+  // v0.12: with the copied provider layer running (every office since 0.14) OpenClaw and Hermes agents
   // chat in the copied window (window.voPL) and this window never holds one: there is no office gateway client behind
   // it any more. The server says so in /gateway-info (provider "layer"); vo-provider-layer.js (the script after this
   // one) resolves window.voPLReady. Until both are known nothing here restores, lists or connects for OpenClaw.
@@ -55,17 +55,18 @@
     if (kind === 'hermes') return String(opt.dataset?.providerConnectionId || '').startsWith('pl-');
     return false;
   }
-  /** The options a window of this office may show (all of them with the layer off). */
+  /** The options a window of this office may show (all of them while the layer is not running). */
   function officeOptions(select) {
     return [...(select?.querySelectorAll('option') || [])].filter(opt => !isLayerOption(opt));
   }
 
   // unify (0.12): with the layer mounted (window.voPL) EVERY agent chats in the copied window: OpenClaw and Hermes, and
-  // the office's own providers (Codex, Claude Code, OpenCode, Antigravity, a Hermes API server, extensions) as the
+  // the office's own providers (Claude Code, OpenCode, Antigravity, a Hermes API server, extensions) as the
   // layer's kind `office`. This file then only routes: the Chat button, the dock and phone bar, "+", desk menus, the
   // roster, notifications, Office Life and ?chatAgents go to voPL; no office window is restored, filled or shown, and the
-  // windows 0.9-0.12 saved move over once (migrateSavedChats). Layer off (VO_PROVIDER_LAYER=0) or no Node.js: voPL
-  // never mounts, `router` is false and every path below is the office window as it was (frozen fallback).
+  // windows 0.9-0.12 saved move over once (migrateSavedChats). A layer that is not running (no Node.js, or it failed
+  // to start): voPL never mounts, `router` is false and every path below is the office window (its OpenClaw calls go to
+  // the layer too, so they fail truthfully until it runs).
   let router = null;             // null: not known yet; true: every agent goes to voPL; false: the office window
   const routerDecided = layerDecided.then(owns => (owns ? theLayer() : null)).catch(() => null)
     .then(pl => { router = !!pl; return router; });
@@ -137,7 +138,7 @@
   /** unify, once per browser: the office windows 0.9-0.12 saved (vo.chat.windows; the agent and chat of each in
    *  vo-chat-selection-v1) come back as copied windows on the same agent and chat, shown or put away as they were (a
    *  phone: the front one shown); the one shown last seeds vo.chat.last, so the Chat button reopens it. The old keys stay
-   *  as they are (a restart with VO_PROVIDER_LAYER=0 reads them). An agent the office lists but the layer has not yet (its
+   *  as they are. An agent the office lists but the layer has not yet (its
    *  connection coming up) is tried again on the next load, three loads at most; one the office no longer has is dropped.
    *  Resolves what it did (tests). */
   async function migrateSavedChats() {
@@ -268,14 +269,6 @@
       completedKeysProperty: 'hermesCompletedToolKeys',
       progressMarker: 'hermes-progress',
       approval: 'hermes'
-    },
-    codex: {
-      label: 'Codex',
-      path: 'codex',
-      sourceProperty: 'codexEventSource',
-      completedKeysProperty: 'codexCompletedToolKeys',
-      progressMarker: 'codex-progress',
-      approval: 'codex'
     },
     'claude-code': {
       label: 'Claude Code',
@@ -745,9 +738,6 @@
       this.liveThinkingEl = null;
       this.liveThinkingPre = null;
       this.liveThinkingRunId = '';
-      this.codexHistoryPollTimer = null;
-      this.codexEventSource = null;
-      this.codexCompletedToolKeys = new Set();
       this.claudeCodeHistoryPollTimer = null;
       this.claudeCodeEventSource = null;
       this.claudeCodeCompletedToolKeys = new Set();
@@ -756,8 +746,6 @@
       this.providerHistorySignature = '';
       this.hermesApprovalPollTimer = null;
       this.hermesApprovalLastId = '';
-      this.codexApprovalPollTimer = null;
-      this.codexApprovalLastId = '';
       this.sessionModel = '—';
       this.contextWindow = 0;
       this.contextUsed = 0;
@@ -809,7 +797,7 @@
         toast: (text, kind) => { if (kind === 'error') globalThis.VOUI?.toast?.(text, { kind }); },
         onChange: (prefs) => { if (prefs.model) { this.sessionModel = prefs.model; this.updateModelBar(); } }
       }) : null;
-      // Permissions picker (v0.13.1): Codex and Claude Code agents, which the office launches itself.
+      // Permissions picker (v0.13.1): Claude Code agents, which the office launches itself.
       this.permissions = globalThis.ChatPermissions ? globalThis.ChatPermissions.controller({
         doc: document,
         bar: root.querySelector('.chat-model-bar'),
@@ -1089,13 +1077,10 @@
       this.stopRecoveryWatchdog();
       this.stopHermesProgressTimers();
       this.stopHermesHistoryPolling();
-      this.stopCodexHistoryPolling();
       this.stopClaudeCodeHistoryPolling();
       this.stopProviderHistoryPolling();
       this.stopHermesApprovalPolling();
-      this.stopCodexApprovalPolling();
       this.closeHermesEventSource();
-      this.closeCodexEventSource();
       this.closeClaudeCodeEventSource();
       this.closeProviderEventSource();
       this.streamingMsg = null;
@@ -1453,11 +1438,9 @@
       if (this.recoveryTimer) { clearInterval(this.recoveryTimer); this.recoveryTimer = null; }
       this.stopHermesProgressTimers();
       this.stopHermesHistoryPolling();
-      this.stopCodexHistoryPolling();
       this.stopClaudeCodeHistoryPolling();
       this.stopProviderHistoryPolling();
       this.closeHermesEventSource();
-      this.closeCodexEventSource();
       this.closeClaudeCodeEventSource();
       this.closeProviderEventSource();
       this.currentRunId = null;
@@ -1732,12 +1715,8 @@
       this.renderPlanCard(null);
       if (this.sessionsPanelOpen) this.refreshSessionsList({ showLoading: true });
       const isHermes = this.isNativeHermesSelected();
-      const isCodex = this.isCodexSelected();
-      const isClaudeCode = this.isClaudeCodeSelected();
       if (isHermes && this.isVisibleForPolling()) this.startHermesApprovalPolling();
       else this.stopHermesApprovalPolling();
-      if (isCodex && this.isVisibleForPolling()) this.startCodexApprovalPolling();
-      else this.stopCodexApprovalPolling();
       if (connected || this.isProviderAgentSelected()) {
         this.loadHistory();
         this.fetchSessionInfo();
@@ -2002,7 +1981,7 @@
     /** Pickers follow the manifest and the chat (design 4.2 "Model + effort pickers"). */
     syncPickers() {
       if (this.permissions) {
-        const permKind = this.isCodexSelected() ? 'codex' : (this.isClaudeCodeSelected() ? 'claude-code' : '');
+        const permKind = this.isClaudeCodeSelected() ? 'claude-code' : '';
         this.permissions.setAgent(permKind, permKind ? this.chatAgentId() : '');
       }
       if (!this.pickers) return;
@@ -2134,9 +2113,8 @@
       if (line.action) {
         const link = document.createElement('a');
         link.className = 'hp-conn-action';
-        link.href = 'providers.html';
-        link.target = '_blank';
-        link.rel = 'noopener';
+        link.href = '/?agent-providers=';
+        link.dataset.apManage = '';
         link.textContent = line.action;
         el.appendChild(link);
       }
@@ -2190,22 +2168,18 @@
       return match ? match[1] : '';
     }
 
-    isCodexSelected() {
-      return this.getSelectedProviderKind() === 'codex' || String(this.sessionKey || '').startsWith('codex:');
-    }
-
     isClaudeCodeSelected() {
       return this.getSelectedProviderKind() === 'claude-code' || String(this.sessionKey || '').startsWith('claude-code:');
     }
 
     isProviderAgentSelected() {
-      return this.getSelectedProviderKind() !== 'openclaw' || this.isHermesSelected() || this.isCodexSelected() || this.isClaudeCodeSelected();
+      return this.getSelectedProviderKind() !== 'openclaw' || this.isHermesSelected() || this.isClaudeCodeSelected();
     }
 
     isGenericProviderSelected() {
       const kind = this.getSelectedProviderKind();
       if (kind === 'hermes') return !this.isNativeHermesSelected() && !this.isServeHermesSelected();
-      return kind !== 'openclaw' && kind !== 'codex' && kind !== 'claude-code';
+      return kind !== 'openclaw' && kind !== 'claude-code';
     }
 
     startHermesApprovalPolling() {
@@ -2275,66 +2249,6 @@
         [],
         {
           label: this.agentSelect.selectedOptions[0]?.textContent.trim() || 'Hermes',
-          kind: 'agent',
-          approval: enriched
-        },
-        []
-      );
-      this.scrollBottom();
-    }
-
-    startCodexApprovalPolling() {
-      if (this.codexApprovalPollTimer) return;
-      this.pollCodexApproval().catch(() => {});
-      this.codexApprovalPollTimer = setInterval(() => {
-        this.pollCodexApproval().catch(() => {});
-      }, HERMES_APPROVAL_POLL_MS);
-    }
-
-    stopCodexApprovalPolling() {
-      if (this.codexApprovalPollTimer) {
-        clearInterval(this.codexApprovalPollTimer);
-        this.codexApprovalPollTimer = null;
-      }
-      this.codexApprovalLastId = '';
-    }
-
-    async pollCodexApproval() {
-      if (!this.isCodexSelected() || !this.isVisibleForPolling()) return;
-      return this.runGuardedPoll('codex-approval', async () => {
-        const fence = this.selectionFence();
-        const agentId = this.getSelectedAgentId() || this.selectedAgentKey;
-        const res = await fetch('/api/codex/approval/pending?agentId=' + encodeURIComponent(agentId));
-        const data = await res.json();
-        if (fence !== this.selectionFence() || this.sessionSelectionPending || !this.isCodexSelected()) return;
-        if (!data.ok || !data.pending) return;
-        this.appendCodexPendingApproval({ ...data.pending, _voAgentId: agentId }, data.pending_count || 1);
-      });
-    }
-
-    appendCodexPendingApproval(approval, pendingCount = 1) {
-      if (!approval) return;
-      const approvalId = approval.approval_id || approval.id || '';
-      if (approvalId) {
-        const existing = [...this.messages.querySelectorAll('[data-approval-id]')].find(el => el.dataset.approvalId === approvalId);
-        if (existing) return;
-      }
-      const enriched = {
-        ...approval,
-        id: approvalId || approval.id,
-        approval_id: approvalId || approval.approval_id,
-        pending_count: pendingCount,
-        provider: approval.provider || 'codex-app-server',
-        _voAgentId: approval._voAgentId || this.getSelectedAgentId() || this.selectedAgentKey
-      };
-      this.codexApprovalLastId = enriched.id || '';
-      this.appendMessage(
-        'assistant',
-        '',
-        Date.now(),
-        [],
-        {
-          label: this.agentSelect.selectedOptions[0]?.textContent.trim() || 'Codex',
           kind: 'agent',
           approval: enriched
         },
@@ -2851,14 +2765,11 @@
           this.afterHistoryRendered(data.messages || []);
           return 'rendered';
         }
-        if (this.isNativeHermesSelected() || this.isCodexSelected() || this.isClaudeCodeSelected()) {
+        if (this.isNativeHermesSelected() || this.isClaudeCodeSelected()) {
           const isHermes = this.isNativeHermesSelected();
-          const isCodex = this.isCodexSelected();
-          const isClaudeCode = this.isClaudeCodeSelected();
-          const providerPath = isHermes ? 'hermes' : (isClaudeCode ? 'claude-code' : 'codex');
-          const progressMarker = isHermes ? 'hermes-progress' : (isClaudeCode ? 'claude-code-progress' : 'codex-progress');
+          const providerPath = isHermes ? 'hermes' : 'claude-code';
+          const progressMarker = isHermes ? 'hermes-progress' : 'claude-code-progress';
           if (isHermes) this.startHermesApprovalPolling();
-          if (isCodex) this.startCodexApprovalPolling();
           const historyParams = new URLSearchParams({ agentId: this.getSelectedAgentId() || this.selectedAgentKey });
           const selectedSessionId = this.selectedProviderSessionId();
           if (selectedSessionId) historyParams.set('sessionId', selectedSessionId);
@@ -2878,7 +2789,6 @@
           this.historyDirty = false;
           this.afterHistoryRendered(data.messages);
           if (isHermes) await this.pollHermesApproval().catch(() => {});
-          if (isCodex) await this.pollCodexApproval().catch(() => {});
           return 'rendered';
         }
         const res = await rpc('chat.history', { sessionKey: this.sessionKey, limit: 500 });
@@ -4017,7 +3927,6 @@
           await this.fetchSessionInfo();
           await this.refreshSessionsList();
           if (this.isNativeHermesSelected()) await this.pollHermesApproval().catch(() => {});
-          if (this.isCodexSelected()) await this.pollCodexApproval().catch(() => {});
           this.setStatus(providerLabel + ' ready', 'connected');
         } catch (error) {
           this.closeProviderEventSource();
@@ -4103,71 +4012,6 @@
           this.finishHermesProgress(hermesProgress, false, e.message);
           if (!e.turnReducerHandled) this.applyTurnEvent({ kind: 'run.failed', runId: failedRunId, error: e.message });
           this.setStatus('Hermes error', 'disconnected');
-        }
-        return;
-      }
-
-      if (this.isCodexSelected()) {
-        const codexLabel = this.agentSelect.selectedOptions[0]?.textContent.trim() || 'Codex';
-        const codexSendStartedAt = Date.now();
-        const codexOriginSessionKey = this.sessionKey;
-        const codexBody = {
-          agentId: this.getSelectedAgentId() || this.selectedAgentKey,
-          message: text || '(attached files)',
-          sessionId: this.selectedProviderSessionId(),
-          sessionKey: codexOriginSessionKey,
-          newSessionPending: this.isPendingProviderSession(),
-          fromType: 'human',
-          fromDisplayName: 'User',
-          sourceApp: 'virtual-office',
-          sourceSurface: 'chat-window',
-          sourceLabel: 'Virtual Office Chat',
-          attachments: uploadedFiles
-        };
-        this.updateTypingIndicator(codexLabel + ' is running Codex');
-        this.setStatus('Codex running...', 'connecting');
-        try {
-          const resp = await fetch('/api/codex/runs', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(codexBody)
-          });
-          const data = await resp.json();
-          if (!sendStillCurrent()) return;
-          if (!resp.ok || data.ok === false) {
-            if (data.fallback) {
-              await this.sendCodexBlockingMessage(codexBody, codexSendStartedAt);
-              return;
-            }
-            throw new Error(data.error || data.reply || resp.statusText);
-          }
-          this.currentRunId = data.runId || null;
-          this.registerProviderRun(data.runId, codexOriginSessionKey);
-          this.markRunDelivered(data.runId);
-          if (data.sessionId && this.sessionKey === codexOriginSessionKey) {
-            this.adoptProviderSessionId(data.sessionId);
-            const owner = runOwners.get(data.runId);
-            if (owner) owner.sessionKey = this.sessionKey;
-          }
-          await this.fetchSessionInfo();
-          await this.streamCodexRunEvents(data.runId);
-          this.removeTypingIndicator();
-          await this.loadHistory({ recoverFinal: true, startedAt: codexSendStartedAt });
-          await this.fetchSessionInfo();
-          await this.pollCodexApproval().catch(() => {});
-          this.setStatus('Codex ready', 'connected');
-        } catch (e) {
-          this.closeCodexEventSource();
-          this.removeTypingIndicator();
-          if (e.lateRunIgnored) return;
-          if (e.streamDisconnected && await this.recoverFinalFromHistory('codex', codexSendStartedAt).catch(() => false)) {
-            this.finishRecoveredRun();
-            this.setStatus('Codex ready', 'connected');
-            return;
-          }
-          if (!e.turnReducerHandled) this.applyTurnEvent({ kind: 'run.failed', runId: this.currentRunId || `codex-failed-${codexSendStartedAt}`, error: e.message });
-          await this.loadHistory({ recoverFinal: true, startedAt: codexSendStartedAt }).catch(() => {});
-          this.setStatus('Codex error', 'disconnected');
         }
         return;
       }
@@ -4340,20 +4184,6 @@
           this.applyTurnEvent({ kind: 'run.cancelled', runId: this.currentRunId || '' });
           this.appendSystem('Stop sent');
           this.setStatus('Hermes stopping...', 'connecting');
-          return;
-        }
-        if (this.isCodexSelected()) {
-          const resp = await fetch('/api/codex/interrupt', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ agentId: this.getSelectedAgentId() || this.selectedAgentKey })
-          });
-          const data = await resp.json().catch(() => ({}));
-          if (!resp.ok || data.ok === false) throw new Error(data.error || resp.statusText);
-          this.applyTurnEvent({ kind: 'run.cancelled', runId: this.currentRunId || '' });
-          await this.loadHistory({ recoverFinal: true }).catch(() => {});
-          this.appendSystem('Stop sent');
-          this.setStatus('Codex stopping...', 'connecting');
           return;
         }
         if (this.isClaudeCodeSelected()) {
@@ -4671,8 +4501,7 @@
 
       if (action.kind === 'approval') {
         this.showWaitingForYou('approval', runId);
-        if (action.provider === 'codex') this.appendCodexPendingApproval(action.approval, action.approval?.pending_count || 1);
-        else if (action.provider === 'hermes') this.appendHermesPendingApproval(action.approval, action.approval?.pending_count || 1);
+        if (action.provider === 'hermes') this.appendHermesPendingApproval(action.approval, action.approval?.pending_count || 1);
         else {
           const approvalId = action.approval?.id || action.approval?.approval_id || '';
           const selector = approvalId ? `[data-approval-id="${CSS.escape(approvalId)}"]` : '';
@@ -5190,7 +5019,6 @@
     }
 
     closeHermesEventSource() { this.closeNativeEventSource('hermes'); }
-    closeCodexEventSource() { this.closeNativeEventSource('codex'); }
     closeClaudeCodeEventSource() { this.closeNativeEventSource('claude-code'); }
 
     closeProviderEventSource() {
@@ -5861,30 +5689,6 @@
       }
     }
 
-    async sendCodexBlockingMessage(codexBody, codexSendStartedAt) {
-      this.startCodexHistoryPolling();
-      try {
-        const resp = await fetch('/api/codex/chat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(codexBody)
-        });
-        const data = await resp.json();
-        this.stopCodexHistoryPolling();
-        this.removeTypingIndicator();
-        if (!resp.ok || data.ok === false) throw new Error(data.error || data.reply || resp.statusText);
-        const runId = this.currentRunId || `codex-blocking-${codexSendStartedAt}`;
-        if (data.reply) this.applyTurnEvent({ kind: 'text.replace', runId, text: data.reply });
-        this.applyTurnEvent({ kind: 'run.complete', runId });
-        await this.loadHistory({ recoverFinal: true, startedAt: codexSendStartedAt });
-        await this.pollCodexApproval().catch(() => {});
-        this.setStatus('Codex ready', 'connected');
-      } catch (e) {
-        this.stopCodexHistoryPolling();
-        throw e;
-      }
-    }
-
     async sendClaudeCodeBlockingMessage(claudeBody, claudeSendStartedAt) {
       this.startClaudeCodeHistoryPolling();
       try {
@@ -5986,10 +5790,6 @@
       return this.streamNativeRunEvents('hermes', runId).finally(() => this.finishHermesProgress(hermesProgress, true));
     }
 
-    streamCodexRunEvents(runId) {
-      return this.streamNativeRunEvents('codex', runId);
-    }
-
     streamClaudeCodeRunEvents(runId) {
       return this.streamNativeRunEvents('claude-code', runId);
     }
@@ -6069,10 +5869,6 @@
       this.handleNativeRunEvent('hermes', eventName, data);
     }
 
-    handleCodexNativeEvent(eventName, data) {
-      this.handleNativeRunEvent('codex', eventName, data);
-    }
-
     handleClaudeCodeNativeEvent(eventName, data) {
       this.handleNativeRunEvent('claude-code', eventName, data);
     }
@@ -6094,20 +5890,6 @@
     stopHermesHistoryPolling() {
       if (this.hermesHistoryPollTimer) clearInterval(this.hermesHistoryPollTimer);
       this.hermesHistoryPollTimer = null;
-    }
-
-    startCodexHistoryPolling() {
-      this.stopCodexHistoryPolling();
-      this.codexCompletedToolKeys = new Set();
-      this.pollCodexLiveActivity().catch(() => {});
-      this.codexHistoryPollTimer = setInterval(() => {
-        if (this.isCodexSelected()) this.pollCodexLiveActivity().catch(() => {});
-      }, HERMES_HISTORY_POLL_MS);
-    }
-
-    stopCodexHistoryPolling() {
-      if (this.codexHistoryPollTimer) clearInterval(this.codexHistoryPollTimer);
-      this.codexHistoryPollTimer = null;
     }
 
     startClaudeCodeHistoryPolling() {
@@ -6188,10 +5970,6 @@
 
     async pollHermesLiveActivity() {
       return this.pollNativeLiveActivity('hermes');
-    }
-
-    async pollCodexLiveActivity() {
-      return this.pollNativeLiveActivity('codex');
     }
 
     async pollClaudeCodeLiveActivity() {
@@ -6277,55 +6055,6 @@
       }
     }
 
-    async respondCodexApproval(approval, choice, card) {
-      if (!approval || !this.isCodexSelected()) return;
-      if (this.approvalOwnerMismatch(approval)) return;
-      const { _voAgentId: approvalAgentId, ...approvalPayload } = approval;
-      const normalized = choice === 'approve' ? 'approve' : 'cancel';
-      const buttons = card ? [...card.querySelectorAll('button')] : [];
-      buttons.forEach(btn => btn.disabled = true);
-      if (card) {
-        card.classList.add('responding');
-        const status = card.querySelector('.chat-approval-status');
-        if (status) status.textContent = normalized === 'approve' ? 'Approving...' : 'Cancelling...';
-      }
-      try {
-        const resp = await fetch('/api/codex/approval/respond', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            agentId: approvalAgentId || this.getSelectedAgentId() || this.selectedAgentKey,
-            approval: approvalPayload,
-            approval_id: approval.approval_id || approval.id || '',
-            choice: normalized,
-            fromDisplayName: 'User'
-          })
-        });
-        const data = await resp.json();
-        if (!resp.ok || data.ok === false) throw new Error(data.error || data.reply || resp.statusText);
-        if (card) {
-          card.classList.remove('responding');
-          card.classList.add(normalized === 'approve' ? 'approved' : 'denied');
-          const status = card.querySelector('.chat-approval-status');
-          if (status) status.textContent = normalized === 'approve' ? 'approved' : 'cancelled';
-        }
-        settleApprovalCardsEverywhere(approval.approval_id || approval.id || '', normalized === 'approve' ? 'approved' : 'denied', card);
-        if (normalized === 'cancel') {
-          this.appendSystem('Codex approval cancelled.');
-        }
-        await this.pollCodexApproval().catch(() => {});
-        this.setStatus(normalized === 'approve' ? 'Codex approval sent' : 'Codex ready', 'connected');
-      } catch (e) {
-        buttons.forEach(btn => btn.disabled = false);
-        if (card) {
-          card.classList.remove('responding');
-          const status = card.querySelector('.chat-approval-status');
-          if (status) status.textContent = 'error';
-        }
-        this.appendSystem('Codex approval failed: ' + e.message);
-        this.setStatus('Codex error', 'disconnected');
-      }
-    }
     isNearBottom(threshold = CHAT_BOTTOM_FOLLOW_THRESHOLD) {
       if (!this.messages) return true;
       return this.messages.scrollHeight - this.messages.scrollTop - this.messages.clientHeight <= threshold;
@@ -7016,7 +6745,7 @@
       if (!connected || document.hidden) return;
       chatWindows.forEach(w => {
         if (!w.isVisibleForPolling()) return;
-        if (w.isHermesSelected?.() || w.isCodexSelected?.()) w.fetchSessionInfo();
+        if (w.isHermesSelected?.()) w.fetchSessionInfo();
         else w.fetchContextUsage();
       });
     }, 60000);
@@ -7652,7 +7381,6 @@
   function renderHermesApprovalCard(approval, windowInstance) {
     const card = document.createElement('div');
     const status = String(approval.status || 'pending').toLowerCase();
-    const isCodex = String(approval.provider || '').startsWith('codex') || String(approval.agentId || '').startsWith('codex-') || String(approval.title || '').toLowerCase().includes('codex');
     // DL-11: expired cards are closed, "allowed" counts as approved.
     const isClosed = status.includes('denied') || status.includes('cancel') || status.includes('expired');
     const isAllowed = status.includes('approved') || status.includes('allowed');
@@ -7667,7 +7395,7 @@
     icon.textContent = isClosed ? '✕' : isAllowed ? '✓' : '!';
     const title = document.createElement('span');
     title.className = 'chat-approval-title';
-    title.textContent = approval.title || (isCodex ? 'Codex approval required' : 'Hermes approval required');
+    title.textContent = approval.title || 'Hermes approval required';
     const state = document.createElement('span');
     state.className = 'chat-approval-status';
     const pendingCount = Number(approval.pending_count || approval.pendingCount || 0);
@@ -7676,11 +7404,11 @@
 
     const desc = document.createElement('div');
     desc.className = 'chat-approval-desc';
-    desc.textContent = approval.description || (isCodex ? 'Codex needs user approval before it can continue.' : 'Hermes needs user approval before it can continue.');
+    desc.textContent = approval.description || 'Hermes needs user approval before it can continue.';
 
     const cmd = document.createElement('pre');
     cmd.className = 'chat-approval-command';
-    cmd.textContent = approval.command || (isCodex ? 'Approval-gated Codex action' : 'Approval-gated Hermes command');
+    cmd.textContent = approval.command || 'Approval-gated Hermes command';
 
     card.append(header, desc, cmd);
     if (status === 'pending') {
@@ -7689,20 +7417,18 @@
       const allow = document.createElement('button');
       allow.type = 'button';
       allow.className = 'chat-approval-btn primary';
-      allow.textContent = isCodex ? 'Approve' : 'Allow once';
-      allow.title = isCodex ? 'Approve this Codex action for the active turn' : 'Retry this Hermes turn with one-time approval for this invocation only';
+      allow.textContent = 'Allow once';
+      allow.title = 'Retry this Hermes turn with one-time approval for this invocation only';
       allow.addEventListener('click', () => {
-        if (isCodex) windowInstance?.respondCodexApproval(approval, 'approve', card);
-        else windowInstance?.respondHermesApproval(approval, 'approve_once', card);
+        windowInstance?.respondHermesApproval(approval, 'approve_once', card);
       });
       const deny = document.createElement('button');
       deny.type = 'button';
       deny.className = 'chat-approval-btn';
-      deny.textContent = isCodex ? 'Cancel' : 'Deny';
-      deny.title = isCodex ? 'Cancel this Codex action' : 'Do not retry this blocked Hermes command';
+      deny.textContent = 'Deny';
+      deny.title = 'Do not retry this blocked Hermes command';
       deny.addEventListener('click', () => {
-        if (isCodex) windowInstance?.respondCodexApproval(approval, 'cancel', card);
-        else windowInstance?.respondHermesApproval(approval, 'deny', card);
+        windowInstance?.respondHermesApproval(approval, 'deny', card);
       });
       actions.append(allow, deny);
       card.appendChild(actions);
@@ -8812,7 +8538,7 @@
     if (!needle) return null;
     // unify: the layer mounted: every agent (its chat when Office Life names one) in the copied window
     if (await routerOn()) return routeAgent(needle, options);
-    // v0.11 (VO_PROVIDER_LAYER=1): OpenClaw and Hermes agents open the copied chat window; every other provider stays here
+    // v0.11: OpenClaw and Hermes agents open the copied chat window; every other provider stays here
     // (v0.12: also when asked before the layer mounted, or for an agent it has not listed yet).
     if (await layerTakes(needle)) return handToLayer(needle, options);
     if (!chatOptionForAgent(primaryWindow, needle)) await Promise.all(chatWindows.map(windowInstance => windowInstance.loadAgentList()));
@@ -8903,7 +8629,7 @@
   }
   scheduleWindowRailPaint();
 
-  /** v0.12: once it is known whether the layer owns OpenClaw and Hermes (with the layer off: as before). With it on, an
+  /** v0.12: once it is known whether the layer runs (it owns OpenClaw and Hermes). With it on, an
    *  office window saved on one of their agents (0.9 and 0.10 chatted with them here; a 0.11 picker could choose one)
    *  is left out quietly and its agent opens in the copied window instead when the window was shown (a phone: the
    *  front one only). The other windows come back as they were. */

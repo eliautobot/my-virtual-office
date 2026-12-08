@@ -1,5 +1,5 @@
 // My Virtual Office. Copyright (c) 2026 My Virtual Office. Licensed under the GNU AGPL-3.0 (see LICENSE).
-// The layer kind "office" (unify, .work/unify/DESIGN.md §3.1): the office's own providers (Codex, Claude Code, OpenCode,
+// The layer kind "office" (unify, .work/unify/DESIGN.md §3.1): the office's own providers (Claude Code, OpenCode,
 // Antigravity, Hermes API servers, the office's provider extensions) in the layer's one chat window. They keep running
 // in the office server (app/office_chat_bridge.py), which speaks the layer's event vocabulary; this module is the
 // in-process handler for the kind (Chat's `inproc` and AgentProviders' `inproc`: async (connection, method, params)):
@@ -22,7 +22,7 @@
 //   GET  /api/office-bridge/runs/events?run&since        text/event-stream: `id: <n>` + `data: <event>`; ends after run.end
 //   POST /api/office-bridge/stop                         { run }
 //   POST /api/office-bridge/approve                      { run, approvalId, approved, decision }
-// A new chat's key may come only with the run's events (Codex names its thread once it starts): the first one they
+// A new chat's key may come only with the run's events (a provider names its chat once it starts): the first one they
 // carry is the chat's (onSessionKey).
 import http from 'node:http';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -36,7 +36,7 @@ const BASE = '/api/office-bridge';
 const RUN_EVENTS = new Set(Object.entries(EVENT_SPEC).filter(([t, s]) => Object.hasOwn(s, 'runId') && t !== 'run.start').map(([t]) => t));
 const CAP_NAMES = ['chat', 'sessions', 'models', 'effort', 'attachments', 'files', 'approvals', 'stop', 'tools', 'context', 'questions', 'plan', 'media'];
 // (the office's provider ids, by the names its own window shows; an extension's id is its own name)
-const PROVIDER_LABELS = { codex: 'Codex', 'claude-code': 'Claude Code', opencode: 'OpenCode', antigravity: 'Antigravity', hermes: 'Hermes', 'hermes-api': 'Hermes' };
+const PROVIDER_LABELS = { 'claude-code': 'Claude Code', opencode: 'OpenCode', antigravity: 'Antigravity', hermes: 'Hermes', 'hermes-api': 'Hermes' };
 export const providerLabel = id => PROVIDER_LABELS[id] || String(id || 'Agent').replace(/[-_]+/g, ' ').replace(/\b\w/g, ch => ch.toUpperCase());
 const KEEP_MS = 10 * 60 * 1000;   // a finished run's office id, for a late stop or approval answer
 const str = (v, n) => (typeof v === 'string' ? v : v === null || v === undefined ? '' : String(v)).replace(/[\u0000-\u001f]/g, '').trim().slice(0, n);

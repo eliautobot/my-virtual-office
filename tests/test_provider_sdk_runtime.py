@@ -13,7 +13,6 @@ if APP_ROOT not in sys.path:
     sys.path.insert(0, APP_ROOT)
 
 import server  # noqa: E402
-from providers.codex import CodexProvider  # noqa: E402
 from providers.builtin import HermesOfficeProvider, OpenClawOfficeProvider  # noqa: E402
 from providers.hermes import HermesProvider  # noqa: E402
 from providers.registry import ProviderManifest  # noqa: E402
@@ -30,9 +29,10 @@ class ProviderSdkRuntimeTests(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def test_all_builtin_manifests_declare_settings(self):
-        expected = {"openclaw", "hermes", "codex", "claude-code", "opencode", "antigravity"}
+        expected = {"openclaw", "hermes", "claude-code", "opencode", "antigravity"}
         manifests = {row["id"]: row for row in server._get_provider_registry().manifests()}
         self.assertTrue(expected.issubset(manifests))
+        self.assertNotIn("codex", manifests)   # Codex connects in Agent Providers only (the provider layer)
         for provider_id in expected:
             schema = manifests[provider_id].get("settingsSchema") or {}
             self.assertEqual(schema.get("version"), 1)
@@ -47,7 +47,7 @@ class ProviderSdkRuntimeTests(unittest.TestCase):
             row["id"]: row for row in manifests["openclaw"]["creationSchema"]["fields"]
         }
         self.assertNotIn("id", openclaw_fields)
-        for provider_id in ("codex", "claude-code", "opencode", "antigravity"):
+        for provider_id in ("claude-code", "opencode", "antigravity"):
             fields = {
                 row["id"]: row for row in manifests[provider_id]["creationSchema"]["fields"]
             }
@@ -347,45 +347,34 @@ class ProviderSdkRuntimeTests(unittest.TestCase):
             result = server._chat_sessions_list_registered_provider(agent_ref)
         self.assertEqual(result["sessions"][0]["updatedAt"], 1786052772650)
 
-    def test_codex_external_login_clears_cached_auth_error_without_restart(self):
-        home_path = os.path.join(self.temp_dir.name, "codex-home")
-        os.makedirs(home_path)
-        with mock.patch.dict(os.environ, {"VO_STATUS_DIR": self.temp_dir.name}):
-            provider = CodexProvider(home_path=home_path, binary=sys.executable)
-            provider._last_auth_error = "expired"
-            with open(os.path.join(home_path, "auth.json"), "w", encoding="utf-8") as handle:
-                json.dump({"tokens": {}}, handle)
-            provider._sync_auth_error_state()
-        self.assertEqual(provider._last_auth_error, "")
-
-    def test_new_codex_session_marks_next_turn_as_fresh(self):
+    def test_new_claude_code_session_marks_next_turn_as_fresh(self):
         agent_ref = {
-            "agentId": "codex-test",
-            "providerKind": "codex",
+            "agentId": "claude-code-test",
+            "providerKind": "claude-code",
             "profile": "test",
         }
         with mock.patch.object(server, "_chat_sessions_agent", return_value=agent_ref), \
-             mock.patch.object(server, "_save_codex_state"), \
-             mock.patch.object(server, "_clear_codex_token_usage"), \
+             mock.patch.object(server, "_save_claude_code_state"), \
+             mock.patch.object(server, "_clear_claude_code_token_usage"), \
              mock.patch.object(server, "_save_provider_history"), \
              mock.patch.object(server, "_save_provider_active_session") as save_active:
-            result, status = server.handle_chat_session_create("codex-test")
+            result, status = server.handle_chat_session_create("claude-code-test")
         self.assertEqual(status, 200)
         self.assertTrue(result["ok"])
         save_active.assert_called_once_with(
-            "codex", "test", "", source="new-session", newSessionPending=True
+            "claude-code", "test", "", source="new-session", newSessionPending=True
         )
 
     def test_agent_delete_removes_provider_chat_and_active_session_state(self):
-        provider_kind = "codex"
+        provider_kind = "claude-code"
         profile = "delete-test"
-        agent_id = "codex-delete-test"
+        agent_id = "claude-code-delete-test"
         server._save_provider_history(provider_kind, profile, [{"role": "assistant", "text": "test"}])
         server._save_provider_active_session(provider_kind, profile, "session-test")
 
         registry = mock.Mock()
         registry.manifest.return_value = mock.Mock(
-            name="Codex CLI",
+            name="Claude Code",
             capabilities={"agentDelete": True},
         )
         registry.invoke.return_value = {"ok": True}
@@ -402,18 +391,6 @@ class ProviderSdkRuntimeTests(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertFalse(os.path.exists(server._provider_chat_history_path(provider_kind, profile)))
         self.assertFalse(os.path.exists(server._provider_active_session_path(provider_kind, profile)))
-
-    def test_codex_thread_list_includes_external_sources_and_sorts_by_activity(self):
-        provider = CodexProvider(home_path=self.temp_dir.name, binary=sys.executable)
-        with mock.patch.object(provider, "_runtime_workspace", return_value=self.temp_dir.name), \
-             mock.patch.object(provider, "_app_server_simple_request", return_value={"ok": True, "result": {"data": []}}) as request:
-            result = provider.list_threads("test", limit=7)
-        self.assertTrue(result["ok"])
-        params = request.call_args.args[2]
-        self.assertEqual(params["sortKey"], "updated_at")
-        self.assertEqual(params["sortDirection"], "desc")
-        self.assertIn("exec", params["sourceKinds"])
-        self.assertIn("appServer", params["sourceKinds"])
 
 
 if __name__ == "__main__":

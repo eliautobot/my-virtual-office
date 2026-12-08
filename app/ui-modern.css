@@ -69,6 +69,17 @@ textarea,
   background: var(--vo-surface-1);
 }
 
+/* A slider is not a text box: the box padding and border above shift its knob off the track's ends (past the start
+   at 0, short of the end at 100). Same weight as the rule above, so a slider's own class still wins. */
+input:where([type="range"]) {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  accent-color: var(--vo-accent);
+}
+
 input::placeholder,
 textarea::placeholder {
   color: var(--vo-text-3);
@@ -1962,15 +1973,16 @@ body.preview-window-interacting { user-select: none !important; }
 .agent-preview-live-dot { width: 7px; height: 7px; border-radius: 50%; background: #52e07b; box-shadow: 0 0 8px rgba(82, 224, 123, .9); animation: agent-preview-live 1.45s ease-in-out infinite; }
 @keyframes agent-preview-live { 50% { opacity: .36; transform: scale(.82); } }
 .agent-preview-count { color: var(--agent-preview-accent); font: 700 11px/1 var(--vo-font-office-pixel); }
-.agent-preview-bubble-head button { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: #9ea9bd; font: 15px/1 var(--vo-font-office); box-shadow: none; cursor: pointer; }
+.agent-preview-bubble-head button { width: 22px; height: 22px; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: #9ea9bd; font: 15px/1 var(--vo-font-office); box-shadow: none; cursor: pointer; }
 .agent-preview-bubble-head button:hover { color: #fff; background: rgba(255, 255, 255, .1); }
 .agent-preview-bubble-tabs {
     display: flex;
-    flex: 0 0 40px;
+    flex: 0 0 31px;
     align-items: flex-start;
     gap: 3px;
     min-width: 0;
-    padding: 2px 5px 14px;
+    /* (4 px above the 21 px tabs; 6 px below hold the thin 5 px scrollbar when the tabs scroll sideways) */
+    padding: 4px 5px 6px;
     overflow-x: auto;
     overflow-y: hidden;
     border-bottom: 1px solid rgba(255, 255, 255, .08);
@@ -1982,14 +1994,15 @@ body.preview-window-interacting { user-select: none !important; }
 .agent-preview-bubble-tabs::-webkit-scrollbar-track { background: transparent; }
 .agent-preview-bubble-tabs::-webkit-scrollbar-thumb { border-radius: 999px; background: color-mix(in srgb, var(--agent-preview-accent) 48%, transparent); }
 .agent-preview-bubble-tab-item { display: inline-flex; flex: 0 0 auto; align-items: stretch; width: 124px; max-width: 124px; min-width: 48px; height: 21px; overflow: hidden; border: 1px solid rgba(255, 255, 255, .09); border-radius: 6px; background: rgba(255, 255, 255, .045); }
-.agent-preview-bubble-tab { display: inline-flex; flex: 1 1 auto; align-items: center; gap: 4px; min-width: 0; height: 100%; padding: 2px 4px 2px 6px; overflow: hidden; border: 0; border-radius: 0; background: transparent; color: #aeb8ca; box-shadow: none; cursor: pointer; }
+/* (min-height 0: the page's buttons are at least 38 px tall, which pushed the label below the 21 px tab and cut it) */
+.agent-preview-bubble-tab { display: inline-flex; flex: 1 1 auto; align-items: center; gap: 4px; min-width: 0; min-height: 0; height: 100%; padding: 2px 4px 2px 6px; overflow: hidden; border: 0; border-radius: 0; background: transparent; color: #aeb8ca; box-shadow: none; cursor: pointer; }
 .agent-preview-bubble-tab > span { flex: 0 0 auto; font-size: 11px; line-height: 1; }
 .agent-preview-bubble-tab > strong { min-width: 0; overflow: hidden; color: inherit; font: 600 11px/1.2 var(--vo-font-office); text-overflow: ellipsis; white-space: nowrap; }
 .agent-preview-bubble-tab:hover,
 .agent-preview-bubble-tab:focus-visible { color: #fff; outline: none; }
 .agent-preview-bubble-tab-item:hover,
 .agent-preview-bubble-tab-item:focus-within { border-color: color-mix(in srgb, var(--agent-preview-accent) 55%, white 8%); }
-.agent-preview-bubble-tab-close { flex: 0 0 20px; width: 20px; height: 100%; padding: 0; border: 0; border-left: 1px solid rgba(255, 255, 255, .08); border-radius: 0; background: rgba(255, 255, 255, .035); color: #8591a5; font: 12px/1 var(--vo-font-office); box-shadow: none; cursor: pointer; }
+.agent-preview-bubble-tab-close { flex: 0 0 20px; width: 20px; min-height: 0; height: 100%; padding: 0; border: 0; border-left: 1px solid rgba(255, 255, 255, .08); border-radius: 0; background: rgba(255, 255, 255, .035); color: #8591a5; font: 12px/1 var(--vo-font-office); box-shadow: none; cursor: pointer; }
 .agent-preview-bubble-tab-close:hover,
 .agent-preview-bubble-tab-close:focus-visible { background: rgba(239, 68, 68, .24); color: #fff; outline: none; }
 .agent-preview-bubble-tab[data-active="true"] { color: #fff; background: color-mix(in srgb, var(--agent-preview-accent) 16%, rgba(255, 255, 255, .05)); }

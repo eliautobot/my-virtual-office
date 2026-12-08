@@ -1,9 +1,9 @@
 # OpenClaw Provider
 
-> **Version 0.11:** OpenClaw now runs on the integration copied from My Virtual World (on by default). How to
-> connect and pair is in the [README](../README.md#connect-your-openclaw), and what changed is in the
-> [0.11.0 release notes](RELEASE-NOTES-0.11.0.md). This page describes the 0.10 path, which
-> `VO_PROVIDER_LAYER=0` keeps for this release.
+> **Version 0.15:** OpenClaw runs only on the provider layer (the integration copied from My Virtual World, since
+> 0.11). How to connect and pair is in the [README](../README.md#connect-your-openclaw), and what changed is in the
+> [0.11.0 release notes](RELEASE-NOTES-0.11.0.md). The office's own 0.10 OpenClaw client (`VO_PROVIDER_LAYER=0`,
+> `VO_OPENCLAW_BROWSER_TRANSPORT`) was removed in 0.15; parts of this page still describe it, for history.
 
 Virtual Office connects to OpenClaw through its gateway (default `ws://127.0.0.1:18789`) and the
 mounted OpenClaw home folder. The gateway gives live chat, activity, approvals, questions, tasks and
@@ -13,8 +13,10 @@ Setup of the mount and the `VO_GATEWAY_*` / `VO_OPENCLAW_*` variables is in the
 
 ## The connection
 
-OpenClaw has one connection, managed on the **Agent Providers** page (`/providers.html?provider=openclaw`,
-also reached from **Settings > Connections > Manage in Agent Providers**). It has **Edit**, **Test**
+OpenClaw has one connection, managed in the **Agent Providers** window (the top bar's Agent Providers button,
+**More tools > Agent Providers**, or **Settings > Connections > Manage in Agent Providers**; the old
+`/providers.html?provider=openclaw` address opens it too). Its models, tools, skills and settings are its own tabs
+there; the office-wide OpenClaw settings (home folder, session following) are folded under the connection. It has **Edit**, **Test**
 (never saves) and **Reconnect**; there is no Add or Remove.
 
 | Field | What to enter |

@@ -123,59 +123,6 @@
   .ps-advanced input:not([type=checkbox]):not([type=radio]), .ps-advanced select, .ps-advanced .ps-button { min-height:var(--vo-control-h-lg,44px); }
 }
 
-/* Provider menus (provider-menu-hermes.js, provider-menu-openclaw.js): tabs after Connection (design 3.7) */
-.ap-menu-body { min-width:0; }
-.pm-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:10px; }
-.pm-grid .ap-card { margin:0; }
-.pm-list { display:flex; flex-direction:column; gap:6px; margin:8px 0; }
-.pm-row { display:flex; align-items:center; gap:10px; padding:8px 10px; border:1px solid var(--ps-border); border-radius:10px; background:var(--ps-panel); }
-.pm-main { display:block; min-width:0; flex:1; }
-.pm-main b { overflow-wrap:anywhere; }
-.pm-main small { display:block; margin-top:2px; color:var(--ps-muted); font-size: 12px; overflow-wrap:anywhere; }
-.pm-acts { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; flex:none; }
-.ap-page .ps-button.pm-small { min-height:30px; padding:4px 10px; font-size: 13px; }
-.ap-tag.on { color:var(--ps-green); border-color:color-mix(in srgb,var(--ps-green) 55%,transparent); }
-.ap-tag.warn { color:var(--vo-warning,#e8b84a); border-color:currentColor; }
-.pm-pick { display:flex; align-items:center; gap:8px; margin:0 0 10px; font-weight:600; }
-.pm-pick .ap-input { width:auto; min-width:160px; }
-.pm-form { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
-.pm-form .ap-input { flex:1 1 180px; width:auto; min-width:0; }
-.pm-search { margin:6px 0; }
-.pm-group { margin:6px 0; }
-.pm-group summary { cursor:pointer; padding:6px 0; }
-.pm-group summary small { color:var(--ps-muted); }
-.pm-check { display:inline-flex; align-items:center; gap:6px; }
-.pm-main small.pm-err { color:var(--ps-red); }
-.pm-set { display:grid; grid-template-columns:190px minmax(0,1fr); gap:12px; margin-top:10px; }
-.pm-secs { display:flex; flex-direction:column; gap:4px; }
-.pm-secs .pm-sec { text-align:left; justify-content:flex-start; }
-.pm-secs .pm-sec.on { border-color:var(--ps-accent); color:var(--ps-text); }
-.pm-fields { display:flex; flex-direction:column; gap:12px; }
-.pm-field { display:flex; flex-direction:column; gap:4px; }
-.pm-fl small { display:block; color:var(--ps-muted); font-size: 12px; }
-.pm-fl code { font-size: 11px; color:var(--ps-muted); overflow-wrap:anywhere; }
-.pm-json { font-family: var(--vo-font-mono,monospace); font-size: 12px; }
-.pm-savebar { position:sticky; bottom:0; display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:10px; margin-top:12px; border:1px solid var(--ps-border); border-radius:10px; background:var(--ps-panel); box-shadow:var(--ps-shadow); }
-.pm-savebar .pm-n { margin-right:auto; color:var(--ps-muted); }
-.pm-savebar[hidden], .pm-conflict[hidden] { display:none; }
-.pm-link { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
-.pm-keybar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:6px 0 10px; }
-.pm-keybar .pm-q { flex:1 1 220px; width:auto; min-width:0; }
-.pm-keybar .pm-count { margin:0 0 0 auto; }
-.pm-keyedit { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:6px; }
-.pm-keyedit .ap-input { flex:1 1 200px; width:auto; min-width:0; }
-.pm-main b code { font-size: 13px; }
-@media (max-width:760px) {
-  .pm-row { flex-wrap:wrap; }
-  .pm-check { min-height:var(--vo-control-h-lg,44px); }
-  .pm-keybar .pm-count { margin-left:0; }
-  .pm-acts { width:100%; justify-content:flex-start; }
-  .ap-page .ps-button.pm-small { min-height:var(--vo-control-h-lg,44px); padding:6px 12px; }
-  .pm-set { grid-template-columns:1fr; }
-  .pm-secs { flex-direction:row; flex-wrap:wrap; }
-  .pm-pick { flex-direction:column; align-items:stretch; }
-  .pm-pick .ap-input { width:100%; }
-}
 /* One quiet Chat per agent row (v0.10 UI-26): an outline button that fills on row hover or focus. */
 .ap-agent a.ap-chat { min-height:36px; padding:0 14px; display:inline-flex; align-items:center; color:var(--ps-accent-text, var(--vo-accent, var(--ps-accent))); background:transparent; border-color:color-mix(in srgb, var(--ps-accent) 55%, var(--ps-border)); font-weight:650; }
 .ap-agent:hover a.ap-chat, .ap-agent:focus-within a.ap-chat, .ap-agent a.ap-chat:hover { color:var(--vo-accent-fill-ink, #07101d); background:var(--vo-accent-fill, var(--ps-accent)); border-color:var(--vo-accent-fill, var(--ps-accent)); }

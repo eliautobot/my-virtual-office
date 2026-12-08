@@ -201,13 +201,16 @@ class DiscoveryTests(unittest.TestCase):
 
         class FakeRegistry:
             def discover_agents(self):
-                return [dict(row) for row in live]
+                return []
 
             def manifests(self, include_health=False):
                 return []
 
         saved = {}
+        # (OpenClaw agents come from the provider layer's gateways)
         with mock.patch.object(server, "_get_provider_registry", return_value=FakeRegistry()), \
+                mock.patch.object(server.provider_layer_ids, "roster_rows", return_value=[dict(row) for row in live]), \
+                mock.patch.object(server, "_pl_hidden_hermes", return_value=set()), \
                 mock.patch.object(server, "_hermes_platform_roster_agent", return_value=None), \
                 mock.patch.object(server, "_load_discovery_cache", return_value=cache), \
                 mock.patch.object(server, "_save_discovery_cache", side_effect=lambda rows: saved.setdefault("rows", rows)):

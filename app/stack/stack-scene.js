@@ -312,6 +312,7 @@
         var nudge = wallNudge(item);
         return { x: item.x, y: item.y + nudge, z: 0, turn: rot, nudge: nudge };
     }
+    S.placeOf = placement;
     // A wall piece on the back wall's face: the classic art row r is at height
     // face - (item.y + r), so the straight view shows it where the classic does; a
     // piece whose art reaches below the face's foot is lifted to stand on the floor.
@@ -617,6 +618,8 @@
             out.push(spec);
             if (S.extraFor) S.extraFor(item, i, spec, out, t);
         }
+        // Office life decor on the wall pieces (stack-overlay.js)
+        if (S.decorItems) S.decorItems(out, idFor);
         // walls + slab
         if (S.wallItems) S.wallItems(out, idFor);
         // people + pets

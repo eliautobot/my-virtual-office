@@ -138,7 +138,7 @@ try {
     const card = await text(page, '#oc-layer-status');
     check(card.includes(`openclaw devices approve ${REQ}`) && /Copy/.test(card) && /Open Agent Providers/.test(card), 'layer: the pairing card with the command', card);
     const link = await page.evaluate(() => document.querySelector('#oc-layer-status a').getAttribute('href'));
-    check(link === '/providers.html?provider=openclaw', 'layer: the link opens Agent Providers', link);
+    check(link === '/?agent-providers=openclaw', 'layer: the link opens Agent Providers', link);
     check(await hidden(page, '[data-action="configure-gateway"]') && !(await hidden(page, '[data-action="connect-openclaw"]')),
       'layer: no "Allow this office" edit, a Connect button instead');
     check(await hidden(page, '#no-agents-help'), 'layer: no "No agents found" tips for a valid folder');
@@ -221,7 +221,7 @@ try {
     const list = await text(page, '#vo-agent-list');
     check(want.test(list), `office list, ${name}: ${want}`, list);
     const a = await page.evaluate(() => { const el = document.querySelector('#vo-agent-list a[data-ap-manage]'); return el ? [el.getAttribute('href'), el.dataset.apManage] : null; });
-    check(link ? (a && a[0] === '/providers.html?provider=openclaw' && a[1] === 'openclaw') : !a, `office list, ${name}: ${link ? 'links to Agent Providers' : 'no link'}`, JSON.stringify(a));
+    check(link ? (a && a[0] === '/?agent-providers=openclaw' && a[1] === 'openclaw') : !a, `office list, ${name}: ${link ? 'links to Agent Providers' : 'no link'}`, JSON.stringify(a));
     check(state.errors.length === 0, `office list, ${name}: no page errors`, state.errors.join(' | '));
     await context.close();
   }

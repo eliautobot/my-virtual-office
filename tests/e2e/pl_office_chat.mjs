@@ -1,18 +1,17 @@
 // One chat window for every agent (unify WP-E): the office's providers on fakes and labs, driven in a real browser.
-// The office: tests/tools/office-labs.sh (Codex "Dex" fake-codex, Claude Code "Clara" fake-claude, OpenCode "OpenCode
+// The office: tests/tools/office-labs.sh (Claude Code "Clara" fake-claude, OpenCode "OpenCode
 // Main" fake-opencode, Antigravity "Gravity" fake-agy, Hermes API "Astra" lab-hermes-api, OpenClaw "Main"/"Ops"
 // lab-openclaw). The fakes answer "<Fake X> reply <n>: <message>" and obey [[tool]] [[approval]] [[slow]] [[error]]
 // (tests/tools/fake_cli_lib.py); the Hermes and OpenClaw stub models answer "Stub reply ...".
 //   smoke     the CURRENT office (old window for office providers, copied window for OpenClaw): every provider answers
-//             through the office, Codex asks for approval and goes on when allowed, Stop ends a slow answer.
+//             through the office, Stop ends a slow answer. (Codex: Agent Providers only, tests/test_pl_codex_lab.mjs.)
 //   unified   A+B+C+D merged (every agent in the copied window), desktop 1600x900 and phone 412: one window switched
-//             in place across every provider (no second window), send + stream + reply, tool step, thinking, Codex
-//             approval (allow, then deny), Stop, controls per agent (Antigravity: no chat list), history after a
+//             in place across every provider (no second window), send + stream + reply, tool step, thinking,
+//             Stop, controls per agent (Antigravity: no chat list), history after a
 //             reload, Chat button reopens the last-used agent and chat, "+" and ⧉ are the only ways to a second window.
 // Usage: eval "$(LABS_ROOT=... tests/tools/office-labs.sh env)"; export VO_URL VO_LOG
 //        PL_OUT=/tmp/x node tests/e2e/pl_office_chat.mjs smoke|unified|all [desk|phone|both]
-//        smoke (the old window) needs an office with the layer OFF: SMOKE_URL / SMOKE_LOG = a second office-labs.sh run
-//        with PL_LAYER=0 (other LABS_ROOT and ports, LABS_OC=0)
+//        smoke runs on VO_URL (a layer-OFF office no longer exists: the legacy path was removed in 0.15)
 // Env for Playwright: PLAYWRIGHT_CORE_PATH (default ~/.hermes/hermes-agent/node_modules/playwright-core), CHROME_PATH.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,7 +23,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_CORE_PATH || path.join(requi
 const VO = process.env.VO_URL || 'http://127.0.0.1:19700';
 const LOG = process.env.VO_LOG || '';
 // (unify: with the layer on every agent chats in the copied window, so the old window lives only in an office with the
-// layer OFF: smoke runs there when SMOKE_URL/SMOKE_LOG name one — office-labs.sh with PL_LAYER=0 — else on VO_URL)
+// smoke runs on SMOKE_URL/SMOKE_LOG when set, else on VO_URL)
 const SMOKE_VO = process.env.SMOKE_URL || VO;
 const SMOKE_LOG = process.env.SMOKE_LOG || LOG;
 const OUT = process.env.PL_OUT || '/tmp/vo-pl-office-chat';
@@ -35,7 +34,6 @@ const RUN = Date.now().toString(36).slice(-4);     // makes every message of thi
 // The office agents the lab makes (office ids = the /agents-list key: OpenCode and Antigravity keys are kind:profile) and
 // what each answers.
 const AGENTS = [
-  { id: 'codex-dex', name: 'Dex', label: 'Codex', reply: /Fake Codex reply \d+:/, tool: true, thinking: true, approval: true, stop: true },
   { id: 'claude-code-clara', name: 'Clara', label: 'Claude Code', reply: /Fake Claude reply \d+:/, tool: true, stop: true },
   { id: 'opencode:main', name: 'OpenCode Main', label: 'OpenCode', reply: /Fake OpenCode reply \d+:/, tool: true, stop: true },
   { id: 'antigravity:gravity', name: 'Gravity', label: 'Antigravity', reply: /Fake Antigravity reply \d+:/, sessions: false, stop: true },
@@ -113,14 +111,6 @@ async function smoke() {
         await own.send(page, `smoke-${RUN}-second`);
         const second = await own.waitText(page, new RegExp(`${a.reply.source} smoke-${RUN}-second`), 60000);
         check(`smoke ${a.label}: a second turn in that conversation shows its reply (old window)`, second, (await own.text(page)).slice(-160).replace(/\s+/g, ' '));
-        await own.idle(page, 30000);
-      }
-      if (a.label === 'Codex') {
-        await own.send(page, `smoke-${RUN}-approve [[approval]]`);
-        const card = await until(() => page.evaluate(p => !!document.querySelector(`${p} .chat-approval-card.pending .chat-approval-actions button`), P), 30000);
-        if (card) await page.click(`${P} .chat-approval-card.pending .chat-approval-actions button`);
-        const done = card && await own.waitText(page, new RegExp(`Fake Codex reply \\d+: smoke-${RUN}-approve`), 40000);
-        check('smoke Codex approval: the card shows, Allow lets the turn finish', done, `card=${card}`);
         await own.idle(page, 30000);
       }
       if (a.label === 'Claude Code') {
@@ -202,15 +192,15 @@ async function unified(view) {
     const layerAll = await page.evaluate(ids => ids.map(i => window.voPL.isLayerAgent(i)), [...AGENTS.map(a => a.id), OPENCLAW.id]);
     check(`${V} every office agent is a layer agent (one window for all)`, layerAll.every(Boolean), JSON.stringify(layerAll));
 
-    // 1. open Codex in the copied window
+    // 1. open the first office agent (Claude Code's Clara) in the copied window
     await page.evaluate(id => window.VirtualOfficeChat.openForAgent(id), AGENTS[0].id);
-    await until(async () => (await pl.mark(page)) === 'Dex', 20000);
-    check(`${V} Codex opens in the copied window (not the old one)`, (await pl.name(page)) === 'Dex' && !(await page.evaluate(() => !!document.querySelector('.chat-panel.open'))));
+    await until(async () => (await pl.mark(page)) === 'Clara', 20000);
+    check(`${V} Claude Code opens in the copied window (not the old one)`, (await pl.name(page)) === 'Clara' && !(await page.evaluate(() => !!document.querySelector('.chat-panel.open'))));
     const rows = await pl.rows(page); await page.keyboard.press('Escape');
     const want = [...AGENTS, OPENCLAW].map(a => a.name);
     check(`${V} the picker lists every provider's agent`, want.every(n => rows.some(r => r.name === n)), rows.map(r => `${r.name}/${r.sub.split(' · ').slice(0, 2).join('·')}`).join(', '));
-    const dexRow = rows.find(r => r.name === 'Dex');
-    check(`${V} provider label "Codex · This office"`, /Codex · This office/.test(dexRow?.sub || ''), dexRow?.sub);
+    const firstRow = rows.find(r => r.name === 'Clara');
+    check(`${V} provider label "Claude Code · This office"`, /Claude Code · This office/.test(firstRow?.sub || ''), firstRow?.sub);
 
     // 2. per provider, switched IN PLACE: send, stream, reply, tool step, thinking
     const before = await pl.count(page);
@@ -251,57 +241,42 @@ async function unified(view) {
         check(`${V} ${a.label}: a second turn shows its answer`, second, (await pl.text(page)).slice(-140));
         await pl.idle(page, 30000);
       }
-      if (a.label === 'Codex') {
+      if (a.label === 'Claude Code') {
         // streaming: a slow answer is seen growing before it ends, then Stop ends it
         await pl.send(page, `u-${RUN}-${view}-slow [[slow]]`);
         const t0 = await pl.waitText(page, new RegExp(`u-${RUN}-${view}-slow[\\s\\S]*w3\\b`), 30000);
         const mid = await pl.text(page);
         await sleep(1200);
         const grew = (await pl.text(page)).length > mid.length && (await pl.busy(page));
-        check(`${V} Codex: the answer streams (text grows while it runs)`, t0 && grew);
+        check(`${V} Claude Code: the answer streams (text grows while it runs)`, t0 && grew);
         await page.click(`${W} .cw-send.stop`).catch(() => {});
         const idle = await pl.idle(page, 20000);
         const all = await pl.text(page), mine = all.slice(all.lastIndexOf(`u-${RUN}-${view}-slow`));
-        check(`${V} Codex: Stop ends the slow answer`, idle && !/\bw60\b/.test(mine), `idle=${idle} ${mine.slice(-120)}`);
-        for (const [dec, re2] of [['allow-once', new RegExp(`Fake Codex reply \\d+: u-${RUN}-${view}-appr-allow-once`)], ['deny', /the command was declined/]]) {
-          await pl.send(page, `u-${RUN}-${view}-appr-${dec} [[approval]]`);
-          const card = await until(() => page.evaluate(([w, d]) => !!document.querySelector(`${w} .cw-appr-b [data-dec="${d}"]`), [W, dec]), 30000);
-          if (card && dec === 'allow-once') {
-            // Office Life's open options in the copied window: focus {approvalId} scrolls to that card and flashes it
-            const apprId = await page.evaluate(w => [...document.querySelectorAll(`${w} [data-appr-id]`)].pop()?.dataset.apprId || '', W);
-            await page.evaluate(([id, ap]) => window.VirtualOfficeChat.openForAgent(id, { focus: { approvalId: ap } }), [a.id, apprId]);
-            const flashed = !!apprId && await until(() => page.evaluate(([w, ap]) => [...document.querySelectorAll(`${w} [data-appr-id]`)].some(el => el.dataset.apprId === ap && el.dataset.voFocus === 'true'), [W, apprId]), 8000, 100);
-            check(`${V} Office Life focus: the approval card is scrolled to and flashed`, flashed, `id=${apprId}`);
-          }
-          if (card) await page.click(`${W} .cw-appr-b [data-dec="${dec}"]`);
-          const done = card && await pl.waitText(page, re2, 40000);
-          check(`${V} Codex approval ${dec}: the card shows and the answer follows`, done, `card=${card}`);
-          await pl.idle(page, 30000);
-        }
+        check(`${V} Claude Code: Stop ends the slow answer`, idle && !/\bw60\b/.test(mine), `idle=${idle} ${mine.slice(-120)}`);
       }
     }
     check(`${V} still one window after every switch`, (await pl.count(page)) === before, `${await pl.count(page)}/${before}`);
 
-    // 3. back to Codex: its chat (history) is there; then reload: last used + history
-    await pl.pick(page, 'Dex'); await pl.mark(page);
-    check(`${V} back on Codex its chat shows again`, (await pl.text(page)).includes(`u-${RUN}-${view}-codex-dex`));
+    // 3. back to Claude Code: its chat (history) is there; then reload: last used + history
+    await pl.pick(page, 'Clara'); await pl.mark(page);
+    check(`${V} back on Claude Code its chat shows again`, (await pl.text(page)).includes(`u-${RUN}-${view}-claude-code-clara`));
     await load(page, { reload: true });
-    const last = await page.evaluate(() => ({ last: window.voPL.lastUsed?.(), dex: window.voPL.layerIdFor?.('codex-dex'), raw: localStorage.getItem('vo.chat.last') }));
-    check(`${V} vo.chat.last remembers Codex (per browser)`, !!last.last && last.last.agent === last.dex && /codex-dex/.test(last.raw || ''), JSON.stringify(last));
+    const last = await page.evaluate(() => ({ last: window.voPL.lastUsed?.(), first: window.voPL.layerIdFor?.('claude-code-clara'), raw: localStorage.getItem('vo.chat.last') }));
+    check(`${V} vo.chat.last remembers Claude Code (per browser)`, !!last.last && last.last.agent === last.first && /claude-code-clara/.test(last.raw || ''), JSON.stringify(last));
     await page.evaluate(() => document.querySelectorAll('.chat-back').forEach(b => b.querySelector('.cw-x')?.click()));
     await sleep(600);
     await page.click('#chat-toggle').catch(() => page.evaluate(() => document.getElementById('chat-toggle')?.click()));
-    const reopened = await until(async () => (await pl.mark(page)) === 'Dex', 20000);
+    const reopened = await until(async () => (await pl.mark(page)) === 'Clara', 20000);
     check(`${V} Chat button reopens the last-used agent and chat (D's router)`, reopened, `front=${await pl.mark(page)} oldWindow=${await page.evaluate(() => !!document.querySelector('.chat-panel.open'))}`);
     if (!reopened) {   // (without D the Chat button is still the old router: C's own reopen, voPL.openRecent, is what it will call)
       await page.evaluate(() => { document.querySelectorAll('.chat-panel.open .chat-close').forEach(b => b.click()); return window.voPL.openRecent?.(); });
-      const viaC = await until(async () => (await pl.mark(page)) === 'Dex', 20000);
+      const viaC = await until(async () => (await pl.mark(page)) === 'Clara', 20000);
       check(`${V} voPL.openRecent() reopens the last-used agent (C)`, viaC, `front=${await pl.mark(page)}`);
     }
-    const hist = await pl.waitText(page, new RegExp(`u-${RUN}-${view}-codex-dex`), 20000);
+    const hist = await pl.waitText(page, new RegExp(`u-${RUN}-${view}-claude-code-clara`), 20000);
     check(`${V} history after reload (the last-used chat shows its messages)`, hist);
     // the person's own words, not the office's delivery wrapper the provider stored ("[A2A from=user ...] Message from
-    // User via ... Reply directly to the user ..."): Codex keeps it in thread/read, Claude Code in its session file
+    // User via ... Reply directly to the user ..."): Claude Code keeps it in its session file
     const wrapped = await page.evaluate(w => [...document.querySelectorAll(`${w} .cw-thread .cw-msg`)].map(m => m.innerText).filter(t => /\[A2A from=user|Message from User via|Reply directly to the user/.test(t)).length, W);
     check(`${V} history shows the person's words, not the office's delivery wrapper`, hist && wrapped === 0, `wrapped bubbles=${wrapped}`);
 
@@ -325,7 +300,7 @@ async function unified(view) {
       check(`${V} phone: closing the ⧉ window brings back the one it put away`, (await pl.count(page)) === n1 - 1 && (await pl.shown(page)) === 1, `windows=${await pl.count(page)} shown=${await pl.shown(page)}`);
       await closeFront();
       const back = await pl.mark(page);
-      check(`${V} phone: closing the "+" window brings back the first (Dex)`, (await pl.shown(page)) === 1 && back === 'Dex', `shown=${await pl.shown(page)} front=${back}`);
+      check(`${V} phone: closing the "+" window brings back the first (Clara)`, (await pl.shown(page)) === 1 && back === 'Clara', `shown=${await pl.shown(page)} front=${back}`);
       await page.click(`${W} .cw-min`).catch(() => {}); await sleep(600);
       await page.evaluate(() => window.voPL.newWindow()); await sleep(1500);
       await page.keyboard.press('Escape'); await sleep(300);

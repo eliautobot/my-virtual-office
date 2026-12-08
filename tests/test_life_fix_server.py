@@ -72,7 +72,8 @@ class ServeRowsKeepTheirOwnStatusTests(unittest.TestCase):
             serve = [_serve_row("hermes-serve-a", "connected"), _serve_row("hermes-serve-b", "error")]
             with mock.patch.object(server, "_get_provider_registry", return_value=Registry()), \
                     mock.patch.object(server, "_hermes_platform_roster_agent", return_value=None), \
-                    mock.patch.object(server.agent_providers, "discovery_rows", return_value=serve), \
+                    mock.patch.object(server.provider_layer_ids, "roster_rows", return_value=serve), \
+                    mock.patch.object(server, "_pl_hidden_hermes", return_value=set()), \
                     mock.patch.object(server, "_load_discovery_cache", return_value=[]), \
                     mock.patch.object(server, "_save_discovery_cache"):
                 roster = server._discover_roster()

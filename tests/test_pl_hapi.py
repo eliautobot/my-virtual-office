@@ -83,8 +83,7 @@ class HermesApiBesideLayer(unittest.TestCase):
             mock.patch.object(server, "STATUS_DIR", str(self.status)),
             mock.patch.object(server, "ACCESS_STORE", self.store),
             mock.patch.object(server, "VO_CONFIG", self.vo_cfg),
-            mock.patch.dict(os.environ, {"VO_STATUS_DIR": str(self.status), "VO_CONFIG": str(self.cfg_path),
-                                         "VO_PROVIDER_LAYER": "1"}),
+            mock.patch.dict(os.environ, {"VO_STATUS_DIR": str(self.status), "VO_CONFIG": str(self.cfg_path)}),
             mock.patch.object(server, "_reload_provider_settings_runtime", self._reload_cfg),
             mock.patch.object(server, "_hp_legacy_status", lambda row: {"state": "connected", "code": "",
                                                                         "detail": "ok", "fix": "", "version": ""}),
@@ -94,7 +93,6 @@ class HermesApiBesideLayer(unittest.TestCase):
             mock.patch.object(server, "_hp_legacy_agents", lambda: {}),
             mock.patch.object(server, "_hp_roster_agent", lambda agent_id: self.roster.get(agent_id)),
             mock.patch.object(server, "_hp_refresh_discovery", lambda: None),
-            mock.patch.object(server, "_hp_openclaw_start", lambda: None),
             mock.patch.object(provider_layer_ids, "ids", return_value=FakeIds()),
             mock.patch.object(server.provider_layer_turns, "layer_agent", self.layer_agent),
         ]
@@ -115,7 +113,6 @@ class HermesApiBesideLayer(unittest.TestCase):
         self.httpd.server_close()
         for p in reversed(self.patches):
             p.stop()
-        server._HP_OPENCLAW["adapter"] = None
         server._hp_configure()
         self.temp.cleanup()
 
@@ -132,9 +129,6 @@ class HermesApiBesideLayer(unittest.TestCase):
             return res.status, json.loads(raw.decode("utf-8"))
         except ValueError:
             return res.status, raw
-
-    def layer(self, on):
-        os.environ["VO_PROVIDER_LAYER"] = "1" if on else "0"
 
     # ── /api/agent-chat/*: per agent ──
     def test_layer_on_get_gate_per_agent(self):
@@ -161,11 +155,7 @@ class HermesApiBesideLayer(unittest.TestCase):
         status, out = self.request("POST", "/api/agent-chat/runs", {"agent": "hermes-lab-a", "session": "s", "text": "hi"})
         self.assertEqual((status, out.get("code")), (410, "moved"))
         on = self.request("POST", "/api/agent-chat/stop", {"agent": "hermes-astra", "session": "x"})
-        self.assertNotEqual(on[1].get("code"), "moved")
-        self.layer(False)
-        off = self.request("POST", "/api/agent-chat/stop", {"agent": "hermes-astra", "session": "x"})
-        self.assertEqual(on, off)   # the same 0.10.1 answer with the layer on or off
-        self.layer(True)
+        self.assertNotEqual(on[1].get("code"), "moved")   # (an older API-server agent: the office's own answer)
         # keep-alive: the replayed body, then the connection's own stream for the next request
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         try:
@@ -186,16 +176,6 @@ class HermesApiBesideLayer(unittest.TestCase):
             res.read()
         finally:
             conn.close()
-
-    def test_layer_off_unchanged(self):
-        self.layer(False)
-        status, can = self.request("GET", "/api/agent-chat/can?agent=main")
-        self.assertEqual((status, can.get("layer")), (200, None))   # 0.10's own manifest
-        status, out = self.request("GET", "/api/agent-chat/can?agent=hermes-astra")
-        self.assertEqual((status, out.get("transport")), (200, "hermes-api"))
-        self.request("POST", "/api/agent-chat/stop", {"agent": "main", "session": "s"})
-        self.assertEqual(self.layer_agent.call_count, 0)   # the layer's map is never asked
-        self.assertFalse(server._pl_layer_chat("main"))
 
     # ── /api/office/hermes-api: the API-server rows' settings ──
     def test_settings_route_lists_and_changes_only_api_server_rows(self):
@@ -239,7 +219,7 @@ class FirstStartWithLayer(unittest.TestCase):
             env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": tmp, "LANG": "C.UTF-8",
                    "VO_STATUS_DIR": tmp, "VO_CONFIG": str(Path(tmp) / "vo-config.json"),
                    "VO_OPENCLAW_PATH": str(Path(tmp) / "openclaw"), "OPENCLAW_HOME": str(Path(tmp) / "openclaw"),
-                   "VO_PROVIDER_LAYER": "1", "VO_CODEX_INCLUDE_NATIVE_AGENTS": "0",
+                   "VO_CODEX_INCLUDE_NATIVE_AGENTS": "0",
                    "VO_CLAUDE_CODE_INCLUDE_NATIVE_AGENTS": "0", "PYTHONDONTWRITEBYTECODE": "1",
                    "PYTHONPATH": os.pathsep.join(p for p in sys.path if p)}   # (HOME moved: the user site too)
             done = subprocess.run([sys.executable, "-c", "import server; print('roster', len(server._discovered_roster))"],

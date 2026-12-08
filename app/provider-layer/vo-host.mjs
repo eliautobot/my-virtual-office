@@ -50,7 +50,7 @@ import { BusState } from './vo-bus-state.mjs';
 import { OfficeAgents } from './vo-agents-bridge.mjs';
 import { OfficeBridge, OFFICE_KIND, OFFICE_LABEL, withCaller } from './server/office-bridge.mjs';
 
-export const KINDS = Object.freeze(['openclaw', 'hermes', 'voice']);   // (voice: Settings → Voice's services, vo-voice.mjs)
+export const KINDS = Object.freeze(['openclaw', 'hermes', 'codex', 'voice']);   // (voice: Settings → Voice's services, vo-voice.mjs; codex: its app server, server/providers/codex/)
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WS_PATH = '/api/pl/ws';
 
@@ -107,7 +107,7 @@ export async function createHost({ data, secret, keyFile = null, officeDir = nul
   }
   const inproc = officeBridge ? { [OFFICE_KIND]: officeBridge.handler } : {};
   const adapterPath = f => path.join(HERE, 'server', 'providers', f);
-  const host = new ProviderHost({ adapters: adapters || [adapterPath('openclaw/adapter.js'), adapterPath('hermes/adapter.js'), adapterPath('voice.js'), ...(test ? [adapterPath('mock.js')] : [])], bus: providerBus, registry, log });
+  const host = new ProviderHost({ adapters: adapters || [adapterPath('openclaw/adapter.js'), adapterPath('hermes/adapter.js'), adapterPath('codex/adapter.js'), adapterPath('voice.js'), ...(test ? [adapterPath('mock.js')] : [])], bus: providerBus, registry, log });
   host.start().catch(e => log.warn('[providers] the helper did not start:', e.message));
   const audit = auditLog(path.join(officeDir || path.dirname(path.resolve(data)), 'provider-audit.log'));
   const connections = new Connections(dbs, { box, registry, host, can: (P, cap) => perms.allowed(P, cap), log, audit });

@@ -20,7 +20,6 @@ import uuid
 import urllib.error
 import urllib.parse
 import urllib.request
-import websockets
 from datetime import datetime, timezone, timedelta
 from websockets.asyncio.client import connect as ws_connect
 import glob
@@ -60,7 +59,7 @@ import office_life.routes as office_life_routes
 from agent_pc import AgentPCError, AgentPCStore
 from layout_library import LayoutLibrary, LayoutValidationError
 from openclaw_device import OpenClawDevice, pairing_status
-from openclaw_gateway_client import GatewayClientError, OpenClawGatewayClient, scope_problem
+from openclaw_gateway_client import GatewayClientError, scope_problem
 from providers.builtin import HERMES_API_TRANSPORT, OPENCLAW_GATEWAY_TRANSPORT, build_provider_registry
 from providers.endpoint_resolution import EndpointResolver, normalize_endpoint_url
 from providers.path_mapping import is_windows_absolute, map_host_path_to_container
@@ -72,24 +71,16 @@ except Exception:
     yaml = None
 
 GATEWAY_PROTOCOL_VERSION = 4
-VO_VERSION = "0.14.0"
-
-
-def _pl_owns():
-    """v0.11: the copied layer runs OpenClaw and Hermes (VO_PROVIDER_LAYER on). VO's own Python OpenClaw and Hermes
-    stack (gateway presence connection, Hermes serve links, their chat routes) then stays off;
-    VO_PROVIDER_LAYER=0 keeps 0.10's Python path (legacy, one release)."""
-    return provider_layer_proxy.enabled()
+VO_VERSION = "0.15.0"
 
 
 def _pl_layer_chat(agent):
     """v0.11: True when office agent ``agent``'s 0.10 chat routes (/api/agent-chat/*) belong to the layer (answered by
     _pl_agent_chat_answer): an agent of the layer, or an OpenClaw / `hermes serve` agent the layer has not listed yet
     (VO's Python OpenClaw and Hermes serve stack never starts beside it). Every other agent keeps VO's Python path as
-    in 0.10.1: Hermes API-server connections (the layer speaks only `hermes serve`) and VO's other providers.
-    Always False with VO_PROVIDER_LAYER=0."""
+    in 0.10.1: Hermes API-server connections (the layer speaks only `hermes serve`) and VO's other providers."""
     agent = str(agent or "").strip()
-    if not _pl_owns() or not agent:
+    if not agent:
         return False
     if provider_layer_turns.layer_agent(agent):
         return True
@@ -188,19 +179,12 @@ _ACTIVE_WORK_SOURCE_SUFFIXES = ("-lifecycle", "-tool", "-approval")
 _ACTIVE_WORK_COUNTS = ("activeRunCount", "activeToolCount", "waitingApprovalCount")
 
 
-def _start_presence_listeners(gw_url, gw_token):
+def _start_presence_listeners():
     """The presence coordinator's maintenance (finishing -> idle after its grace, expired manual states, the idle
-    timeout of a state no run/tool holds) runs whatever feeds presence: the provider layer's bus, the legacy gateway
-    listener, Hermes, Codex, Claude Code. (v0.13: it ran only with the legacy listener, so with the layer every
-    finishing state waited for /status to age it.)"""
+    timeout of a state no run/tool holds) runs whatever feeds presence: the provider layer's bus (OpenClaw, Hermes,
+    Codex: provider_layer_life), Claude Code and the office's other providers."""
     gateway_presence.start_maintenance()
-    if _pl_owns():   # (OpenClaw and Hermes presence come from the layer's bus: provider_layer_life)
-        print("🔌 OpenClaw and Hermes run on the provider layer (VO_PROVIDER_LAYER=0 for the legacy Python path)")
-    elif gw_token:
-        _openclaw_device()  # (hands the device identity to presence; a paired office signs its connect)
-        gateway_presence.start(gw_url, gw_token, port=PORT, client_version=_get_openclaw_version())
-    else:
-        print("⚠️  No gateway token found — gateway presence disabled")
+    print("🔌 OpenClaw, Hermes and Codex run on the provider layer")
 
 
 def _is_active_work_source(source_lower):
@@ -617,15 +601,10 @@ def _build_vo_config(cfg):
     sms_cfg = cfg.get("sms") or {}
     hermes_cfg = cfg.get("hermes") or {}
     hermes_platform_token = _env_or("VO_HERMES_PLATFORM_TOKEN", hermes_cfg.get("platformToken", ""))
-    codex_cfg = cfg.get("codex") or {}
     claude_code_cfg = cfg.get("claudeCode") or cfg.get("claude_code") or {}
     opencode_cfg = cfg.get("openCode") or cfg.get("opencode") or {}
     antigravity_cfg = cfg.get("antigravity") or {}
 
-    codex_workspace_root = _env_or(
-        "VO_CODEX_WORKSPACE_ROOT",
-        codex_cfg.get("workspaceRoot", os.path.join(_env_or("VO_STATUS_DIR", presence.get("statusDir", "/data")), "codex-agents")),
-    )
     claude_code_workspace_root = _env_or(
         "VO_CLAUDE_CODE_WORKSPACE_ROOT",
         claude_code_cfg.get("workspaceRoot", os.path.join(_env_or("VO_STATUS_DIR", presence.get("statusDir", "/data")), "claude-code-agents")),
@@ -723,23 +702,6 @@ def _build_vo_config(cfg):
             "followActiveSession": hermes_cfg.get("followActiveSession", True) is not False,
             "sessionSyncIntervalSec": max(1, min(60, int(hermes_cfg.get("sessionSyncIntervalSec") or 20))),
         },
-        "codex": {
-            "enabled": str(_env_or("VO_CODEX_ENABLED", codex_cfg.get("enabled", True))).lower() not in ("0", "false", "no", "off"),
-            "homePath": _env_or("VO_CODEX_HOME", codex_cfg.get("homePath", os.path.expanduser("~/.codex"))),
-            "binary": _env_or("VO_CODEX_BIN", codex_cfg.get("binary", "")),
-            "workspaceRoot": codex_workspace_root,
-            "mainWorkspace": _env_or("VO_CODEX_MAIN_WORKSPACE", codex_cfg.get("mainWorkspace", codex_workspace_root)),
-            "timeoutSec": int(_env_or("VO_CODEX_TIMEOUT_SEC", codex_cfg.get("timeoutSec", 900))),
-            "model": _env_or("VO_CODEX_MODEL", codex_cfg.get("model", "")),
-            "sandbox": _env_or("VO_CODEX_SANDBOX", codex_cfg.get("sandbox", "workspace-write")),
-            "approvalPolicy": _env_or("VO_CODEX_APPROVAL_POLICY", codex_cfg.get("approvalPolicy", "untrusted")),
-            "preferAppServer": str(_env_or("VO_CODEX_PREFER_APP_SERVER", codex_cfg.get("preferAppServer", True))).lower() not in ("0", "false", "no", "off"),
-            "includeMain": str(_env_or("VO_CODEX_INCLUDE_MAIN", codex_cfg.get("includeMain", True))).lower() not in ("0", "false", "no", "off"),
-            "includeNativeAgents": str(_env_or("VO_CODEX_INCLUDE_NATIVE_AGENTS", codex_cfg.get("includeNativeAgents", True))).lower() not in ("0", "false", "no", "off"),
-            "registerNativeAgents": str(_env_or("VO_CODEX_REGISTER_NATIVE_AGENTS", codex_cfg.get("registerNativeAgents", True))).lower() not in ("0", "false", "no", "off"),
-            "followActiveSession": codex_cfg.get("followActiveSession", True) is not False,
-            "sessionSyncIntervalSec": max(1, min(60, int(codex_cfg.get("sessionSyncIntervalSec") or 20))),
-        },
         "claudeCode": {
             "enabled": str(_env_or("VO_CLAUDE_CODE_ENABLED", claude_code_cfg.get("enabled", True))).lower() not in ("0", "false", "no", "off"),
             "homePath": _env_or("VO_CLAUDE_CODE_HOME", claude_code_cfg.get("homePath", os.path.expanduser("~/.claude"))),
@@ -792,9 +754,6 @@ PORT = VO_CONFIG["office"]["port"]
 WS_PORT = VO_CONFIG["office"]["wsPort"]
 WORKSPACE_BASE = VO_CONFIG["openclaw"]["homePath"]
 STATUS_DIR = VO_CONFIG["presence"]["statusDir"]
-OPENCLAW_BROWSER_TRANSPORT = str(_env_or("VO_OPENCLAW_BROWSER_TRANSPORT", "proxy")).strip().lower()
-if OPENCLAW_BROWSER_TRANSPORT not in {"proxy", "direct"}:
-    OPENCLAW_BROWSER_TRANSPORT = "proxy"
 _OPENCLAW_PROXY_COOKIE_NAME = "vo_openclaw_proxy"
 def _load_or_create_secret(path):
     """A per-install secret kept across restarts (0600), so open tabs keep their
@@ -816,10 +775,10 @@ def _load_or_create_secret(path):
 
 
 _OPENCLAW_PROXY_SECRET = _load_or_create_secret(os.path.join(STATUS_DIR, ".openclaw-proxy-secret"))
+# What the browser may ask the gateway through /api/openclaw/rpc (the Automations page and the office chat's
+# session reads), checked before the layer's own menu: anything else (progress cards, tools) has its own route.
 _OPENCLAW_PROXY_METHODS = {
-    "sessions.describe", "chat.history", "chat.send", "chat.abort",
-    # C6 / DL-04: the Cron Manager uses the same cookie + same-origin proxy as chat
-    # instead of a raw WebSocket (which cannot authenticate in proxy mode).
+    "sessions.describe", "sessions.list", "chat.history", "chat.send", "chat.abort",
     "channels.status", "cron.status", "cron.list", "cron.get", "cron.add", "cron.update",
     "cron.remove", "cron.run", "cron.runs",
 }
@@ -832,11 +791,9 @@ _OPENCLAW_GATEWAY_RPC_MAX_BYTES = _env_int(
 PROVIDER_ENDPOINT_RESOLVER = EndpointResolver(
     cache_ttl_sec=_env_int("VO_PROVIDER_ENDPOINT_CACHE_TTL_SEC", 30, minimum=0, maximum=300)
 )
-_openclaw_gateway_client = None
-_layer_gateway_client = None   # (v0.11, layer on: provider_layer_gateway.LayerGatewayClient)
+_layer_gateway_client = None   # (provider_layer_gateway.LayerGatewayClient: the office's gateway calls through the layer)
 _openclaw_gateway_client_lock = threading.RLock()
 HERMES_STATE_LOCK = threading.RLock()
-CODEX_STATE_LOCK = threading.RLock()
 CLAUDE_CODE_STATE_LOCK = threading.RLock()
 PROVIDER_HISTORY_LOCK = threading.RLock()
 CHAT_SESSION_MIRROR_LOCK = threading.RLock()
@@ -939,18 +896,6 @@ def _run_json_command(args, timeout=30, env=None, input_text=None):
         return {"ok": True, "data": json.loads(text_out or "{}")}
     except Exception as e:
         return {"ok": False, "error": str(e)}
-
-
-def _run_text_command(args, timeout=30, env=None, input_text=None):
-    try:
-        result = subprocess.run(args, input=input_text, capture_output=True, text=True, timeout=timeout, env=env)
-        return {
-            "ok": result.returncode == 0,
-            "text": (result.stdout or result.stderr or "").strip(),
-            "returnCode": result.returncode,
-        }
-    except Exception as e:
-        return {"ok": False, "text": str(e), "returnCode": -1}
 
 
 def _provider_from_model_id(model_id):
@@ -1473,8 +1418,7 @@ def _openclaw_leftovers_status(host=""):
     """What an older office (v0.7.4) left in openclaw.json (v0.10.1 upgrade fix).
     Read only; the start-up notice, GET /api/openclaw/leftovers and Agent Providers use it.
     ``host`` is the Host header, so the address the browser used counts as this office."""
-    keep = OPENCLAW_BROWSER_TRANSPORT == "direct"  # the legacy direct transport still dials with an Origin
-    status = {"ok": True, "found": False, "keys": [], "origins": [], "keepOrigins": keep,
+    status = {"ok": True, "found": False, "keys": [], "origins": [], "keepOrigins": False,
               "command": openclaw_leftovers.DOCTOR_COMMAND, "canClean": False, "reason": ""}
     cfg, raw, err = _read_openclaw_config_plain()
     if raw is None:
@@ -1498,11 +1442,10 @@ def _openclaw_leftovers_cleanup(host=""):
     """Remove the v0.7.4 leftovers with the safe editor, keeping a 0600 backup next to openclaw.json.
     Only on the user's request (POST /api/openclaw/leftovers/cleanup); never automatic."""
     path = _openclaw_config_path()
-    keep = OPENCLAW_BROWSER_TRANSPORT == "direct"
     removed = []
 
     def mutate(cfg):
-        removed[:] = openclaw_leftovers.cleanup(cfg, (PORT,), (host,) if host else (), keep_origins=keep)
+        removed[:] = openclaw_leftovers.cleanup(cfg, (PORT,), (host,) if host else (), keep_origins=False)
         return bool(removed)
 
     backup = f"{path}.vo-backup-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
@@ -2176,13 +2119,6 @@ def _sync_openclaw_static_auth_from_main(provider=None, profile_id=None, target_
     }
 
 
-def _reset_openclaw_static_auth_overrides(agent_id=None, provider=None):
-    agent_id = _safe_openclaw_agent_id(agent_id) if agent_id else ""
-    if agent_id == "main":
-        return {"ok": False, "error": "main is the Virtual Office global auth source and cannot be reset to itself"}
-    return _sync_openclaw_static_auth_from_main(provider=provider, target_agent=agent_id or None, prune=True)
-
-
 def _save_openclaw_api_key_direct(provider, profile_id, api_key, agent_id=None):
     profile = {"type": "api_key", "provider": provider, "key": api_key}
     agent_id = _safe_openclaw_agent_id(agent_id)
@@ -2563,64 +2499,12 @@ def _get_openclaw_native_models(agent_id=None):
     }
 
 
-def _load_yaml_file(path):
-    if not os.path.exists(path):
-        return {}
-    if yaml:
-        try:
-            with open(path, "r") as f:
-                return yaml.safe_load(f) or {}
-        except Exception:
-            return {}
-    # Minimal fallback parser for model and model_aliases when PyYAML is unavailable.
-    data = {}
-    current = None
-    current_alias = None
-    try:
-        with open(path, "r") as f:
-            for raw in f:
-                line = raw.rstrip("\n")
-                if not line.strip() or line.lstrip().startswith("#"):
-                    continue
-                if not line.startswith(" ") and line.endswith(":"):
-                    current = line[:-1].strip()
-                    current_alias = None
-                    data.setdefault(current, {})
-                    continue
-                if current and line.startswith("  ") and ":" in line:
-                    key, value = line.strip().split(":", 1)
-                    value = value.strip().strip("\"'")
-                    if current == "model_aliases" and not raw.startswith("    ") and not value:
-                        current_alias = key.strip()
-                        data.setdefault(current, {}).setdefault(current_alias, {})
-                    elif current == "model_aliases" and current_alias and raw.startswith("    "):
-                        data.setdefault(current, {}).setdefault(current_alias, {})[key.strip()] = value
-                    else:
-                        data.setdefault(current, {})[key.strip()] = value
-    except Exception:
-        return {}
-    return data
-
-
-def _hermes_profile_config_path(profile_id):
-    profile_id = str(profile_id or "default")
-    if profile_id in ("", "default"):
-        return os.path.join(HERMES_HOME, "config.yaml")
-    return os.path.join(HERMES_HOME, "profiles", profile_id, "config.yaml")
-
-
 def _hermes_args(profile_id, *extra):
     args = [HERMES_BIN]
     if profile_id and profile_id != "default":
         args += ["--profile", profile_id]
     args += list(extra)
     return args
-
-
-def _hermes_env():
-    env = dict(os.environ)
-    env["HERMES_HOME"] = HERMES_HOME
-    return env
 
 
 def _parse_hermes_auth_list(text_out):
@@ -2731,35 +2615,7 @@ def _get_native_model_state(openclaw_agent_id=None):
     return {
         "openclaw": _get_openclaw_native_models(openclaw_agent_id),
         "hermes": _get_hermes_native_models(),
-        "codex": _get_codex_native_setup_state(),
         "claudeCode": _get_claude_code_native_setup_state(),
-    }
-
-
-def _get_codex_native_setup_state():
-    cfg = VO_CONFIG.get("codex", {}) or {}
-    home_path = cfg.get("homePath") or os.path.expanduser("~/.codex")
-    return {
-        "ok": True,
-        "enabled": bool(cfg.get("enabled", True)),
-        "binary": cfg.get("binary") or "",
-        "homePath": home_path,
-        "workspaceRoot": cfg.get("workspaceRoot") or "",
-        "mainWorkspace": cfg.get("mainWorkspace") or "",
-        "model": cfg.get("model") or "",
-        "sandbox": cfg.get("sandbox") or "workspace-write",
-        "approvalPolicy": cfg.get("approvalPolicy") or "untrusted",
-        "preferAppServer": bool(cfg.get("preferAppServer", True)),
-        "includeMain": bool(cfg.get("includeMain", True)),
-        "includeNativeAgents": bool(cfg.get("includeNativeAgents", True)),
-        "registerNativeAgents": bool(cfg.get("registerNativeAgents", True)),
-        "nativeAgentsDir": os.path.join(home_path, "agents") if home_path else "",
-        "nativeCommands": {
-            "login": "codex login",
-            "appServer": "codex app-server --stdio",
-            "exec": "codex exec",
-            "agents": "$CODEX_HOME/agents/*.toml",
-        },
     }
 
 
@@ -2786,291 +2642,6 @@ def _get_claude_code_native_setup_state():
             "agents": "$CLAUDE_CONFIG_DIR/agents/*.md",
         },
     }
-
-
-def _set_hermes_profile_model(profile_id, provider, model, base_url=""):
-    return {
-        "ok": False,
-        "error": "Hermes model settings are owned by the native Hermes profile. Manage them with Hermes, then refresh Virtual Office.",
-        "_status": 405,
-    }
-    # Retained below only to keep historical config migration code readable.
-    profile_id = str(profile_id or "default")
-    provider = str(provider or "").strip()
-    model = str(model or "").strip()
-    if not provider or not model:
-        return {"ok": False, "error": "provider and model are required"}
-    if re.search(r"[^a-zA-Z0-9_.:-]", provider):
-        return {"ok": False, "error": "invalid provider id"}
-    cfg_path = _hermes_profile_config_path(profile_id)
-    if not os.path.exists(cfg_path):
-        return {"ok": False, "error": f"Hermes profile config not found: {cfg_path}"}
-    try:
-        with open(cfg_path, "r") as f:
-            lines = f.read().splitlines()
-        output = []
-        in_model = False
-        seen_model = False
-        wrote = {"provider": False, "default": False, "base_url": False}
-        for line in lines:
-            stripped = line.strip()
-            if not line.startswith(" ") and stripped.endswith(":"):
-                if in_model:
-                    if not wrote["default"]:
-                        output.append(f"  default: {model}")
-                    if not wrote["provider"]:
-                        output.append(f"  provider: {provider}")
-                    if base_url and not wrote["base_url"]:
-                        output.append(f"  base_url: {str(base_url).strip()}")
-                in_model = stripped == "model:"
-                seen_model = seen_model or in_model
-                output.append(line)
-                continue
-            if in_model and line.startswith("  ") and ":" in line:
-                key = stripped.split(":", 1)[0]
-                if key == "default":
-                    output.append(f"  default: {model}")
-                    wrote["default"] = True
-                    continue
-                if key == "provider":
-                    output.append(f"  provider: {provider}")
-                    wrote["provider"] = True
-                    continue
-                if key == "base_url" and base_url:
-                    output.append(f"  base_url: {str(base_url).strip()}")
-                    wrote["base_url"] = True
-                    continue
-            output.append(line)
-        if in_model:
-            if not wrote["default"]:
-                output.append(f"  default: {model}")
-            if not wrote["provider"]:
-                output.append(f"  provider: {provider}")
-            if base_url and not wrote["base_url"]:
-                output.append(f"  base_url: {str(base_url).strip()}")
-        if not seen_model:
-            output.extend(["model:", f"  default: {model}", f"  provider: {provider}"])
-            if base_url:
-                output.append(f"  base_url: {str(base_url).strip()}")
-        _atomic_write_text(cfg_path, "\n".join(output) + "\n")
-    except Exception as e:
-        return {"ok": False, "error": str(e)}
-    return {"ok": True, "profile": profile_id, "provider": provider, "model": model}
-
-
-def _write_yaml_file(path, data):
-    if not yaml:
-        return False, "PyYAML is not available; cannot update Hermes YAML config"
-    try:
-        _atomic_write_text(path, yaml.safe_dump(data, sort_keys=False))
-        return True, None
-    except Exception as e:
-        return False, str(e)
-
-
-def _yaml_scalar(value):
-    return json.dumps(str(value or ""))
-
-
-def _read_hermes_aliases_text(lines):
-    aliases = {}
-    start = None
-    end = None
-    for i, line in enumerate(lines):
-        if line.strip() == "model_aliases:" and not line.startswith(" "):
-            start = i
-            end = len(lines)
-            for j in range(i + 1, len(lines)):
-                nxt = lines[j]
-                if nxt.strip() and not nxt.startswith(" ") and not nxt.lstrip().startswith("#"):
-                    end = j
-                    break
-            break
-    if start is None:
-        return aliases, None, None
-    current = None
-    for line in lines[start + 1:end]:
-        if line.startswith("  ") and not line.startswith("    ") and line.strip().endswith(":"):
-            current = line.strip()[:-1]
-            aliases.setdefault(current, {})
-            continue
-        if current and line.startswith("    ") and ":" in line:
-            key, value = line.strip().split(":", 1)
-            aliases[current][key.strip()] = value.strip().strip("\"'")
-    return aliases, start, end
-
-
-def _write_hermes_aliases_text(path, aliases):
-    try:
-        with open(path, "r") as f:
-            lines = f.read().splitlines()
-    except Exception as e:
-        return False, str(e)
-    _, start, end = _read_hermes_aliases_text(lines)
-    block = []
-    if aliases:
-        block.append("model_aliases:")
-        for alias in sorted(aliases):
-            entry = aliases[alias] or {}
-            block.append(f"  {alias}:")
-            block.append(f"    model: {_yaml_scalar(entry.get('model') or alias)}")
-            block.append(f"    provider: {_yaml_scalar(entry.get('provider') or 'custom')}")
-            if entry.get("base_url"):
-                block.append(f"    base_url: {_yaml_scalar(entry.get('base_url'))}")
-    if start is None:
-        new_lines = lines + ([""] if lines and lines[-1].strip() else []) + block
-    else:
-        new_lines = lines[:start] + block + lines[end:]
-    try:
-        _atomic_write_text(path, "\n".join(new_lines).rstrip() + "\n")
-        return True, None
-    except Exception as e:
-        return False, str(e)
-
-
-def _update_hermes_aliases_text(path, updater):
-    try:
-        with open(path, "r") as f:
-            lines = f.read().splitlines()
-    except Exception as e:
-        return None, False, str(e)
-    aliases, _, _ = _read_hermes_aliases_text(lines)
-    aliases = updater(aliases)
-    ok, err = _write_hermes_aliases_text(path, aliases)
-    return aliases, ok, err
-
-
-def _save_hermes_api_key(provider, api_key, label=""):
-    # Hermes keeps its own keys (`hermes auth add`); the office never passes one on a command line, where the
-    # process list shows it. (Should this come back: without --api-key and with no terminal, Hermes reads the
-    # key from stdin, so send it as input in a new session.)
-    return {
-        "ok": False,
-        "error": "Hermes credentials are owned by the native Hermes profile. Manage them with 'hermes auth'.",
-        "_status": 405,
-    }
-
-
-def _delete_hermes_auth(provider, target):
-    return {
-        "ok": False,
-        "error": "Hermes credentials are owned by the native Hermes profile. Manage them with 'hermes auth'.",
-        "_status": 405,
-    }
-    provider = _safe_provider_id(provider)
-    target = str(target or "").strip()
-    if not provider or not target:
-        return {"ok": False, "error": "provider and credential label/id/index are required"}
-    if not HERMES_BIN:
-        return {"ok": False, "error": "Hermes CLI is not configured"}
-    result = _run_text_command([HERMES_BIN, "auth", "remove", provider, target], timeout=30, env=_hermes_env())
-    if not result.get("ok"):
-        return {"ok": False, "error": result.get("text") or "Hermes auth remove failed"}
-    return {"ok": True, "provider": provider, "target": target}
-
-
-def _save_hermes_custom_provider(profile_id, provider, base_url, models):
-    return {
-        "ok": False,
-        "error": "Hermes providers are owned by the native Hermes profile. Manage them in Hermes, then refresh Virtual Office.",
-        "_status": 405,
-    }
-    profile_id = str(profile_id or "default").strip() or "default"
-    provider = _safe_provider_id(provider) or "custom"
-    base_url = str(base_url or "").strip()
-    entries = _parse_model_entries(models)
-    if not base_url:
-        return {"ok": False, "error": "base URL is required"}
-    if not entries:
-        return {"ok": False, "error": "at least one model is required"}
-    cfg_path = _hermes_profile_config_path(profile_id)
-    if not os.path.exists(cfg_path):
-        return {"ok": False, "error": f"Hermes profile config not found: {cfg_path}"}
-    def update_aliases(aliases):
-        for alias, entry in list(aliases.items()):
-            if isinstance(entry, dict) and _safe_provider_id(entry.get("provider")) == provider:
-                aliases.pop(alias, None)
-        for entry in entries:
-            alias = re.sub(r"[^a-zA-Z0-9_.:-]+", "-", entry["id"]).strip("-")[:100]
-            aliases[alias] = {
-                "model": entry["id"],
-                "provider": provider,
-                "base_url": base_url,
-            }
-        return aliases
-    if yaml:
-        cfg = _load_yaml_file(cfg_path)
-        if not isinstance(cfg, dict):
-            cfg = {}
-        aliases = cfg.setdefault("model_aliases", {})
-        if not isinstance(aliases, dict):
-            aliases = {}
-            cfg["model_aliases"] = aliases
-        update_aliases(aliases)
-        ok, err = _write_yaml_file(cfg_path, cfg)
-        if not ok:
-            return {"ok": False, "error": err}
-    else:
-        _, ok, err = _update_hermes_aliases_text(cfg_path, update_aliases)
-        if not ok:
-            return {"ok": False, "error": err}
-    cache_path = os.path.join(HERMES_HOME, "provider_models_cache.json")
-    try:
-        with open(cache_path, "r") as f:
-            cache_data = json.load(f)
-    except Exception:
-        cache_data = {}
-    cache_data[provider] = {"models": [e["id"] for e in entries], "ts": int(time.time())}
-    try:
-        _atomic_write_text(cache_path, json.dumps(cache_data, indent=2))
-    except Exception:
-        pass
-    return {"ok": True, "profile": profile_id, "provider": provider, "modelCount": len(entries)}
-
-
-def _delete_hermes_custom_provider(profile_id, provider):
-    return {
-        "ok": False,
-        "error": "Hermes providers are owned by the native Hermes profile. Manage them in Hermes, then refresh Virtual Office.",
-        "_status": 405,
-    }
-    profile_id = str(profile_id or "default").strip() or "default"
-    provider = _safe_provider_id(provider)
-    if not provider:
-        return {"ok": False, "error": "provider is required"}
-    cfg_path = _hermes_profile_config_path(profile_id)
-    if not os.path.exists(cfg_path):
-        return {"ok": False, "error": f"Hermes profile config not found: {cfg_path}"}
-    removed = []
-    def remove_aliases(aliases):
-        for alias, entry in list(aliases.items()):
-            if isinstance(entry, dict) and _safe_provider_id(entry.get("provider")) == provider:
-                removed.append(alias)
-                aliases.pop(alias, None)
-        return aliases
-    if yaml:
-        cfg = _load_yaml_file(cfg_path)
-        if not isinstance(cfg, dict):
-            cfg = {}
-        aliases = cfg.get("model_aliases", {})
-        if isinstance(aliases, dict):
-            remove_aliases(aliases)
-        ok, err = _write_yaml_file(cfg_path, cfg)
-        if not ok:
-            return {"ok": False, "error": err}
-    else:
-        _, ok, err = _update_hermes_aliases_text(cfg_path, remove_aliases)
-        if not ok:
-            return {"ok": False, "error": err}
-    cache_path = os.path.join(HERMES_HOME, "provider_models_cache.json")
-    try:
-        with open(cache_path, "r") as f:
-            cache_data = json.load(f)
-        cache_data.pop(provider, None)
-        _atomic_write_text(cache_path, json.dumps(cache_data, indent=2))
-    except Exception:
-        pass
-    return {"ok": True, "profile": profile_id, "provider": provider, "removedAliases": removed}
 
 
 def _save_openclaw_api_key(provider, api_key, profile_id="", agent_id=None, sync_all=False):
@@ -3106,34 +2677,8 @@ def _save_openclaw_api_key(provider, api_key, profile_id="", agent_id=None, sync
     return _save_openclaw_api_key_direct(provider, profile_id, api_key, agent_id=agent_id)
 
 
-def _delete_openclaw_auth(provider, profile_id="", agent_id=None, sync_all=False):
-    provider = _safe_provider_id(provider)
-    agent_id = _safe_openclaw_agent_id(agent_id)
-    profile_id = str(profile_id or "").strip()
-    if not provider and not profile_id:
-        return {"ok": False, "error": "provider or profileId is required"}
-    if sync_all:
-        results = []
-        deleted = set()
-        for target in _openclaw_agent_ids():
-            result = _delete_openclaw_auth_direct(provider, profile_id, agent_id=target)
-            results.append(result)
-            deleted.update(result.get("deletedProfiles") or [])
-        _signal_openclaw_gateway(restart=False)
-        return {
-            "ok": all(item.get("ok") for item in results),
-            "provider": provider,
-            "profileId": profile_id,
-            "scope": "global",
-            "deletedProfiles": sorted(deleted),
-            "agents": results,
-            "source": "global-auth-store",
-        }
-    return _delete_openclaw_auth_direct(provider, profile_id, agent_id=agent_id)
-
 # ─── DYNAMIC AGENT DISCOVERY ─────────────────────────────────
 from discovery import discover_all_agents, discover_hermes_agents, get_agent_workspace_dir, get_agent_session_id, clean_display_text
-from providers.codex import CodexProvider
 from providers.claude_code import ClaudeCodeProvider
 from providers.hermes import HermesApiClient
 from license import get_license_status, activate_license, deactivate_license, check_feature, get_agent_limit
@@ -4047,9 +3592,6 @@ def _agent_recent_activity(agent_key, agent):
     if agent.get("providerKind") == "hermes":
         profile = agent.get("profile") or agent.get("providerAgentId") or "default"
         messages = _load_hermes_history(profile)[-80:]
-    elif agent.get("providerKind") == "codex":
-        profile = agent.get("profile") or agent.get("providerAgentId") or "default"
-        messages = _load_codex_history(profile)[-80:]
     elif agent.get("providerKind") == "claude-code":
         profile = agent.get("profile") or agent.get("providerAgentId") or "main"
         messages = _load_claude_code_history(profile)[-80:]
@@ -4295,7 +3837,7 @@ def _get_agent_workspace_payload(agent_key):
             "skillLibraryApplicable": True,
             # (a layer agent's model: per chat in its chat window, its default in Agent Providers)
             "modelEditable": bool(capabilities.get("models") and provider_kind != "hermes"
-                                  and not (_pl_owns() and provider_layer_turns.layer_agent(agent.get("id")))),
+                                  and not provider_layer_turns.layer_agent(agent.get("id"))),
             "resourceSchema": resource_schema,
             "skillSchema": skill_schema,
         },
@@ -5188,6 +4730,11 @@ def _forget_discovered_agent(provider_kind, provider_agent_id):
         _save_discovery_cache(rows)
 
 
+# The office's provider order: its roster lists each provider's agents in this order (OpenClaw first) and a limited office
+# shows one agent of each, first to last. Kinds the office does not name here follow in the order they are registered.
+PROVIDER_ORDER = ("openclaw", "hermes", "codex", "claude-code", "opencode", "antigravity")
+
+
 def _discover_roster():
     now = datetime.now(timezone.utc).isoformat()
     registry = _get_provider_registry()
@@ -5208,21 +4755,47 @@ def _discover_roster():
             for row in live
         ):
             live.append(gateway_agent)
-    # Hermes `hermes serve` connections: one agent per profile (design 2.10).
+    # (kinds only the layer connects — Codex, through its app server: their agents come from the layer alone)
+    layer_only = provider_layer_ids.LAYER_ONLY_KINDS
+    # The layer lists OpenClaw agents without their folders. The office's own OpenClaw folder (openclaw.json, read by
+    # the registry) still says where each of its agents works: previews and workspace files are read from there. Only
+    # for an agent the office knows under its own id; another gateway's agents (prov-<connection>-<id>) work on
+    # their own machine.
+    local_folders = {
+        str(row.get("id") or ""): row for row in live
+        if isinstance(row, dict) and str(row.get("providerKind") or row.get("providerId") or "openclaw") == "openclaw"
+        and (row.get("workspace") or row.get("home"))
+    }
+    # OpenClaw and Hermes agents come from the layer (its gateways' agents.list, its Hermes profiles), in the places
+    # 0.10 gave them (OpenClaw first, Hermes after the other providers), so the demo shows the same agents
+    live = [row for row in live if not isinstance(row, dict)
+            or str(row.get("providerKind") or row.get("providerId") or "openclaw") not in ("openclaw", *layer_only)]
+    layer_rows = provider_layer_ids.roster_rows(skip={str(row.get("id") or "") for row in live})
+    for row in layer_rows:
+        mine = local_folders.get(str(row.get("id") or "")) if row.get("providerKind") == "openclaw" else None
+        if mine and not row.get("workspace") and str(row.get("providerAgentId") or "") == str(row.get("id") or ""):
+            row["workspace"] = str(mine.get("workspace") or "")
+            if mine.get("home"):
+                row["home"] = str(mine["home"])
+    live = [row for row in layer_rows if row.get("providerKind") == "openclaw"] + live
+    # (a layer-only kind's agents at their place in the office's provider order — Codex after Hermes, before Claude
+    # Code —, so the roster reads the same and a limited office shows one agent of each provider)
     try:
-        serve_rows = [] if _pl_owns() else agent_providers.discovery_rows()
-    except Exception as exc:
-        print(f"[agent-providers] serve discovery skipped: {exc}")
-        serve_rows = []
-    if _pl_owns():
-        # OpenClaw and Hermes agents come from the layer (its gateways' agents.list, its Hermes profiles), in the places
-        # 0.10 gave them (OpenClaw first, Hermes after the other providers), so the demo shows the same agents
-        live = [row for row in live if not isinstance(row, dict)
-                or str(row.get("providerKind") or row.get("providerId") or "openclaw") != "openclaw"]
-        layer_rows = provider_layer_ids.roster_rows(skip={str(row.get("id") or "") for row in live})
-        live = [row for row in layer_rows if row.get("providerKind") == "openclaw"] + live
-        hidden = _pl_hidden_hermes()
-        serve_rows = [row for row in layer_rows if row.get("providerKind") != "openclaw" and row.get("id") not in hidden]
+        order = [k for k in PROVIDER_ORDER] + [k for k in registry.ids() if k not in PROVIDER_ORDER]
+    except Exception:
+        order = list(PROVIDER_ORDER)
+    rank = lambda kind: order.index(kind) if kind in order else len(order)
+    for kind in sorted(layer_only, key=rank):
+        native = [row for row in layer_rows if row.get("providerKind") == kind]
+        if not native:
+            continue
+        at = next((i for i, row in enumerate(live) if isinstance(row, dict)
+                   and str(row.get("providerKind") or "openclaw") not in ("openclaw", "hermes")
+                   and rank(str(row.get("providerKind") or "")) > rank(kind)), len(live))
+        live[at:at] = native
+    hidden = _pl_hidden_hermes()
+    serve_rows = [row for row in layer_rows if row.get("providerKind") != "openclaw" and row.get("providerKind") not in layer_only
+                  and row.get("id") not in hidden]
     live_ids = {str(row.get("id") or "") for row in live}
     live.extend(row for row in serve_rows if str(row.get("id") or "") not in live_ids)
     merged = []
@@ -5284,8 +4857,11 @@ def _discover_roster():
             # agents deleted outside the office must not return as offline ghosts.
             # Other providers keep their intentional offline history.
             # (with the layer, its id map is the authority once read: an agent it no longer lists is gone)
-            layer_read = _pl_owns() and getattr(provider_layer_ids.ids(), "loaded_at", 0) > 0
+            layer_read = getattr(provider_layer_ids.ids(), "loaded_at", 0) > 0
             if (openclaw_discovery_succeeded or layer_read) and str(cached.get("providerKind") or cached.get("providerId") or "openclaw") == "openclaw":
+                continue
+            # (nor, for a kind only the layer connects, a row from anywhere else: the office's older Codex agents)
+            if str(cached.get("providerKind") or cached.get("providerId") or "") in layer_only and cached.get("transport") != "provider-layer":
                 continue
             item = dict(cached)
             for field, limit in (("name", 60), ("emoji", 16), ("role", 80)):
@@ -5796,15 +5372,6 @@ def _trajectory_run_metadata(trajectory_file):
         return {key: dict(value) for key, value in runs.items()}
 
 
-def _trajectory_thread_map(trajectory_file):
-    """Return the retained run-to-Codex-thread mapping."""
-    return {
-        run_id: str(metadata.get("threadId") or "")
-        for run_id, metadata in _trajectory_run_metadata(trajectory_file).items()
-        if metadata.get("threadId")
-    }
-
-
 def _trajectory_run_windows(run_metadata):
     """Build non-overlapping timestamp windows used to scope rollout recovery."""
     prepared = []
@@ -5838,7 +5405,7 @@ def _trajectory_run_windows(run_metadata):
     return windows
 
 
-def _codex_rollout_commentary_items(rollout_file, thread_id):
+def _openclaw_codex_rollout_commentary_items(rollout_file, thread_id):
     """Incrementally retain every public commentary item in a Codex rollout."""
     if not rollout_file or not os.path.isfile(rollout_file):
         return []
@@ -5911,7 +5478,7 @@ def _codex_rollout_commentary_items(rollout_file, thread_id):
         return [dict(message) for message in messages]
 
 
-def _codex_rollout_commentary_messages(agent_id, run_metadata, run_id="", max_messages=80):
+def _openclaw_codex_rollout_commentary_messages(agent_id, run_metadata, run_id="", max_messages=80):
     """Recover public Codex commentary omitted from OpenClaw chat history.
 
     Codex labels safe progress updates as assistant messages with
@@ -5951,7 +5518,7 @@ def _codex_rollout_commentary_messages(agent_id, run_metadata, run_id="", max_me
         if not candidates:
             continue
         rollout_file = max(candidates, key=os.path.getmtime)
-        recovered_by_thread[thread_id] = _codex_rollout_commentary_items(rollout_file, safe_thread_id)
+        recovered_by_thread[thread_id] = _openclaw_codex_rollout_commentary_items(rollout_file, safe_thread_id)
 
     for thread_id, recovered_items in recovered_by_thread.items():
         thread_windows = [window for window in selected_runs.values() if window.get("threadId") == thread_id]
@@ -6063,7 +5630,7 @@ def _trajectory_activity_messages(trajectory_file, max_tools=60, agent_id="", ru
                 "source": "trajectory",
             })
     if agent_id:
-        messages.extend(_codex_rollout_commentary_messages(
+        messages.extend(_openclaw_codex_rollout_commentary_messages(
             agent_id,
             run_metadata,
             run_id=run_id,
@@ -6105,53 +5672,8 @@ def _is_hermes_gateway_platform_agent(agent_or_id):
     return bool(agent and agent.get("providerKind") == "hermes" and agent.get("providerType") == "gateway-platform")
 
 
-def _get_codex_agent(agent_id_or_key=None):
-    needle = str(agent_id_or_key or "")
-    for a in get_roster():
-        if a.get("providerKind") == "codex" and (not needle or needle in (a.get("id"), a.get("statusKey"), a.get("providerAgentId"), a.get("profile"))):
-            return a
-    return None
-
-
-def _is_codex_agent(agent_id_or_key):
-    needle = str(agent_id_or_key or "")
-    for a in get_roster():
-        if needle in (a.get("id"), a.get("statusKey"), a.get("providerAgentId"), a.get("profile")):
-            return a.get("providerKind") == "codex"
-    return needle.startswith("codex:") or needle.startswith("codex-")
-
-
-def _codex_provider():
-    codex_cfg = VO_CONFIG.get("codex", {})
-    return CodexProvider(
-        home_path=codex_cfg.get("homePath"),
-        binary=codex_cfg.get("binary"),
-        workspace_root=codex_cfg.get("workspaceRoot"),
-        enabled=codex_cfg.get("enabled", True),
-        timeout_sec=int(codex_cfg.get("timeoutSec") or 900),
-        model=codex_cfg.get("model") or "",
-        sandbox=codex_cfg.get("sandbox") or "workspace-write",
-        approval_policy=codex_cfg.get("approvalPolicy") or "untrusted",
-        prefer_app_server=codex_cfg.get("preferAppServer", True),
-        main_workspace=codex_cfg.get("mainWorkspace"),
-        include_main=codex_cfg.get("includeMain", True),
-        include_native_agents=codex_cfg.get("includeNativeAgents", True),
-        register_native_agents=codex_cfg.get("registerNativeAgents", True),
-    )
-
-
 # v0.13.1: the permission mode the owner chose for this agent in the chat window (agent_permissions.py), applied
-# to the provider object of this one run. OpenClaw / Hermes keep their permissions in their own gateway.
-_CODEX_APPROVAL_RANK = {"untrusted": 0, "on-failure": 1, "on-request": 1, "never": 2}
-
-
-def _apply_codex_permissions(agent, provider):
-    sandbox_ok = agent_permissions.codex_sandbox_works(getattr(provider, "binary", "") or "codex")
-    mode, _saved = agent_permissions.current(STATUS_DIR, "codex", (agent or {}).get("id") or "",
-                                             VO_CONFIG.get("codex", {}), sandbox_ok)
-    provider.sandbox, provider.approval_policy = agent_permissions.codex_run_settings(mode, sandbox_ok)
-    _apply_agent_run_settings("codex", agent, provider)
-    return mode
+# to the provider object of this one run. OpenClaw, Hermes and Codex keep their permissions in their own app servers.
 
 
 def _apply_claude_code_permissions(agent, provider):
@@ -6176,7 +5698,7 @@ _AGENT_MODELS_LOCK = threading.Lock()
 
 
 def _agent_model_list(kind, provider, refresh=False):
-    """The models (and thinking levels) the agent's program offers: Codex asks its app-server (kept 10 min)."""
+    """The models (and thinking levels) the agent's program offers (kept 10 min)."""
     key = f"{kind}:{getattr(provider, 'binary', '') or ''}"
     now = time.time()
     with _AGENT_MODELS_LOCK:
@@ -6204,9 +5726,6 @@ def _agent_owner_only(access):
 
 
 def _agent_run_target(kind, agent_key):
-    if kind == "codex":
-        agent = _get_codex_agent(agent_key)
-        return agent, (_codex_provider() if agent else None)
     if kind == "claude-code":
         agent = _get_claude_code_agent(agent_key)
         return agent, (_claude_code_provider() if agent else None)
@@ -6216,7 +5735,7 @@ def _agent_run_target(kind, agent_key):
 def _agent_run_options_view(kind, agent_key, access, refresh=False):
     agent, provider = _agent_run_target(kind, agent_key)
     if not agent:
-        return {"ok": False, "error": "This agent is not a Codex or Claude Code agent of this office.", "_status": 404}
+        return {"ok": False, "error": "This agent is not a Claude Code agent of this office.", "_status": 404}
     agent_id = agent.get("id") or agent_key
     listing = _agent_model_list(kind, provider, refresh)
     saved = agent_permissions.run_settings(STATUS_DIR, kind, agent_id)
@@ -6238,7 +5757,7 @@ def _agent_run_options_set(body, access):
     agent_key = str(body.get("agent") or body.get("agentId") or "").strip()
     agent, provider = _agent_run_target(kind, agent_key)
     if not agent:
-        return {"ok": False, "error": "This agent is not a Codex or Claude Code agent of this office.", "_status": 404}
+        return {"ok": False, "error": "This agent is not a Claude Code agent of this office.", "_status": 404}
     agent_id = agent.get("id") or agent_key
     changes = {k: str(body.get(k) or "").strip() for k in ("model", "effort") if k in body}
     if not changes:
@@ -6273,31 +5792,23 @@ def _agent_run_options_set(body, access):
 
 
 def _apply_agent_permissions(kind, agent, provider):
-    """Any Codex / Claude Code run, whoever starts it (the chat window, another agent, a meeting): the agent's mode."""
-    if kind == "codex":
-        return _apply_codex_permissions(agent, provider)
+    """Any Claude Code run, whoever starts it (the chat window, another agent, a meeting): the agent's mode."""
     if kind == "claude-code":
         return _apply_claude_code_permissions(agent, provider)
     return None
 
 
 def _agent_permissions_target(kind, agent_key):
-    if kind == "codex":
-        agent = _get_codex_agent(agent_key)
-        return agent, (_codex_provider() if agent else None)
-    if kind == "claude-code":
-        return _get_claude_code_agent(agent_key), None
-    return None, None
+    return _get_claude_code_agent(agent_key) if kind == "claude-code" else None
 
 
 def _agent_permissions_view(kind, agent_key, access):
-    agent, provider = _agent_permissions_target(kind, agent_key)
+    agent = _agent_permissions_target(kind, agent_key)
     if not agent:
-        return {"ok": False, "error": "This agent is not a Codex or Claude Code agent of this office.", "_status": 404}
-    sandbox_ok = agent_permissions.codex_sandbox_works(getattr(provider, "binary", "") or "codex") if kind == "codex" else True
-    cfg = VO_CONFIG.get("codex" if kind == "codex" else "claudeCode", {})
+        return {"ok": False, "error": "This agent is not a Claude Code agent of this office.", "_status": 404}
+    cfg = VO_CONFIG.get("claudeCode", {})
     can_change = access is not None and bool(getattr(access, "can_manage", False)) and not getattr(access, "as_agent", False)
-    return agent_permissions.describe(STATUS_DIR, kind, agent.get("id") or agent_key, cfg, sandbox_ok, can_change)
+    return agent_permissions.describe(STATUS_DIR, kind, agent.get("id") or agent_key, cfg, can_change=can_change)
 
 
 def _agent_permissions_set(body, access):
@@ -6308,12 +5819,11 @@ def _agent_permissions_set(body, access):
     # Only the office's owner: an agent (the agent API token) never changes what agents may do
     if _agent_owner_only(access):
         return {"ok": False, "error": "Only the office's owner can change an agent's permissions.", "_status": 403}
-    agent, provider = _agent_permissions_target(kind, agent_key)
+    agent = _agent_permissions_target(kind, agent_key)
     if not agent:
-        return {"ok": False, "error": "This agent is not a Codex or Claude Code agent of this office.", "_status": 404}
-    sandbox_ok = agent_permissions.codex_sandbox_works(getattr(provider, "binary", "") or "codex") if kind == "codex" else True
+        return {"ok": False, "error": "This agent is not a Claude Code agent of this office.", "_status": 404}
     try:
-        agent_permissions.set_mode(STATUS_DIR, kind, agent.get("id") or agent_key, mode, sandbox_ok)
+        agent_permissions.set_mode(STATUS_DIR, kind, agent.get("id") or agent_key, mode)
     except ValueError as exc:
         return {"ok": False, "error": str(exc), "_status": 400}
     except OSError as exc:
@@ -6322,186 +5832,6 @@ def _agent_permissions_set(body, access):
                 "folder cannot be read or written). Nothing was changed.", "_status": 500}
     print(f"🔐 Permissions: {kind} agent {agent.get('id') or agent_key} -> {mode}", flush=True)
     return _agent_permissions_view(kind, agent_key, access)
-
-
-def _codex_history_path(profile="default"):
-    safe_profile = re.sub(r"[^a-zA-Z0-9_.-]+", "-", profile or "default")[:80] or "default"
-    return os.path.join(STATUS_DIR, f"codex-chat-{safe_profile}.json")
-
-
-def _load_codex_history(profile="default"):
-    path = _codex_history_path(profile)
-    try:
-        with open(path, "r") as f:
-            data = json.load(f)
-        messages = data.get("messages", []) if isinstance(data, dict) else []
-        return messages if isinstance(messages, list) else []
-    except (FileNotFoundError, json.JSONDecodeError, OSError):
-        return []
-
-
-def _load_codex_session_history(profile="default", session_id=""):
-    requested = str(session_id or "").strip()
-    if not requested:
-        return _load_codex_history(profile)
-    state = _load_codex_state(profile)
-    if str(state.get("sessionId") or "") == requested:
-        return _chat_session_messages_with_id(state.get("messages"), requested)
-    return _load_chat_session_mirror("codex", profile, requested)
-
-
-def _load_codex_state(profile="default"):
-    path = _codex_history_path(profile)
-    with CODEX_STATE_LOCK:
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            if isinstance(data, dict):
-                return data
-            if isinstance(data, list):
-                return {"messages": data, "sessionId": ""}
-        except (FileNotFoundError, json.JSONDecodeError, OSError):
-            pass
-        return {"messages": [], "sessionId": ""}
-
-
-def _save_codex_state(profile, state):
-    path = _codex_history_path(profile)
-    with CODEX_STATE_LOCK:
-        data = dict(state) if isinstance(state, dict) else {}
-        data["sessionId"] = str(data.get("sessionId") or "")
-        data["messages"] = _chat_session_messages_with_id(data.get("messages"), data["sessionId"])
-        if data["sessionId"]:
-            data["messages"] = _save_chat_session_mirror("codex", profile, data["sessionId"], data["messages"])
-        data["updatedAt"] = int(time.time() * 1000)
-        _atomic_write_text(path, json.dumps(data, indent=2, ensure_ascii=False, default=str) + "\n")
-
-
-def _codex_int(value, default=0):
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return default
-
-
-def _codex_context_used_from_token_usage(token_usage):
-    token_usage = token_usage if isinstance(token_usage, dict) else {}
-    last = token_usage.get("last") if isinstance(token_usage.get("last"), dict) else {}
-    last_total = _codex_int(last.get("totalTokens"), 0)
-    if last_total:
-        return last_total
-    last_input = _codex_int(last.get("inputTokens"), 0)
-    if last_input:
-        return last_input
-    total = token_usage.get("total") if isinstance(token_usage.get("total"), dict) else {}
-    return _codex_int(total.get("totalTokens"), 0)
-
-
-def _codex_context_window_from_token_usage(token_usage):
-    token_usage = token_usage if isinstance(token_usage, dict) else {}
-    return _codex_int(token_usage.get("modelContextWindow"), 0)
-
-
-def _get_codex_token_usage(profile="default"):
-    state = _load_codex_state(profile)
-    token_usage = state.get("tokenUsage") if isinstance(state.get("tokenUsage"), dict) else {}
-    return token_usage
-
-
-def _set_codex_token_usage(profile="default", token_usage=None):
-    if not isinstance(token_usage, dict) or not token_usage:
-        return
-    with CODEX_STATE_LOCK:
-        state = _load_codex_state(profile)
-        state["tokenUsage"] = token_usage
-        state["contextUsed"] = _codex_context_used_from_token_usage(token_usage)
-        context_window = _codex_context_window_from_token_usage(token_usage)
-        if context_window:
-            state["contextWindow"] = context_window
-        _save_codex_state(profile, state)
-
-
-def _clear_codex_token_usage(profile="default"):
-    with CODEX_STATE_LOCK:
-        state = _load_codex_state(profile)
-        for key in ("tokenUsage", "contextUsed", "contextWindow"):
-            state.pop(key, None)
-        _save_codex_state(profile, state)
-
-
-def _save_codex_history(profile, messages):
-    with CODEX_STATE_LOCK:
-        state = _load_codex_state(profile)
-        state["messages"] = list(messages or [])[-500:]
-        _save_codex_state(profile, state)
-
-
-def _get_codex_session_id(profile="default"):
-    state = _load_codex_state(profile)
-    return str(state.get("sessionId") or "")
-
-
-def _set_codex_session_id(profile="default", session_id=""):
-    return _activate_codex_session(profile, session_id or "")
-
-
-def _activate_codex_session(profile, session_id, messages=None):
-    session_id = str(session_id or "")
-    with CODEX_STATE_LOCK:
-        state = _load_codex_state(profile)
-        if messages is None:
-            messages = _load_chat_session_mirror("codex", profile, session_id)
-            if not messages and str(state.get("sessionId") or "") == session_id:
-                messages = state.get("messages") if isinstance(state.get("messages"), list) else []
-        state["sessionId"] = session_id
-        state["messages"] = _chat_session_messages_with_id(messages, session_id)
-        _save_codex_state(profile, state)
-        return state
-
-
-def _update_codex_session_history(profile, session_id, updater):
-    session_id = str(session_id or "")
-    with CODEX_STATE_LOCK:
-        state = _load_codex_state(profile)
-        if str(state.get("sessionId") or "") == session_id:
-            current = state.get("messages") if isinstance(state.get("messages"), list) else []
-        else:
-            current = _load_chat_session_mirror("codex", profile, session_id)
-        updated = updater(list(current))
-        updated = updated if isinstance(updated, list) else current
-        updated = _save_chat_session_mirror("codex", profile, session_id, updated) if session_id else updated[-500:]
-        if str(state.get("sessionId") or "") == session_id:
-            state["messages"] = updated
-            _save_codex_state(profile, state)
-        return updated
-
-
-def _rekey_codex_session_history(profile, source_session_id, target_session_id):
-    """Move a pending thread mirror to its native id without stealing focus."""
-    source_session_id = str(source_session_id or "")
-    target_session_id = str(target_session_id or "")
-    if not source_session_id or not target_session_id or source_session_id == target_session_id:
-        return _load_chat_session_mirror("codex", profile, target_session_id or source_session_id)
-    with CODEX_STATE_LOCK:
-        state = _load_codex_state(profile)
-        source_is_current = str(state.get("sessionId") or "") == source_session_id
-        messages = state.get("messages") if source_is_current else _load_chat_session_mirror("codex", profile, source_session_id)
-        messages = _save_chat_session_mirror("codex", profile, target_session_id, messages)
-        _delete_chat_session_mirror("codex", profile, source_session_id)
-        if source_is_current:
-            state["sessionId"] = target_session_id
-            state["messages"] = messages
-            _save_codex_state(profile, state)
-        return messages
-
-
-def _set_codex_active_run(profile="default", session_id="", run_id=""):
-    with CODEX_STATE_LOCK:
-        state = _load_codex_state(profile)
-        if session_id:
-            state["sessionId"] = session_id
-        state["runId"] = run_id or ""
-        _save_codex_state(profile, state)
 
 
 def _get_claude_code_agent(agent_id_or_key=None):
@@ -6595,14 +5925,40 @@ def _get_claude_code_token_usage(profile="main"):
     return token_usage
 
 
+def _int_or(value, default=0):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _context_used_from_token_usage(token_usage):
+    """Tokens in the conversation now, from a provider's token usage record ({last, total, modelContextWindow}: the shape
+    Claude Code's stream is normalized to)."""
+    token_usage = token_usage if isinstance(token_usage, dict) else {}
+    last = token_usage.get("last") if isinstance(token_usage.get("last"), dict) else {}
+    last_total = _int_or(last.get("totalTokens"), 0)
+    if last_total:
+        return last_total
+    last_input = _int_or(last.get("inputTokens"), 0)
+    if last_input:
+        return last_input
+    total = token_usage.get("total") if isinstance(token_usage.get("total"), dict) else {}
+    return _int_or(total.get("totalTokens"), 0)
+
+
+def _context_window_from_token_usage(token_usage):
+    token_usage = token_usage if isinstance(token_usage, dict) else {}
+    return _int_or(token_usage.get("modelContextWindow"), 0)
+
 def _set_claude_code_token_usage(profile="main", token_usage=None):
     if not isinstance(token_usage, dict) or not token_usage:
         return
     with CLAUDE_CODE_STATE_LOCK:
         state = _load_claude_code_state(profile)
         state["tokenUsage"] = token_usage
-        state["contextUsed"] = _codex_context_used_from_token_usage(token_usage)
-        context_window = _codex_context_window_from_token_usage(token_usage)
+        state["contextUsed"] = _context_used_from_token_usage(token_usage)
+        context_window = _context_window_from_token_usage(token_usage)
         if context_window:
             state["contextWindow"] = context_window
         _save_claude_code_state(profile, state)
@@ -6718,8 +6074,8 @@ def _publish_claude_code_progress(profile, agent_id, progress_id, run_state, ori
     }
     if token_usage:
         progress_message["tokenUsage"] = token_usage
-        progress_message["contextUsed"] = _codex_context_used_from_token_usage(token_usage)
-        context_window = _codex_context_window_from_token_usage(token_usage)
+        progress_message["contextUsed"] = _context_used_from_token_usage(token_usage)
+        context_window = _context_window_from_token_usage(token_usage)
         if context_window:
             progress_message["contextWindow"] = context_window
         _set_claude_code_token_usage(profile, token_usage)
@@ -6734,116 +6090,6 @@ def _publish_claude_code_progress(profile, agent_id, progress_id, run_state, ori
 
 def _remove_claude_code_progress_messages(messages):
     return [m for m in messages if not (isinstance(m, dict) and m.get("ephemeral") == "claude-code-progress")]
-
-
-def _publish_codex_progress(profile, agent_id, progress_id, run_state, origin_session_id=""):
-    """Publish in-flight Codex app-server state to the visible chat history."""
-    if not progress_id:
-        return
-    run_state = run_state if isinstance(run_state, dict) else {}
-    origin_session_id = str(origin_session_id or "")
-    if origin_session_id:
-        state = _load_codex_state(profile)
-        history = state.get("messages") if str(state.get("sessionId") or "") == origin_session_id else _load_chat_session_mirror("codex", profile, origin_session_id)
-    else:
-        history = _load_codex_history(profile)
-    history = [
-        msg for msg in history
-        if not (isinstance(msg, dict) and msg.get("ephemeral") == "codex-progress" and msg.get("progressId") == progress_id)
-    ]
-    session_id = run_state.get("threadId") or origin_session_id or _get_codex_session_id(profile) or ""
-    run_id = run_state.get("runId") or run_state.get("turnId") or ""
-    token_usage = run_state.get("tokenUsage") if isinstance(run_state.get("tokenUsage"), dict) else {}
-    progress_message = {
-        "role": "assistant",
-        "text": run_state.get("reply") or "",
-        "ts": int(time.time() * 1000),
-        "agentId": agent_id,
-        "ephemeral": "codex-progress",
-        "progressId": progress_id,
-        "sessionId": session_id,
-        "runId": run_id,
-        "tools": run_state.get("tools") or [],
-        "thinking": run_state.get("thinking") or "Waiting for Codex app-server events.",
-        "reasoningTokens": 0,
-        "approval": run_state.get("approval") if isinstance(run_state.get("approval"), dict) else None,
-        "error": run_state.get("error") or None,
-    }
-    if token_usage:
-        progress_message["tokenUsage"] = token_usage
-        progress_message["contextUsed"] = _codex_context_used_from_token_usage(token_usage)
-        context_window = _codex_context_window_from_token_usage(token_usage)
-        if context_window:
-            progress_message["contextWindow"] = context_window
-        _set_codex_token_usage(profile, token_usage)
-    history.append(progress_message)
-    if origin_session_id:
-        _update_codex_session_history(profile, origin_session_id, lambda _current: history)
-    else:
-        _save_codex_history(profile, history)
-    if (session_id or run_id) and _get_codex_session_id(profile) in {origin_session_id, session_id}:
-        _set_codex_active_run(profile, origin_session_id or session_id, run_id)
-
-
-def _remove_codex_progress_messages(messages):
-    return [m for m in messages if not (isinstance(m, dict) and m.get("ephemeral") == "codex-progress")]
-
-
-CODEX_STREAM_RUNS_LOCK = threading.Lock()
-CODEX_STREAM_RUNS = {}
-CODEX_ACTIVE_RUNS_LOCK = threading.RLock()
-CODEX_ACTIVE_RUNS = {}
-
-
-def _remember_codex_stream_run(meta):
-    if not isinstance(meta, dict) or not meta.get("runId"):
-        return
-    with CODEX_STREAM_RUNS_LOCK:
-        CODEX_STREAM_RUNS[str(meta["runId"])] = meta
-
-
-def _get_codex_stream_run(run_id):
-    with CODEX_STREAM_RUNS_LOCK:
-        meta = CODEX_STREAM_RUNS.get(str(run_id or ""))
-        return meta if isinstance(meta, dict) else None
-
-
-def _clear_codex_stream_run(run_id):
-    with CODEX_STREAM_RUNS_LOCK:
-        CODEX_STREAM_RUNS.pop(str(run_id or ""), None)
-
-
-def _codex_stream_event_payload(run_id, agent, profile, run_state=None, **extra):
-    run_state = run_state if isinstance(run_state, dict) else {}
-    payload = {
-        "runId": run_id,
-        "agentId": (agent or {}).get("id") or "",
-        "profile": profile or "",
-        "sessionId": run_state.get("threadId") or _get_codex_session_id(profile) or "",
-        "turnId": run_state.get("turnId") or run_state.get("runId") or "",
-        "reply": run_state.get("reply") or "",
-        "tools": run_state.get("tools") or [],
-        "thinking": run_state.get("thinking") or "",
-        "approval": run_state.get("approval") if isinstance(run_state.get("approval"), dict) else None,
-        "error": run_state.get("error") or "",
-        "status": run_state.get("status") or "",
-        "providerPath": "app-server",
-    }
-    token_usage = run_state.get("tokenUsage") if isinstance(run_state.get("tokenUsage"), dict) else {}
-    if token_usage:
-        payload["tokenUsage"] = token_usage
-        payload["contextUsed"] = _codex_context_used_from_token_usage(token_usage)
-        context_window = _codex_context_window_from_token_usage(token_usage)
-        if context_window:
-            payload["contextWindow"] = context_window
-    payload.update({k: v for k, v in extra.items() if v is not None})
-    return payload
-
-
-def _codex_tool_stream_key(tool, idx=0):
-    if not isinstance(tool, dict):
-        return str(idx)
-    return str(tool.get("id") or f"{idx}:{tool.get('name') or 'tool'}:{json.dumps(tool.get('arguments') or {}, sort_keys=True, default=str)[:120]}")
 
 
 CLAUDE_CODE_STREAM_RUNS_LOCK = threading.Lock()
@@ -6886,8 +6132,8 @@ def _claude_code_stream_event_payload(run_id, agent, profile, run_state=None, **
     }
     if token_usage:
         payload["tokenUsage"] = token_usage
-        payload["contextUsed"] = _codex_context_used_from_token_usage(token_usage)
-        context_window = _codex_context_window_from_token_usage(token_usage)
+        payload["contextUsed"] = _context_used_from_token_usage(token_usage)
+        context_window = _context_window_from_token_usage(token_usage)
         if context_window:
             payload["contextWindow"] = context_window
     payload.update({k: v for k, v in extra.items() if v is not None})
@@ -7016,8 +6262,8 @@ def _handle_claude_code_run_start(body):
             "tools": result.get("tools") or [],
             "thinking": result.get("thinking") or "",
             "tokenUsage": token_usage,
-            "contextUsed": _codex_context_used_from_token_usage(token_usage),
-            "contextWindow": _codex_context_window_from_token_usage(token_usage),
+            "contextUsed": _context_used_from_token_usage(token_usage),
+            "contextWindow": _context_window_from_token_usage(token_usage),
             "providerPath": result.get("providerPath") or "claude-code-cli",
         }
         if result.get("ok"):
@@ -7082,29 +6328,6 @@ def _handle_claude_code_run_events(handler, run_id):
     finally:
         if meta.get("done"):
             _clear_claude_code_stream_run(run_id)
-
-
-def _normalize_codex_approval_choice(choice):
-    choice = str(choice or "").strip().lower()
-    if choice in {"approve", "approved", "accept", "allow", "allow_once", "approve_once", "yes"}:
-        return "approve"
-    return "cancel"
-
-
-def _codex_approval_result_message(approval, choice):
-    approval = approval if isinstance(approval, dict) else {}
-    normalized = _normalize_codex_approval_choice(choice)
-    status = "approved" if normalized == "approve" else "cancelled"
-    return {
-        "role": "assistant",
-        "text": "",
-        "ts": int(time.time() * 1000),
-        "agentId": approval.get("agentId") or "codex-default",
-        "approval": {**approval, "status": status, "resolvedAt": int(time.time() * 1000), "choice": normalized},
-        "tools": [],
-        "thinking": "",
-        "reasoningTokens": 0,
-    }
 
 
 def _history_has_approval(messages, approval_id):
@@ -8804,250 +8027,6 @@ def _handle_hermes_chat(body):
         return {"ok": False, "error": str(e), "_status": 500}
 
 
-def _handle_codex_chat(body):
-    """Send one message to a local Codex app-server-backed agent."""
-    message = (body.get("message") or "").strip()
-    agent_key = body.get("agentId") or body.get("key") or body.get("sessionKey") or "codex-default"
-    if not message:
-        return {"ok": False, "error": "message is required", "_status": 400}
-
-    agent = _get_codex_agent(agent_key)
-    if not agent:
-        return {"ok": False, "error": f"Codex agent '{agent_key}' not found", "_status": 404}
-
-    codex_cfg = VO_CONFIG.get("codex", {})
-    timeout = int(body.get("timeoutSec") or codex_cfg.get("timeoutSec") or 900)
-    profile = agent.get("profile") or agent.get("providerAgentId") or "default"
-    stream_run_id = str(body.get("_streamRunId") or "").strip()
-    stream_progress_id = str(body.get("_streamProgressId") or "").strip()
-    stream_progress_cb = body.get("_onProgress") if callable(body.get("_onProgress")) else None
-    from_type = str(body.get("fromType") or body.get("senderType") or "").strip().lower()
-    is_human_source = from_type in {"human", "user", "chat", "ui"}
-    attachments = body.get("attachments") if isinstance(body.get("attachments"), list) else []
-    sender_name = str(body.get("fromDisplayName") or body.get("displayName") or body.get("fromName") or "User").strip() or "User"
-
-    delivery_message = message
-    if is_human_source:
-        delivery_message = (
-            f"Message from {sender_name} via Virtual Office Chat.\n\n"
-            f"{message}\n\n"
-            "Reply directly to the user. Do not assume the user's name unless they identify themselves."
-        )
-    if attachments:
-        file_lines = []
-        for item in attachments:
-            if isinstance(item, dict):
-                file_lines.append(f"- {item.get('name') or 'attachment'}: {item.get('path') or item.get('url') or ''}".strip())
-        if file_lines:
-            delivery_message += "\n\nAttached files uploaded through Virtual Office:\n" + "\n".join(file_lines)
-
-    now_ms = int(time.time() * 1000)
-    requested_session_id = str(body.get("sessionId") or body.get("threadId") or "").strip()
-    pending_session_id = _pending_provider_session_id(body, "codex")
-    explicit_new_session = bool(body.get("newSessionPending")) or bool(pending_session_id)
-    active_session_id = "" if explicit_new_session else _get_codex_session_id(profile)
-    origin_session_id = requested_session_id or pending_session_id or active_session_id or f"@new:codex-{uuid.uuid4().hex}"
-    if active_session_id != origin_session_id:
-        _activate_codex_session(profile, origin_session_id)
-    state = _load_codex_state(profile)
-    history = state.get("messages") if str(state.get("sessionId") or "") == origin_session_id else _load_chat_session_mirror("codex", profile, origin_session_id)
-    history.append({
-        "role": "user",
-        "text": message,
-        "ts": now_ms,
-        "agentId": agent.get("id"),
-        "from": sender_name if is_human_source else "You",
-        "fromType": from_type or "",
-        "attachments": attachments,
-    })
-    progress_id = stream_progress_id or f"codex-progress-{now_ms}"
-    history.append({
-        "role": "assistant",
-        "text": "",
-        "ts": int(time.time() * 1000),
-        "agentId": agent.get("id"),
-        "ephemeral": "codex-progress",
-        "progressId": progress_id,
-        "runId": stream_run_id,
-        "tools": [],
-        "thinking": "Starting Codex app-server.",
-        "reasoningTokens": 0,
-    })
-    _update_codex_session_history(profile, origin_session_id, lambda _current: history)
-
-    try:
-        provider = _codex_provider()
-        provider.model = agent.get("model") or provider.model or ""
-        _apply_codex_permissions(agent, provider)
-        requested_approval_policy = str(body.get("approvalPolicy") or body.get("codexApprovalPolicy") or "").strip()
-        # A request may only ask for more asking, never less (the owner's mode in the chat window decides)
-        if (requested_approval_policy in _CODEX_APPROVAL_RANK
-                and _CODEX_APPROVAL_RANK[requested_approval_policy] < _CODEX_APPROVAL_RANK.get(provider.approval_policy, 2)):
-            provider.approval_policy = requested_approval_policy
-        session_id = "" if origin_session_id.startswith("@new:") else origin_session_id
-        status_key = agent.get("statusKey") or agent.get("id")
-        lifecycle_run_id = stream_run_id or progress_id
-        gateway_presence.set_provider_event(status_key, "codex", {"event": "run.started", "run_id": lifecycle_run_id})
-
-        def on_progress(run_state):
-            gateway_presence.set_provider_event(status_key, "codex", {
-                "event": "turn.progress",
-                "run_id": lifecycle_run_id,
-                "thread_id": run_state.get("threadId") or "",
-                "turn_id": run_state.get("turnId") or run_state.get("runId") or "",
-                "status": run_state.get("status") or "",
-            })
-            _publish_codex_progress(profile, agent.get("id"), progress_id, run_state, origin_session_id)
-            if stream_progress_cb:
-                try:
-                    stream_progress_cb(run_state)
-                except Exception:
-                    pass
-
-        result = provider.send_chat_message(profile, delivery_message, session_id=session_id, timeout_sec=timeout, on_progress=on_progress)
-        native_session_id = str(result.get("sessionId") or session_id or "").strip()
-        final_session_id = native_session_id or origin_session_id
-        if native_session_id and native_session_id != origin_session_id:
-            _rekey_codex_session_history(profile, origin_session_id, native_session_id)
-        if result.get("runId") and _get_codex_session_id(profile) == final_session_id:
-            _set_codex_active_run(profile, final_session_id, result.get("runId"))
-
-        reply = result.get("reply", "")
-        stderr = result.get("stderr", "")
-        exit_code = result.get("exitCode")
-        current_state = _load_codex_state(profile)
-        if str(current_state.get("sessionId") or "") == final_session_id:
-            origin_history = current_state.get("messages") if isinstance(current_state.get("messages"), list) else []
-        else:
-            origin_history = _load_chat_session_mirror("codex", profile, final_session_id)
-        history = _remove_codex_progress_messages(origin_history)
-        final_ts = int(time.time() * 1000)
-        tools = result.get("tools") or []
-        approval = result.get("approval") if isinstance(result.get("approval"), dict) else None
-        approval_id = (approval or {}).get("approval_id") or (approval or {}).get("id") or ""
-        token_usage = result.get("tokenUsage") if isinstance(result.get("tokenUsage"), dict) else {}
-        context_used = _codex_context_used_from_token_usage(token_usage)
-        token_context_window = _codex_context_window_from_token_usage(token_usage)
-        if token_usage:
-            _set_codex_token_usage(profile, token_usage)
-        if tools:
-            history.append({
-                "role": "assistant",
-                "text": "",
-                "ts": final_ts,
-                "agentId": agent.get("id"),
-                "source": "codex-tool-activity",
-                "tools": tools,
-            })
-        history.append({
-            "role": "assistant",
-            "text": reply,
-            "ts": final_ts + (1 if tools else 0),
-            "agentId": agent.get("id"),
-            "exitCode": exit_code,
-            "sessionId": final_session_id,
-            "runId": result.get("runId"),
-            "tools": [],
-            "thinking": result.get("thinking") or "",
-            "reasoningTokens": 0,
-            "error": result.get("error") or None,
-            "interrupted": bool(result.get("interrupted")),
-            "approval": approval if approval and not _history_has_approval(history, approval_id) else None,
-            "tokenUsage": token_usage or None,
-            "contextUsed": context_used,
-            "contextWindow": token_context_window or None,
-        })
-        _update_codex_session_history(profile, final_session_id, lambda _current: history)
-        gateway_presence.set_provider_event(
-            status_key,
-            "codex",
-            {
-                "event": "run.completed" if result.get("ok") else "run.failed",
-                "run_id": lifecycle_run_id,
-                "error": result.get("error") or "",
-            },
-        )
-        return {
-            "ok": bool(result.get("ok")),
-            "reply": reply,
-            "stderr": stderr[:2000],
-            "exitCode": exit_code,
-            "sessionId": final_session_id,
-            "runId": result.get("runId"),
-            "providerPath": result.get("providerPath") or "app-server",
-            "tools": tools,
-            "thinking": result.get("thinking") or "",
-            "reasoningTokens": 0,
-            "approval": approval,
-            "tokenUsage": token_usage,
-            "contextUsed": context_used,
-            "contextWindow": token_context_window,
-            "interrupted": bool(result.get("interrupted")),
-            "error": result.get("error"),
-            "agent": {"id": agent.get("id"), "name": agent.get("name"), "providerKind": "codex", "profile": profile},
-        }
-    except Exception as e:
-        current_state = _load_codex_state(profile)
-        origin_history = current_state.get("messages") if str(current_state.get("sessionId") or "") == origin_session_id else _load_chat_session_mirror("codex", profile, origin_session_id)
-        history = _remove_codex_progress_messages(origin_history)
-        history.append({
-            "role": "assistant",
-            "text": "",
-            "ts": int(time.time() * 1000),
-            "agentId": agent.get("id"),
-            "tools": [{"id": "codex-error", "name": "codex", "status": "error", "arguments": {}, "error": str(e)}],
-            "thinking": "",
-            "reasoningTokens": 0,
-        })
-        _update_codex_session_history(profile, origin_session_id, lambda _current: history)
-        gateway_presence.set_provider_event(
-            agent.get("statusKey") or agent.get("id"),
-            "codex",
-            {"event": "run.failed", "run_id": stream_run_id or progress_id, "error": str(e)},
-        )
-        return {"ok": False, "error": str(e), "_status": 500}
-
-
-def _codex_profile_run_active(profile):
-    now_ms = time.time() * 1000
-    with CODEX_ACTIVE_RUNS_LOCK:
-        metas = [m for m in CODEX_ACTIVE_RUNS.values() if isinstance(m, dict) and m.get("profile") == profile]
-    for meta in metas:
-        run = meta.get("run")
-        state = getattr(run, "state", None)
-        if run is None or getattr(run, "_closed", False) or getattr(state, "completed", True):
-            continue
-        limit_ms = (int(meta.get("timeoutSec") or 900) + 60) * 1000
-        if now_ms - float(meta.get("startedAt") or 0) > limit_ms:
-            continue
-        return True
-    return False
-
-
-def _remember_codex_active_run(meta):
-    if not isinstance(meta, dict) or not meta.get("runId"):
-        return
-    with CODEX_ACTIVE_RUNS_LOCK:
-        CODEX_ACTIVE_RUNS[str(meta["runId"])] = meta
-
-
-def _get_codex_active_run(run_id):
-    with CODEX_ACTIVE_RUNS_LOCK:
-        meta = CODEX_ACTIVE_RUNS.get(str(run_id or ""))
-        return meta if isinstance(meta, dict) else None
-
-
-def _clear_codex_active_run(run_id):
-    with CODEX_ACTIVE_RUNS_LOCK:
-        CODEX_ACTIVE_RUNS.pop(str(run_id or ""), None)
-
-
-def _schedule_native_run_cleanup(callback, delay_sec=300):
-    timer = threading.Timer(delay_sec, callback)
-    timer.daemon = True
-    timer.start()
-
-
 def _presence_lifecycle(method_name, *args):
     callback = getattr(gateway_presence, method_name, None)
     if not callable(callback):
@@ -9105,271 +8084,6 @@ def _provider_run_presence_finish(meta, result):
     )
 
 
-def _build_codex_delivery_message(agent, agent_key, message, body):
-    from_type = str(body.get("fromType") or body.get("senderType") or "").strip().lower()
-    is_human_source = from_type in {"human", "user", "chat", "ui"}
-    source_app = str(body.get("sourceApp") or body.get("app") or "virtual-office").strip() or "virtual-office"
-    source_surface = str(body.get("sourceSurface") or body.get("surface") or "chat-window").strip() or "chat-window"
-    source_label = str(body.get("sourceLabel") or "").strip()
-    sender_name = str(body.get("fromDisplayName") or body.get("displayName") or body.get("fromName") or "User").strip() or "User"
-    attachments = body.get("attachments") if isinstance(body.get("attachments"), list) else []
-    delivery_message = message
-    if is_human_source:
-        pretty_surface = source_label or f"{source_app.replace('-', ' ').title()} {source_surface.replace('-', ' ').title()}".strip()
-        delivery_message = (
-            f"[A2A from=user name={json.dumps(sender_name)} to={agent.get('id') or agent_key} isUser=true "
-            f"sourceApp={json.dumps(source_app)} sourceSurface={json.dumps(source_surface)}]\n"
-            f"Message from {sender_name} via {pretty_surface}.\n\n{message}\n\n"
-            "Reply directly to the user. Do not assume a personal name unless the user provides one."
-        )
-    attachment_lines = []
-    for item in attachments:
-        if isinstance(item, dict):
-            attachment_lines.append(f"- {item.get('name') or 'attachment'}: {item.get('path') or item.get('url') or ''}".rstrip())
-    if attachment_lines:
-        delivery_message += "\n\nAttached files uploaded through Virtual Office:\n" + "\n".join(attachment_lines)
-    return {
-        "deliveryMessage": delivery_message,
-        "fromType": from_type,
-        "isHumanSource": is_human_source,
-        "attachments": attachments,
-        "sourceApp": source_app,
-        "sourceSurface": source_surface,
-        "sourceLabel": source_label,
-        "senderName": sender_name,
-    }
-
-
-def _handle_codex_run_start(body):
-    """Start and monitor a native Codex stream; browser attachment is optional."""
-    body = body if isinstance(body, dict) else {}
-    message = str(body.get("message") or body.get("text") or "").strip()
-    agent_key = body.get("agentId") or body.get("key") or body.get("sessionKey") or "codex-main"
-    if not message:
-        return {"ok": False, "error": "message is required", "_status": 400}
-    agent = _get_codex_agent(agent_key)
-    if not agent:
-        return {"ok": False, "error": f"Codex agent '{agent_key}' not found", "_status": 404}
-    provider = _codex_provider()
-    if not provider:
-        return {"ok": False, "error": "Codex provider module unavailable", "_status": 503}
-    _apply_codex_permissions(agent, provider)
-    if not getattr(provider, "prefer_app_server", False):
-        # (exec mode, codex.preferAppServer off: not a conflict but "use /api/codex/chat"; a 200 the chat window
-        # follows at once, so no turn logs a console 409)
-        return {"ok": False, "fallback": True, "mode": "exec",
-                "error": "Codex app-server streaming is disabled by configuration", "_status": 200}
-
-    codex_cfg = VO_CONFIG.get("codex", {})
-    timeout = int(body.get("timeoutSec") or codex_cfg.get("timeoutSec") or 900)
-    profile = agent.get("profile") or agent.get("providerAgentId") or "main"
-    if _codex_profile_run_active(profile):
-        # BE-30: one turn per agent so Stop and approvals reach the right run.
-        return {"ok": False, "error": "This Codex agent is already working on a message. Wait for it or press Stop.",
-                "code": "run_active", "_status": 409}
-    delivery = _build_codex_delivery_message(agent, agent_key, message, body)
-    requested_session_id = str(body.get("sessionId") or body.get("session_id") or "").strip()
-    pending_session_id = _pending_provider_session_id(body, "codex")
-    explicit_new_session = bool(body.get("newSessionPending")) or bool(pending_session_id)
-    session_id = requested_session_id or ("" if explicit_new_session else _get_codex_session_id(profile))
-    local_session_id = session_id or pending_session_id or f"@new:codex-{uuid.uuid4().hex}"
-    _activate_codex_session(profile, local_session_id)
-    now_ms = int(time.time() * 1000)
-    user_message = {
-        "role": "user", "text": message, "ts": now_ms, "epochMs": now_ms,
-        "from": delivery["senderName"] if delivery["isHumanSource"] else "You",
-        "fromType": delivery["fromType"], "source": "codex",
-        "sourceApp": delivery["sourceApp"] if delivery["isHumanSource"] else "",
-        "sourceSurface": delivery["sourceSurface"] if delivery["isHumanSource"] else "",
-        "sourceLabel": delivery["sourceLabel"] if delivery["isHumanSource"] else "",
-        "sessionId": local_session_id, "attachments": delivery["attachments"],
-    }
-    _update_codex_session_history(profile, local_session_id, lambda history: history + [user_message])
-    try:
-        run = provider.start_chat_stream(profile, delivery["deliveryMessage"], session_id=session_id, timeout_sec=timeout)
-    except Exception as exc:
-        return {"ok": False, "error": str(exc), "_status": 502}
-    active_session_id = str(getattr(run, "thread_id", "") or session_id or local_session_id)
-    if active_session_id != local_session_id:
-        _rekey_codex_session_history(profile, local_session_id, active_session_id)
-    run_id = str(getattr(run, "turn_id", "") or f"codex-run-{uuid.uuid4().hex[:16]}")
-    meta = {
-        "runId": run_id, "sessionId": active_session_id, "agentId": agent.get("id") or agent_key,
-        "agentKey": agent_key, "statusKey": agent.get("statusKey") or agent.get("id") or agent_key,
-        "profile": profile, "message": message, "deliveryMessage": delivery["deliveryMessage"],
-        "timeoutSec": timeout, "startedAt": now_ms, "run": run, "providerKind": "codex",
-        "runtime": _native_run_runtime(),
-    }
-    _remember_codex_active_run(meta)
-    _presence_lifecycle("lifecycle_run_started", meta["statusKey"], run_id, "codex", "Codex app-server run")
-    threading.Thread(target=_monitor_codex_native_run, args=(run_id,), daemon=True, name=f"codex-native-run-{run_id}").start()
-    return {
-        "ok": True, "providerPath": "app-server", "runId": run_id, "sessionId": active_session_id,
-        "agent": {"id": agent.get("id"), "name": agent.get("name"), "providerKind": "codex", "profile": profile},
-    }
-
-
-def _monitor_codex_native_run(run_id):
-    meta = _get_codex_active_run(run_id)
-    if not meta:
-        return
-    run = meta.get("run")
-    if not run:
-        result = {"ok": False, "status": "failed", "error": "Codex run is missing its stream"}
-        _native_run_emit(meta, "run.failed", result)
-        _provider_run_presence_finish(meta, result)
-        _native_run_finish(meta, result)
-        return
-    profile = meta.get("profile") or "main"
-    agent = _get_codex_agent(meta.get("agentId") or meta.get("agentKey") or f"codex-{profile}") or {}
-    agent_id = agent.get("id") or meta.get("agentId") or "codex-main"
-    session_id = meta.get("sessionId") or getattr(run, "thread_id", "") or _get_codex_session_id(profile) or ""
-    terminal_event = None
-    error_text = ""
-    _native_run_emit(meta, "run.started", {
-        "ok": True, "reply": "", "tools": [], "thinking": "", "agentId": agent_id,
-        "profile": profile, "sessionId": session_id, "runId": run_id, "turnId": run_id,
-    })
-    try:
-        while True:
-            event = run.next_event(timeout=0.5)
-            if event is None:
-                if getattr(getattr(run, "state", None), "completed", False):
-                    snapshot = run.snapshot() if callable(getattr(run, "snapshot", None)) else {}
-                    terminal_event = {"event": "run.failed", "error": snapshot.get("error") or "Codex stream ended without a terminal event"}
-                    _native_run_emit(meta, "run.failed", terminal_event)
-                    break
-                continue
-            event = event if isinstance(event, dict) else {"event": "event", "data": event}
-            event_name = str(event.get("event") or "event").lower()
-            if event_name == "run.started":
-                continue
-            payload = {**event, "agentId": agent_id, "profile": profile, "sessionId": event.get("sessionId") or session_id, "runId": run_id, "turnId": run_id}
-            if event.get("error"):
-                error_text = str(event.get("error") or "")
-            _provider_run_presence_sync(meta, payload)
-            _native_run_emit(meta, event_name, payload)
-            if event_name in {"run.completed", "run.failed", "run.cancelled", "run.canceled"}:
-                terminal_event = payload
-                break
-    except Exception as exc:
-        error_text = str(exc)
-        snapshot = run.snapshot() if callable(getattr(run, "snapshot", None)) else {}
-        terminal_event = {"event": "run.failed", "error": error_text, **snapshot}
-        _native_run_emit(meta, "run.failed", terminal_event)
-
-    terminal_name = str((terminal_event or {}).get("event") or "run.failed").lower()
-    ok = terminal_name == "run.completed"
-    if not ok:
-        error_text = error_text or str((terminal_event or {}).get("error") or terminal_name.replace("run.", "Codex run "))
-    snapshot = run.snapshot() if callable(getattr(run, "snapshot", None)) else {}
-    active_session_id = str(snapshot.get("sessionId") or snapshot.get("threadId") or session_id)
-    if active_session_id and active_session_id != session_id:
-        _rekey_codex_session_history(profile, session_id, active_session_id)
-    tools = snapshot.get("tools") if isinstance(snapshot.get("tools"), list) else []
-    thinking = str(snapshot.get("thinking") or "")
-    reply = str(snapshot.get("reply") or (terminal_event or {}).get("reply") or error_text or snapshot.get("error") or "")
-    final_ts = int(time.time() * 1000)
-    final_message = {
-        "role": "assistant", "text": reply, "ts": final_ts, "epochMs": final_ts,
-        "from": agent.get("name") or "Codex", "source": "codex", "sessionId": active_session_id,
-        "runId": run_id, "exitCode": 0 if ok else 1, "tools": tools, "thinking": thinking,
-        "reasoningTokens": 0, "error": error_text or snapshot.get("error") or None,
-    }
-    _update_codex_session_history(profile, active_session_id, lambda history: history + [final_message])
-    if active_session_id:
-        _set_codex_active_run(profile, active_session_id, run_id)
-    try:
-        run.close()
-    except Exception:
-        pass
-    result = {"ok": ok, "status": terminal_name.replace("run.", ""), "error": error_text, "reply": reply, "tools": tools, "thinking": thinking}
-    _provider_run_presence_finish(meta, result)
-    _native_run_finish(meta, result)
-    _schedule_native_run_cleanup(lambda: _clear_codex_active_run(run_id))
-
-
-def _handle_codex_run_events(handler, run_id):
-    meta = _get_codex_active_run(run_id)
-    if not meta:
-        return handler._send_json({"ok": False, "error": f"Codex run '{run_id}' not found"}, 404)
-    return _native_run_tail(handler, meta)
-
-
-def _handle_codex_interrupt(body):
-    body = body if isinstance(body, dict) else {}
-    agent_key = body.get("agentId") or body.get("key") or body.get("sessionKey") or "codex-main"
-    agent = _get_codex_agent(agent_key)
-    if not agent:
-        return {"ok": False, "error": f"Codex agent '{agent_key}' not found", "_status": 404}
-    profile = agent.get("profile") or agent.get("providerAgentId") or "main"
-    provider = _codex_provider()
-    if not provider:
-        return {"ok": False, "error": "Codex provider module unavailable", "_status": 503}
-    result = provider.interrupt(profile)
-    if not result.get("ok"):
-        result["_status"] = 409
-        return result
-    with CODEX_ACTIVE_RUNS_LOCK:
-        meta = next((item for item in CODEX_ACTIVE_RUNS.values() if item.get("profile") == profile and not (item.get("runtime") or {}).get("done")), None)
-    if meta:
-        _presence_lifecycle("lifecycle_output_streaming", meta.get("statusKey") or agent.get("statusKey") or agent.get("id"), meta.get("runId"), "codex", "Codex stopping")
-    return result
-
-
-def _handle_codex_approval_pending(agent_key="codex-default"):
-    agent = _get_codex_agent(agent_key)
-    if not agent:
-        return {"ok": False, "error": f"Codex agent '{agent_key}' not found", "_status": 404}
-    profile = agent.get("profile") or agent.get("providerAgentId") or "default"
-    result = _codex_provider().pending_approval(profile)
-    pending = result.get("pending") if isinstance(result.get("pending"), dict) else None
-    if pending:
-        pending["agentId"] = pending.get("agentId") or agent.get("id") or agent_key
-        pending["profile"] = pending.get("profile") or profile
-    return result
-
-
-def _handle_codex_approval_respond(body):
-    approval = body.get("approval") if isinstance(body.get("approval"), dict) else {}
-    choice = _normalize_codex_approval_choice(body.get("choice") or body.get("action") or "")
-    agent_key = body.get("agentId") or approval.get("agentId") or "codex-default"
-    approval_id = str(body.get("approval_id") or body.get("approvalId") or approval.get("approval_id") or approval.get("id") or "").strip()
-    if not approval_id:
-        return {"ok": False, "error": "approval_id is required", "_status": 400}
-    agent = _get_codex_agent(agent_key)
-    if not agent:
-        return {"ok": False, "error": f"Codex agent '{agent_key}' not found", "_status": 404}
-    profile = agent.get("profile") or agent.get("providerAgentId") or "default"
-    result = _codex_provider().respond_approval(profile, approval_id, choice)
-    if not result.get("ok"):
-        result["_status"] = 409
-        return result
-
-    resolved_approval = result.get("approval") if isinstance(result.get("approval"), dict) else {**approval, "approval_id": approval_id, "id": approval_id}
-    resolved_approval["agentId"] = resolved_approval.get("agentId") or agent.get("id") or agent_key
-    resolved_approval["profile"] = resolved_approval.get("profile") or profile
-    history = _load_codex_history(profile)
-    if not _history_has_approval(history, approval_id):
-        history.append(_codex_approval_result_message(resolved_approval, choice))
-        _save_codex_history(profile, history)
-    gateway_presence.set_provider_event(agent.get("statusKey") or agent.get("id"), "codex", {
-        "event": "approval.responded",
-        "choice": choice,
-        "approval_id": approval_id,
-        "thread_id": resolved_approval.get("threadId") or resolved_approval.get("session_id") or "",
-        "turn_id": resolved_approval.get("turnId") or resolved_approval.get("runId") or "",
-    })
-    return {
-        "ok": True,
-        "choice": choice,
-        "approvalChoice": choice,
-        "providerPath": "app-server",
-        "approval": resolved_approval,
-        "message": "Codex approval approved." if choice == "approve" else "Codex approval cancelled.",
-    }
-
-
 def msg_matches_ephemeral(msg, marker):
     return isinstance(msg, dict) and msg.get("ephemeral") == marker
 
@@ -9396,26 +8110,6 @@ def _cli_test_answer(config_key, body, provider):
         result["unsavedBinary"] = typed
         result["testedBinary"] = provider.binary
     return result
-
-
-def _handle_codex_test(body=None):
-    cfg = _cli_test_config("codex", body)
-    provider = CodexProvider(
-        home_path=cfg.get("homePath"),
-        binary=cfg.get("binary"),
-        workspace_root=cfg.get("workspaceRoot"),
-        enabled=cfg.get("enabled", True),
-        timeout_sec=int(cfg.get("timeoutSec") or 900),
-        model=cfg.get("model") or "",
-        sandbox=cfg.get("sandbox") or "workspace-write",
-        approval_policy=cfg.get("approvalPolicy") or "untrusted",
-        prefer_app_server=cfg.get("preferAppServer", True),
-        main_workspace=cfg.get("mainWorkspace"),
-        include_main=cfg.get("includeMain", True),
-        include_native_agents=cfg.get("includeNativeAgents", True),
-        register_native_agents=cfg.get("registerNativeAgents", True),
-    )
-    return _cli_test_answer("codex", body, provider)
 
 
 def _handle_claude_code_chat(body):
@@ -9548,8 +8242,8 @@ def _handle_claude_code_chat(body):
         final_ts = int(time.time() * 1000)
         tools = result.get("tools") or []
         token_usage = result.get("tokenUsage") if isinstance(result.get("tokenUsage"), dict) else {}
-        context_used = _codex_context_used_from_token_usage(token_usage)
-        token_context_window = _codex_context_window_from_token_usage(token_usage)
+        context_used = _context_used_from_token_usage(token_usage)
+        token_context_window = _context_window_from_token_usage(token_usage)
         if token_usage:
             _set_claude_code_token_usage(profile, token_usage)
         if tools:
@@ -10084,22 +8778,15 @@ def _validate_provider_setting(field, value, existing=None, path="setting"):
 
 def _reload_provider_settings_runtime():
     global VO_CONFIG, WORKSPACE_BASE, _discovered_roster, _discovered_at
-    old_gateway_url = GATEWAY_URL
-    old_gateway_token = _get_gateway_token()
     VO_CONFIG = _load_vo_config()
     WORKSPACE_BASE = VO_CONFIG["openclaw"]["homePath"]
     _reload_gateway_globals()
     PROVIDER_ENDPOINT_RESOLVER.invalidate()
-    _refresh_openclaw_gateway_client_config()
     _reset_provider_registry()
     _discovered_roster = _discover_roster()
     _discovered_at = time.time()
     refresh_agent_maps(force_discovery=True)
     new_gateway_token = _get_gateway_token()
-    if GATEWAY_URL != old_gateway_url or new_gateway_token != old_gateway_token:
-        gateway_presence.stop()
-        if new_gateway_token and not _pl_owns():
-            gateway_presence.start(GATEWAY_URL, new_gateway_token, port=PORT, client_version=_get_openclaw_version())
     if new_gateway_token:
         _pl_adopt_saved_gateway_soon()   # (idempotent: the layer takes it only while it has no OpenClaw connection)
 
@@ -10107,7 +8794,7 @@ def _reload_provider_settings_runtime():
 def _pl_adopt_saved_gateway():
     """(layer on) The office's saved OpenClaw gateway (setup wizard, Settings, a token read from openclaw.json) becomes
     the layer's OpenClaw connection while the layer has none yet (vo-migrate.mjs adoptOpenClaw; idempotent)."""
-    if not _pl_owns() or PROVIDER_LAYER is None:
+    if PROVIDER_LAYER is None:
         return None
     url, token = _read_gateway_config()
     return provider_layer_gateway.adopt_saved_gateway(PROVIDER_LAYER, url, token)
@@ -10150,7 +8837,7 @@ def _setup_openclaw_folder():
     home = str(WORKSPACE_BASE or "")
     path = os.path.join(os.path.expanduser(home), "openclaw.json") if home else ""
     out = {"ok": True, "path": home, "found": bool(path) and os.path.isfile(path), "readable": False, "agents": [],
-           "layer": bool(_pl_owns())}
+           "layer": True}
     if out["found"]:
         try:
             with open(path, "r", encoding="utf-8") as handle:
@@ -10168,7 +8855,7 @@ def _setup_openclaw_folder():
 
 
 def _pl_adopt_saved_gateway_soon():
-    if _pl_owns() and PROVIDER_LAYER is not None:
+    if PROVIDER_LAYER is not None:
         threading.Thread(target=_pl_adopt_saved_gateway, name="pl-adopt-gateway", daemon=True).start()
 
 
@@ -10670,31 +9357,6 @@ def _chat_sessions_list_hermes(agent_ref, limit=40):
     return {"ok": True, "sessions": sessions}
 
 
-def _chat_sessions_list_codex(agent_ref, limit=40):
-    provider = _codex_provider()
-    profile = agent_ref["profile"] or "main"
-    outcome = provider.list_threads(profile, limit=limit)
-    if not outcome.get("ok"):
-        return {"ok": False, "error": outcome.get("error"), "sessions": []}
-    active_id = _get_codex_session_id(profile)
-    sessions = []
-    for row in outcome.get("sessions") or []:
-        if row.get("archived"):
-            continue
-        sessions.append({
-            "id": row.get("id"),
-            "sessionKey": f"codex:{profile}:{row.get('id')}",
-            "title": row.get("title") or row.get("id"),
-            "preview": row.get("preview") or "",
-            "updatedAt": row.get("updatedAt"),
-            "kind": "chat",
-            "liveMode": False,
-            "active": bool(active_id and row.get("id") == active_id),
-            "deletable": True,
-        })
-    return {"ok": True, "sessions": sessions}
-
-
 def _claude_code_home_path():
     cfg = VO_CONFIG.get("claudeCode", {}) or {}
     return os.path.expanduser(str(os.environ.get("VO_CLAUDE_CODE_HOME") or os.environ.get("CLAUDE_CONFIG_DIR") or cfg.get("homePath") or "~/.claude"))
@@ -10964,26 +9626,7 @@ def _clean_session_text(text, limit=120):
     return ""
 
 
-def _hp_serve_sessions_list(agent_id, limit, manage=False):
-    """Drawer list for a `hermes serve` agent (design 2.6): the adapter's REST sessions (cron, child,
-    hidden and archived chats left out by it) plus the office's own active selection. Rows carry
-    `deletable` (manage only)."""
-    served = agent_providers.chat_sessions(agent_id, limit=limit, manage=manage)
-    if served is None:
-        return None
-    payload, status = served
-    active_id = str(_load_provider_active_session("hermes-serve", str(agent_id)).get("sessionId") or "")
-    for row in payload.get("sessions") or []:
-        row["active"] = bool(active_id and str(row.get("id") or "") == active_id)
-    payload["activeSessionId"] = active_id
-    return payload, status
-
-
 def handle_chat_sessions_list(agent_id, limit=40, manage=False):
-    if agent_providers.is_serve_agent(agent_id):
-        served = _hp_serve_sessions_list(agent_id, limit, manage)
-        if served is not None:
-            return served
     agent_ref = _chat_sessions_agent(agent_id)
     if not agent_ref:
         return {"ok": False, "error": f"Unknown agent: {agent_id}", "sessions": []}, 404
@@ -10994,8 +9637,6 @@ def handle_chat_sessions_list(agent_id, limit=40, manage=False):
             if _hermes_agent_ref_uses_local_sessions(agent_ref)
             else _chat_sessions_list_hermes(agent_ref, limit=limit)
         )
-    elif kind == "codex":
-        outcome = _chat_sessions_list_codex(agent_ref, limit=limit)
     elif kind == "openclaw":
         outcome = _chat_sessions_list_openclaw(agent_ref, limit=limit)
     elif kind in ("claude-code", "claudecode", "claude"):
@@ -11093,18 +9734,6 @@ def handle_chat_session_create(agent_id, body=None):
             "sessionId": session_id,
             "sessionKey": f"hermes:{profile}:{session_id}",
         }, 200
-    if kind == "codex":
-        current = _load_codex_state(profile)
-        if current.get("sessionId"):
-            _save_chat_session_mirror("codex", profile, current["sessionId"], current.get("messages") or [])
-        _save_codex_state(profile, {"messages": [], "sessionId": ""})
-        _clear_codex_token_usage(profile)
-        _activate_provider_session(kind, profile, "", [], source="new-session", newSessionPending=True)
-        return {
-            "ok": True, "providerKind": kind, "profile": profile, "sessionId": "",
-            "sessionKey": _new_provider_session_key(kind, profile),
-            "note": "New Codex thread starts with the next message; the previous thread remains saved.",
-        }, 200
     if kind in ("claude-code", "claudecode", "claude"):
         current = _load_claude_code_state(profile)
         if current.get("sessionId"):
@@ -11161,14 +9790,6 @@ def handle_chat_session_create(agent_id, body=None):
 
 
 def handle_chat_session_delete(agent_id, session_id, body=None):
-    if agent_providers.is_serve_agent(agent_id) and session_id:
-        served = agent_providers.chat_session_delete(agent_id, session_id)
-        if served is not None:
-            if served[1] == 200:
-                active = _load_provider_active_session("hermes-serve", str(agent_id))
-                if str(active.get("sessionId") or "") == str(session_id):
-                    _save_provider_active_session("hermes-serve", str(agent_id), "", source="deleted")
-            return served
     agent_ref = _chat_sessions_agent(agent_id)
     if not agent_ref:
         return {"ok": False, "error": f"Unknown agent: {agent_id}"}, 404
@@ -11191,14 +9812,6 @@ def handle_chat_session_delete(agent_id, session_id, body=None):
             outcome = {"ok": False, "error": str(exc)}
         if outcome.get("ok") and _get_hermes_session_id(profile) == session_id:
             _save_hermes_state(profile, {"messages": [], "sessionId": ""})
-        if outcome.get("ok"):
-            _delete_chat_session_mirror(kind, profile, session_id)
-        return outcome, 200 if outcome.get("ok") else 502
-    if kind == "codex":
-        outcome = _codex_provider().delete_thread(profile, session_id)
-        if outcome.get("ok") and _get_codex_session_id(profile) == session_id:
-            _save_codex_state(profile, {"messages": [], "sessionId": ""})
-            _clear_codex_token_usage(profile)
         if outcome.get("ok"):
             _delete_chat_session_mirror(kind, profile, session_id)
         return outcome, 200 if outcome.get("ok") else 502
@@ -11271,17 +9884,6 @@ def handle_chat_session_switch(agent_id, session_id, body=None):
         _save_hermes_state(profile, {"messages": messages, "sessionId": session_id})
         messages = _activate_provider_session(kind, profile, session_id, messages, source="manual-switch")
         return {"ok": True, "providerKind": kind, "profile": profile, "sessionId": session_id, "sessionKey": f"hermes:{profile}:{session_id}", "messages": messages}, 200
-    if kind == "codex":
-        outcome = _codex_provider().read_thread(profile, session_id)
-        if not outcome.get("ok"):
-            return {"ok": False, "error": outcome.get("error") or "Codex thread read failed"}, 502
-        messages = _codex_thread_to_chat_messages(outcome.get("thread") or {}, agent_ref)
-        state = _load_codex_state(profile)
-        state["messages"] = messages[-500:]
-        state["sessionId"] = session_id
-        _save_codex_state(profile, state)
-        messages = _activate_provider_session(kind, profile, session_id, messages, source="manual-switch")
-        return {"ok": True, "providerKind": kind, "sessionId": session_id, "messages": messages}, 200
     if kind in ("claude-code", "claudecode", "claude"):
         path = _claude_code_find_session_file(session_id)
         if not path:
@@ -11442,31 +10044,6 @@ def _hermes_session_to_chat_messages(session, agent_ref):
         for tool_index, tool in enumerate(tools):
             if tool.get("id"):
                 tool_locations[str(tool["id"])] = (entry_index, tool_index)
-    return messages[-500:]
-
-
-def _codex_thread_to_chat_messages(thread, agent_ref):
-    messages = []
-    thread_id = str(thread.get("id") or "")
-    for turn in thread.get("turns") or []:
-        if not isinstance(turn, dict):
-            continue
-        for item in turn.get("items") or []:
-            if not isinstance(item, dict):
-                continue
-            item_type = str(item.get("type") or "")
-            if item_type in ("userMessage", "user_message"):
-                content = item.get("content")
-                if isinstance(content, list):
-                    text = " ".join(str(part.get("text") or "") for part in content if isinstance(part, dict))
-                else:
-                    text = str(item.get("text") or content or "")
-                if text.strip():
-                    messages.append({"role": "user", "text": text.strip()[:4000], "ts": int(time.time() * 1000), "from": "You", "fromType": "human", "sessionId": thread_id, "sessionTitle": f"Codex thread {thread_id[-8:]}" if thread_id else "Codex thread", "sessionKind": "chat", "activeSession": True, "source": "codex"})
-            elif item_type in ("agentMessage", "agent_message", "assistantMessage"):
-                text = str(item.get("text") or "")
-                if text.strip():
-                    messages.append({"role": "assistant", "text": text.strip()[:8000], "ts": int(time.time() * 1000), "from": agent_ref["name"], "fromType": "agent", "sessionId": thread_id, "sessionTitle": f"Codex thread {thread_id[-8:]}" if thread_id else "Codex thread", "sessionKind": "chat", "activeSession": True, "source": "codex"})
     return messages[-500:]
 
 
@@ -12445,10 +11022,6 @@ def _run_async_blocking(coro, timeout=30):
         future = pool.submit(asyncio.run, coro)
         return future.result(timeout=timeout)
 
-def _gateway_control_origin():
-    return f"http://127.0.0.1:{PORT}"
-
-
 def _resolve_network_endpoint(*, cache_key, transport, configured_url, mode, probe, force_probe=False):
     """Resolve one declared endpoint before making any state-changing call."""
     transport = transport if isinstance(transport, dict) else {}
@@ -12612,24 +11185,6 @@ def _openclaw_access_level():
         return "full"
 
 
-def _openclaw_gateway_connection_settings(_config_key=None):
-    resolution, token = _resolve_openclaw_gateway_endpoint()
-    if not resolution.get("ok"):
-        raise RuntimeError(resolution.get("error") or "OpenClaw Gateway endpoint is unavailable")
-    endpoint = resolution.get("endpoint") or {}
-    return {
-        "url": endpoint.get("url") or "",
-        "token": token,
-        "origin": _gateway_control_origin(),
-        "clientVersion": _get_openclaw_version(),
-        "transport": "gateway",
-        "endpointMode": resolution.get("mode") or "auto",
-        "endpointLocation": endpoint.get("location") or "",
-        "endpointLabel": endpoint.get("label") or "",
-        "access": _openclaw_access_level(),
-    }
-
-
 _openclaw_device_obj = None
 
 
@@ -12639,7 +11194,6 @@ def _openclaw_device():
     with _openclaw_gateway_client_lock:
         if _openclaw_device_obj is None:
             _openclaw_device_obj = OpenClawDevice(STATUS_DIR, logger=print)
-            gateway_presence.set_device(_openclaw_device_obj)
         return _openclaw_device_obj
 
 
@@ -12664,62 +11218,14 @@ def _oc_with_device(frame, url, challenge):
     return frame
 
 
-class _PairedOnlyDevice:
-    """v0.11, the layer on: the layer pairs with OpenClaw (as "My Virtual Office"); VO's own Python client signs with the
-    office's 0.10 device only where that device is already paired, and never opens a pairing request of its own (from
-    Docker's bridge network it left a second, nameless request in OpenClaw's Devices beside the layer's)."""
-
-    def __init__(self, device):
-        self._device = device
-
-    def wanted(self, url):
-        self._device.wanted(url)   # (remembers the address public() describes)
-        return self._device.paired_for(url)
-
-    def require(self, url):
-        return None
-
-    def __getattr__(self, name):
-        return getattr(self._device, name)
-
-
 def _get_openclaw_gateway_client():
-    global _openclaw_gateway_client, _layer_gateway_client
-    if _pl_owns() and PROVIDER_LAYER is not None:
-        # (the layer owns OpenClaw: the office's own gateway calls go through its link, never a second client or pairing)
-        with _openclaw_gateway_client_lock:
-            if _layer_gateway_client is None:
-                _layer_gateway_client = provider_layer_gateway.LayerGatewayClient(lambda: PROVIDER_LAYER)
-            return _layer_gateway_client
-    device = _openclaw_device()
-    if _pl_owns():
-        device = _PairedOnlyDevice(device)
+    """The office's own OpenClaw gateway calls go through the provider layer's link (it owns the gateway connection and
+    its pairing): never a second client."""
+    global _layer_gateway_client
     with _openclaw_gateway_client_lock:
-        if _openclaw_gateway_client is None:
-            _openclaw_gateway_client = OpenClawGatewayClient(
-                _openclaw_gateway_connection_settings,
-                ws_connect,
-                max_size=_OPENCLAW_GATEWAY_RPC_MAX_BYTES,
-                logger=print,
-                device=device,
-            )
-        return _openclaw_gateway_client
-
-
-def _refresh_openclaw_gateway_client_config():
-    with _openclaw_gateway_client_lock:
-        client = _openclaw_gateway_client
-    if client is not None:
-        client.start(_gateway_config_key())
-
-
-def _shutdown_openclaw_gateway_client():
-    global _openclaw_gateway_client
-    with _openclaw_gateway_client_lock:
-        client = _openclaw_gateway_client
-        _openclaw_gateway_client = None
-    if client is not None:
-        client.close()
+        if _layer_gateway_client is None:
+            _layer_gateway_client = provider_layer_gateway.LayerGatewayClient(lambda: PROVIDER_LAYER)
+        return _layer_gateway_client
 
 
 def _gateway_rpc_call(method, params=None, timeout=20, preserve_envelope=False):
@@ -12763,32 +11269,18 @@ def _gateway_info_payload():
                 ws_port = int(parsed.port)
         except Exception:
             pass
-    payload = {
+    # (the layer has the gateway: the page calls through the office, never the gateway itself)
+    return {
         "wsPort": ws_port,
-        "gatewayUrl": (gateway_url or "") if OPENCLAW_BROWSER_TRANSPORT == "direct" else "",
+        "gatewayUrl": "",
         "tokenConfigured": bool(gateway_token),
         "openclawVersion": _get_openclaw_version(),
         "gatewayProtocol": GATEWAY_PROTOCOL_VERSION,
-        "transport": OPENCLAW_BROWSER_TRANSPORT,
-        "rpcUrl": "/api/openclaw/rpc" if OPENCLAW_BROWSER_TRANSPORT == "proxy" else "",
-        "eventsUrl": "/api/openclaw/events" if OPENCLAW_BROWSER_TRANSPORT == "proxy" else "",
+        "transport": "proxy",
+        "rpcUrl": "/api/openclaw/rpc",
+        "eventsUrl": "",
+        "provider": "layer",
     }
-    if _pl_owns():   # (the layer has the gateway: the page calls through the office, never the gateway itself)
-        payload.update(transport="proxy", rpcUrl="/api/openclaw/rpc", eventsUrl="", gatewayUrl="", provider="layer")
-        return payload
-    if OPENCLAW_BROWSER_TRANSPORT == "direct":
-        payload["token"] = gateway_token or ""
-    return payload
-
-
-def _openclaw_proxy_cookie_value(handler):
-    try:
-        cookies = SimpleCookie()
-        cookies.load(handler.headers.get("Cookie", ""))
-        morsel = cookies.get(_OPENCLAW_PROXY_COOKIE_NAME)
-        return morsel.value if morsel else ""
-    except Exception:
-        return ""
 
 
 def _openclaw_proxy_same_origin(handler):
@@ -12802,14 +11294,20 @@ def _openclaw_proxy_same_origin(handler):
         return False
 
 
+def _openclaw_proxy_cookie_value(handler):
+    try:
+        cookies = SimpleCookie()
+        cookies.load(handler.headers.get("Cookie", ""))
+        morsel = cookies.get(_OPENCLAW_PROXY_COOKIE_NAME)
+        return morsel.value if morsel else ""
+    except Exception:
+        return ""
+
+
 def _openclaw_proxy_authorized(handler):
+    """The office page's own requests (the cookie /gateway-info sets, same origin): the task progress card."""
     supplied = _openclaw_proxy_cookie_value(handler)
-    return bool(
-        OPENCLAW_BROWSER_TRANSPORT == "proxy"
-        and supplied
-        and hmac.compare_digest(supplied, _OPENCLAW_PROXY_SECRET)
-        and _openclaw_proxy_same_origin(handler)
-    )
+    return bool(supplied and hmac.compare_digest(supplied, _OPENCLAW_PROXY_SECRET) and _openclaw_proxy_same_origin(handler))
 
 
 def _progress_connection_epoch():
@@ -12982,115 +11480,6 @@ def _handle_session_progress(body):
         except Exception:
             result.update(availability="denied", card=None, code="identity_denied")
     return result
-
-
-def _handle_openclaw_proxy_rpc(body):
-    body = body if isinstance(body, dict) else {}
-    method = str(body.get("method") or "").strip()
-    params = body.get("params") if isinstance(body.get("params"), dict) else {}
-    if method not in _OPENCLAW_PROXY_METHODS:
-        return {"ok": False, "error": {"message": f"Gateway method '{method}' is not allowed by the chat proxy", "code": "method_not_allowed"}, "_status": 403}
-    if method in _HP_OPENCLAW_PROXY_WRITES and agent_providers.connection_access("openclaw") != "full":
-        return {"ok": False, "error": {"message": agent_providers.chat_only_reason("openclaw", "settings"),
-                                       "code": "chat_only", "fix": agent_providers.FIX_FULL_ACCESS}, "_status": 403}
-    if method == "chat.history":
-        params = dict(params)
-        try:
-            params["limit"] = max(1, min(int(params.get("limit") or 500), 1000))
-        except (TypeError, ValueError):
-            params["limit"] = 500
-    result = _gateway_rpc_call(method, params, timeout=35, preserve_envelope=True)
-    if result.get("ok"):
-        return result
-    if result.pop("_gatewayResponse", False):
-        return result
-    return {
-        "ok": False,
-        "error": {"message": str(result.get("error") or "Gateway request failed"), "code": str(result.get("code") or "gateway_error")},
-        "_status": 502,
-    }
-
-
-def _openclaw_events_filter(raw_path):
-    """Per-agent / per-chat filter for /api/openclaw/events (design 2.5, D5).
-
-    ``?agent=<id>&session=<key>``: one chat (agent-wide events of that agent too);
-    ``?agents=a,b``: every chat of those agents; ``?scope=cron``: cron + proxy frames only.
-    An event for agent X never reaches a stream that named only agent Y. Without any of
-    these the stream keeps today's default event set (chat.js / cron.html do not send them
-    yet: hp-chat B4 / hp-pages switch them over, then this compatibility path can go)."""
-    import openclaw_adapter
-    query = urllib.parse.parse_qs(urllib.parse.urlparse(raw_path or "").query)
-    first = lambda name: str((query.get(name) or [""])[0]).strip()  # noqa: E731
-    if first("scope") == "cron":
-        return lambda frame: (not isinstance(frame, dict) or frame.get("type") != "event"
-                              or frame.get("event") in openclaw_adapter.GLOBAL_EVENTS)
-    agent = first("agent")[:200]
-    session = first("session")[:400]
-    listed = [a.strip()[:200] for a in first("agents").split(",") if a.strip()][:50]
-    if not agent and not listed:
-        return None
-    natives = []
-    for office_id in ([agent] if agent else []) + listed:
-        row = _hp_roster_agent(office_id) or {}
-        natives.append(str(row.get("providerAgentId") or row.get("id") or office_id))
-    chat_session = session if agent and not listed else None
-    return lambda frame: any(openclaw_adapter.event_matches(frame, native, chat_session) for native in natives)
-
-
-def _handle_openclaw_proxy_events(handler):
-    if not _openclaw_proxy_authorized(handler):
-        return handler._send_json({"ok": False, "error": "OpenClaw chat proxy authorization failed"}, 403)
-    try:
-        event_filter = _openclaw_events_filter(handler.path)
-    except Exception:
-        event_filter = None
-    _hp_openclaw_start()
-    handler.send_response(200)
-    handler.send_header("Content-Type", "text/event-stream")
-    handler.send_header("Cache-Control", "no-cache, no-store")
-    handler.send_header("X-Accel-Buffering", "no")
-    handler.send_header("X-Content-Type-Options", "nosniff")
-    handler.end_headers()
-    connected = True
-
-    def send_payload(payload):
-        nonlocal connected
-        if not connected:
-            return False
-        try:
-            if payload is None:
-                handler.wfile.write(b": keepalive\n\n")
-            else:
-                encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-                handler.wfile.write(f"data: {encoded}\n\n".encode("utf-8"))
-            handler.wfile.flush()
-            return True
-        except (BrokenPipeError, ConnectionResetError, OSError):
-            connected = False
-            return False
-
-    subscription = None
-    try:
-        subscription = _get_openclaw_gateway_client().subscribe(config_key=_gateway_config_key())
-        while connected:
-            try:
-                payload = subscription.get(timeout=15)
-            except queue.Empty:
-                if not send_payload(None):
-                    return
-                continue
-            if event_filter is not None and not event_filter(payload):
-                continue
-            if not send_payload(payload):
-                return
-            if payload.get("type") == "proxy.error":
-                return
-    except Exception as exc:
-        send_payload({"type": "proxy.error", "payload": {"message": str(exc)[:500]}})
-    finally:
-        if subscription is not None:
-            subscription.close()
 
 
 _GATEWAY_RESTART_BATCH = threading.local()
@@ -13342,45 +11731,6 @@ def _handle_hermes_agent_create(body, name):
     }
 
 
-def _handle_codex_agent_create(body, name):
-    emoji = body.get("emoji", "🤖")
-    role = body.get("role", "Codex Agent")
-    prompt = body.get("prompt") or body.get("systemPrompt") or body.get("instructions") or role
-    model = body.get("model") or VO_CONFIG.get("codex", {}).get("model", "")
-    profile = body.get("id") or body.get("profile") or _sanitize_agent_id(name)
-    creation_mode = body.get("codexCreationMode") or body.get("creationMode") or body.get("agentDirectoryMode") or "standard"
-    custom_directory = body.get("codexCustomDirectory") or body.get("customDirectory") or body.get("agentDirectory") or ""
-    provider = _codex_provider()
-    result = provider.create_agent(
-        name=name,
-        role=role,
-        model=model,
-        emoji=emoji,
-        profile=profile,
-        prompt=prompt,
-        creation_mode=creation_mode,
-        custom_directory=custom_directory,
-    )
-    if not result.get("ok"):
-        return {"error": result.get("error", "Codex agent creation failed"), "_status": 500}
-    global _discovered_at
-    _discovered_at = 0
-    refresh_agent_maps()
-    return {
-        "ok": True,
-        "agentId": result.get("agentId"),
-        "providerKind": "codex",
-        "providerType": "harness",
-        "providerAgentId": result.get("profile"),
-        "profile": result.get("profile"),
-        "name": name,
-        "workspace": result.get("workspace"),
-        "creationMode": result.get("creationMode"),
-        "nativeAgentPath": result.get("nativeAgentPath"),
-        "message": result.get("message", f"Codex agent '{name}' created successfully"),
-    }
-
-
 def _handle_claude_code_agent_create(body, name):
     emoji = body.get("emoji", "🤖")
     role = body.get("role", "Claude Code Agent")
@@ -13448,6 +11798,10 @@ def _handle_agent_create(body):
     provider_id = aliases.get(requested, requested)
     if provider_id == "openclaw":
         _hp_require_full("openclaw")
+    if provider_id in provider_layer_ids.LAYER_ONLY_KINDS:
+        # (a Codex agent is a Codex project, made where Codex's connection is: Agent Providers -> Codex -> Agents)
+        return {"error": "Codex agents are Codex projects: add one in Agent Providers, on its Codex connection's Agents tab.",
+                "code": "use_agent_providers", "providerKind": provider_id, "_status": 409}
     manifest = _get_provider_registry().manifest(provider_id)
     if not manifest:
         return {"error": f"Unknown agent provider '{provider_id}'", "_status": 400}
@@ -13523,33 +11877,6 @@ def _write_template(workspace_dir, filename, content):
     """Write a template file to a workspace."""
     with open(os.path.join(workspace_dir, filename), "w") as f:
         f.write(content)
-
-
-def _signal_gateway_reload():
-    """Send SIGUSR1 to the OpenClaw gateway process to reload config."""
-    try:
-        # Find gateway PID from proc
-        for pid_dir in os.listdir("/proc"):
-            if not pid_dir.isdigit():
-                continue
-            try:
-                with open(f"/proc/{pid_dir}/cmdline", "r") as f:
-                    cmdline = f.read()
-                if "openclaw" in cmdline and "gateway" in cmdline:
-                    os.kill(int(pid_dir), signal.SIGUSR1)
-                    return True
-            except (PermissionError, FileNotFoundError, ProcessLookupError):
-                continue
-        # Fallback: try common PID file locations
-        for pidfile in ["/tmp/openclaw-gateway.pid", os.path.join(WORKSPACE_BASE, "gateway.pid")]:
-            if os.path.exists(pidfile):
-                with open(pidfile) as f:
-                    pid = int(f.read().strip())
-                os.kill(pid, signal.SIGUSR1)
-                return True
-    except Exception as e:
-        print(f"⚠️  Could not signal gateway reload: {e}")
-    return False
 
 
 def _agent_skill_roots(agent_key):
@@ -14663,8 +12990,6 @@ def _life_start():
             write_json=lambda path, data: _write_json_atomic(path, data, mode=0o600),
             roster_rows=_life_roster_rows, presence=_life_presence, layout_types=_life_layout_types,
             append_meeting_history=append_meeting_history, record_game=_record_game_result,
-            openclaw_start=_hp_openclaw_start, openclaw_adapter=_hp_openclaw_adapter,
-            openclaw_client=_get_openclaw_gateway_client, openclaw_configured=lambda: not _pl_owns() and bool(_get_gateway_token()),
             sms_paths=_life_sms_paths, sms_owner=_life_sms_owner, status_key=_hp_status_key,
             cron_job_name=_pl_cron_job_name,
         )
@@ -16114,88 +14439,8 @@ def _wf_abort_task_session(session_key):
     similar to clicking Stop in the VO chat. Only targets the given session key —
     does not affect the agent's main session or other workflow sessions.
     """
-    if _pl_owns():   # (the layer has the gateway: through its link, wherever the office runs)
-        return bool(_gateway_rpc_call("chat.abort", {"sessionKey": session_key}, timeout=15).get("ok"))
-    import asyncio as _asyncio
-
-    async def _do_abort():
-        try:
-            gw_url = VO_CONFIG["openclaw"]["gatewayUrl"]
-            origin = f"http://127.0.0.1:{PORT}"
-            token = _get_gateway_token()
-            if not token:
-                print(f"[WORKFLOW] No gateway token — skipping session abort for {session_key}")
-                return False
-
-            import websockets as _ws
-            from websockets.asyncio.client import connect as _ws_connect
-
-            async with _asyncio.timeout(15):
-                ws = await _ws_connect(
-                    gw_url,
-                    max_size=1024 * 1024,
-                    close_timeout=3,
-                )
-                async with ws:
-                    # Wait for challenge
-                    raw = await _asyncio.wait_for(ws.recv(), timeout=5)
-                    msg = json.loads(raw)
-                    if msg.get("event") != "connect.challenge":
-                        return False
-
-                    # Authenticate
-                    connect_msg = {
-                        "type": "req",
-                        "id": "wf-abort-1",
-                        "method": "connect",
-                        "params": {
-                            "minProtocol": GATEWAY_PROTOCOL_VERSION, "maxProtocol": GATEWAY_PROTOCOL_VERSION,
-                            "client": {"id": "gateway-client", "version": "1.0", "platform": "server", "mode": "backend"},
-                            "role": "operator",
-                            "scopes": ["operator.read", "operator.write"],
-                            "caps": [], "commands": [], "permissions": {},
-                            "auth": {"token": token}
-                        }
-                    }
-                    await ws.send(json.dumps(_oc_with_device(connect_msg, gw_url, msg)))
-                    raw2 = await _asyncio.wait_for(ws.recv(), timeout=5)
-                    res = json.loads(raw2)
-                    if not res.get("ok"):
-                        print(f"[WORKFLOW] Gateway auth failed for session abort: {res.get('error', {}).get('message', 'unknown')}")
-                        return False
-
-                    # Send chat.abort targeting ONLY this session key
-                    abort_msg = {
-                        "type": "req",
-                        "id": "wf-abort-2",
-                        "method": "chat.abort",
-                        "params": {
-                            "sessionKey": session_key
-                        }
-                    }
-                    await ws.send(json.dumps(abort_msg))
-                    raw3 = await _asyncio.wait_for(ws.recv(), timeout=5)
-                    res3 = json.loads(raw3)
-                    if res3.get("ok"):
-                        print(f"[WORKFLOW] Gateway session aborted: {session_key}")
-                        return True
-                    else:
-                        err = res3.get("error", {}).get("message", "unknown")
-                        print(f"[WORKFLOW] Gateway session abort response: {err} (key={session_key})")
-                        return False
-
-        except Exception as e:
-            print(f"[WORKFLOW] Gateway session abort failed for {session_key}: {e}")
-            return False
-
-    try:
-        loop = _asyncio.get_running_loop()
-        import concurrent.futures
-        with concurrent.futures.ThreadPoolExecutor() as pool:
-            future = pool.submit(_asyncio.run, _do_abort())
-            return future.result(timeout=20)
-    except RuntimeError:
-        return _asyncio.run(_do_abort())
+    # (the layer has the gateway: through its link, wherever the office runs)
+    return bool(_gateway_rpc_call("chat.abort", {"sessionKey": session_key}, timeout=15).get("ok"))
 
 
 def _wf_delete_session_via_gateway(session_key):
@@ -16205,97 +14450,9 @@ def _wf_delete_session_via_gateway(session_key):
     and will keep retrying (with "Continue where you left off") on stale sessions.
     This sends a sessions.delete RPC to properly terminate the session.
     """
-    if _pl_owns():   # (the layer has the gateway: through its link, wherever the office runs)
-        return bool(_gateway_rpc_call("sessions.delete", {"key": session_key, "deleteTranscript": True,
-                                                          "emitLifecycleHooks": False}, timeout=15).get("ok"))
-    import asyncio as _asyncio
-
-    async def _do_delete():
-        try:
-            gw_url = VO_CONFIG["openclaw"]["gatewayUrl"]
-            origin = f"http://127.0.0.1:{PORT}"
-            token = _get_gateway_token()
-            if not token:
-                print(f"[WORKFLOW] No gateway token — skipping session delete via gateway for {session_key}")
-                return False
-
-            import websockets as _ws
-            from websockets.asyncio.client import connect as _ws_connect
-
-            async with _asyncio.timeout(15):
-                ws = await _ws_connect(
-                    gw_url,
-                    max_size=1024 * 1024,
-                    close_timeout=3,
-                )
-                async with ws:
-                    # Wait for challenge
-                    raw = await _asyncio.wait_for(ws.recv(), timeout=5)
-                    msg = json.loads(raw)
-                    if msg.get("event") != "connect.challenge":
-                        return False
-
-                    # Authenticate
-                    connect_msg = {
-                        "type": "req",
-                        "id": "wf-cleanup-1",
-                        "method": "connect",
-                        "params": {
-                            "minProtocol": GATEWAY_PROTOCOL_VERSION, "maxProtocol": GATEWAY_PROTOCOL_VERSION,
-                            "client": {"id": "gateway-client", "version": "1.0", "platform": "server", "mode": "backend"},
-                            "role": "operator",
-                            "scopes": ["operator.read", "operator.write"],
-                            "caps": [], "commands": [], "permissions": {},
-                            "auth": {"token": token}
-                        }
-                    }
-                    await ws.send(json.dumps(_oc_with_device(connect_msg, gw_url, msg)))
-                    raw2 = await _asyncio.wait_for(ws.recv(), timeout=5)
-                    res = json.loads(raw2)
-                    if not res.get("ok"):
-                        print(f"[WORKFLOW] Gateway auth failed for session delete: {res.get('error', {}).get('message', 'unknown')}")
-                        return False
-
-                    # Send sessions.delete
-                    delete_msg = {
-                        "type": "req",
-                        "id": "wf-cleanup-2",
-                        "method": "sessions.delete",
-                        "params": {
-                            "key": session_key,
-                            "deleteTranscript": True,
-                            "emitLifecycleHooks": False
-                        }
-                    }
-                    await ws.send(json.dumps(delete_msg))
-                    raw3 = await _asyncio.wait_for(ws.recv(), timeout=5)
-                    res3 = json.loads(raw3)
-                    if res3.get("ok"):
-                        print(f"[WORKFLOW] Gateway session deleted: {session_key}")
-                        return True
-                    else:
-                        # Session may not exist in gateway memory — that's fine
-                        err = res3.get("error", {}).get("message", "unknown")
-                        print(f"[WORKFLOW] Gateway session delete response: {err} (key={session_key})")
-                        return False
-
-        except Exception as e:
-            print(f"[WORKFLOW] Gateway session delete failed for {session_key}: {e}")
-            return False
-
-    # Run the async delete — handle both threaded and event-loop contexts
-    try:
-        loop = _asyncio.get_running_loop()
-        # We're inside an async context — schedule as a task
-        # Since workflow runs in a sync thread, this shouldn't happen,
-        # but handle it gracefully
-        import concurrent.futures
-        with concurrent.futures.ThreadPoolExecutor() as pool:
-            future = pool.submit(_asyncio.run, _do_delete())
-            return future.result(timeout=20)
-    except RuntimeError:
-        # No running loop — safe to use asyncio.run
-        return _asyncio.run(_do_delete())
+    # (the layer has the gateway: through its link, wherever the office runs)
+    return bool(_gateway_rpc_call("sessions.delete", {"key": session_key, "deleteTranscript": True,
+                                                      "emitLifecycleHooks": False}, timeout=15).get("ok"))
 
 
 def _wf_cleanup_task_sessions(agent_id, project_id, task_id):
@@ -16365,7 +14522,7 @@ def _wf_call_agent(agent_id, message, timeout=600, project_id=None, task_id=None
     agent_record = _find_agent_record(agent_id) or {}
     provider_kind = str(agent_record.get("providerKind") or "openclaw")
     office_id = agent_record.get("id") or agent_id
-    if _pl_owns() and provider_layer_turns.layer_agent(office_id):
+    if provider_layer_turns.layer_agent(office_id):
         # OpenClaw and Hermes agents work through the layer: one chat per task keeps its context
         label = f"Task {task_id}" if task_id else "Office task"
         result = provider_layer_turns.agent_turn(PROVIDER_LAYER, office_id, message, timeout=timeout, label=label)
@@ -16440,126 +14597,10 @@ def _wf_call_agent_ws(agent_id, message, timeout, session_key=None):
     is unavailable/unhealthy and the openclaw CLI is not present in the Docker
     container.
     """
-    if _pl_owns():
-        # (the layer has the gateway: a turn through it, in the agent's chat for this session; never a second client)
-        office_id = (_find_agent_record(agent_id) or {}).get("id") or agent_id
-        result = provider_layer_turns.agent_turn(PROVIDER_LAYER, office_id, message, timeout=timeout,
-                                                 label=f"Office {session_key.rsplit(':', 1)[-1]}" if session_key else "Office chat")
-        return result.get("reply", "") if result.get("ok") else f"[ERROR] OpenClaw agent failed: {result.get('error') or result}"
-    token = _get_gateway_token()
-    if not token:
-        return None
-    session_key = session_key or f"agent:{agent_id}:main"
-    gw_url = VO_CONFIG.get("openclaw", {}).get("gatewayUrl", "ws://127.0.0.1:18789")
-    origin = f"http://127.0.0.1:{PORT}"
-
-    async def _call():
-        async with ws_connect(
-            gw_url,
-            max_size=1024 * 1024,
-            close_timeout=3,
-        ) as ws:
-            # Challenge
-            challenge = await asyncio.wait_for(ws.recv(), timeout=5)
-            connect_id = f"vo-ws-connect-{uuid.uuid4()}"
-            await ws.send(json.dumps(_oc_with_device({
-                "type": "req",
-                "id": connect_id,
-                "method": "connect",
-                "params": {
-                    "minProtocol": GATEWAY_PROTOCOL_VERSION,
-                    "maxProtocol": GATEWAY_PROTOCOL_VERSION,
-                    "client": {"id": "gateway-client", "version": _get_openclaw_version(), "platform": "server", "mode": "backend"},
-                    "role": "operator",
-                    "scopes": ["operator.read", "operator.write", "operator.admin"],
-                    "caps": ["tool-events"],
-                    "commands": [],
-                    "permissions": {},
-                    "auth": {"token": token},
-                    "locale": "en-US",
-                    "userAgent": "virtual-office-server/1.0",
-                },
-            }, gw_url, challenge)))
-            # Wait for connect response, ignoring snapshot/events.
-            while True:
-                raw = await asyncio.wait_for(ws.recv(), timeout=10)
-                msg = json.loads(raw)
-                if msg.get("id") == connect_id:
-                    if not msg.get("ok"):
-                        return f"[ERROR] Gateway WS connect failed: {msg.get('error', {}).get('message', 'unknown')}"
-                    break
-
-            send_id = f"vo-ws-send-{uuid.uuid4()}"
-            await ws.send(json.dumps({
-                "type": "req",
-                "id": send_id,
-                "method": "chat.send",
-                "params": {
-                    "sessionKey": session_key,
-                    "message": message,
-                    "idempotencyKey": f"vo-a2a-{uuid.uuid4()}",
-                },
-            }))
-            run_id = None
-            final_seen = False
-            deadline = time.time() + timeout
-            while time.time() < deadline:
-                raw = await asyncio.wait_for(ws.recv(), timeout=min(30, max(1, deadline - time.time())))
-                msg = json.loads(raw)
-                if msg.get("id") == send_id:
-                    if not msg.get("ok"):
-                        return f"[ERROR] Gateway WS chat.send failed: {msg.get('error', {}).get('message', 'unknown')}"
-                    payload = msg.get("payload") or {}
-                    run_id = payload.get("runId")
-                elif msg.get("event") == "chat":
-                    payload = msg.get("payload") or {}
-                    if payload.get("sessionKey") == session_key and payload.get("state") in ("final", "done"):
-                        text = _extract_openclaw_text(payload.get("text") or payload.get("content") or payload.get("message") or payload.get("delta"))
-                        if text:
-                            return text
-                        final_seen = True
-                        break
-                    if run_id and payload.get("runId") == run_id and payload.get("state") in ("final", "done"):
-                        text = _extract_openclaw_text(payload.get("text") or payload.get("content") or payload.get("message") or payload.get("delta"))
-                        if text:
-                            return text
-                        final_seen = True
-                        break
-                elif msg.get("event") == "session.message":
-                    payload = msg.get("payload") or {}
-                    m = payload.get("message") if isinstance(payload.get("message"), dict) else payload
-                    if m.get("role") == "assistant" and (payload.get("sessionKey") in (None, session_key) or (run_id and payload.get("runId") == run_id)):
-                        text = _extract_openclaw_text(m.get("content") or m.get("text") or m)
-                        if text:
-                            return text
-
-            # Some gateway versions send final without text; fetch recent history.
-            hist_id = f"vo-ws-history-{uuid.uuid4()}"
-            await ws.send(json.dumps({"type": "req", "id": hist_id, "method": "chat.history", "params": {"sessionKey": session_key, "limit": 12}}))
-            while time.time() < deadline + 10:
-                raw = await asyncio.wait_for(ws.recv(), timeout=10)
-                msg = json.loads(raw)
-                if msg.get("id") != hist_id:
-                    continue
-                if not msg.get("ok"):
-                    return "[DELIVERED] Message delivered to OpenClaw agent; history fetch failed."
-                payload = msg.get("payload") or {}
-                messages = payload.get("messages") or payload.get("items") or payload.get("history") or []
-                if isinstance(messages, dict):
-                    messages = messages.get("messages") or messages.get("items") or []
-                for item in reversed(messages):
-                    role = item.get("role") or item.get("senderKind")
-                    text = _extract_openclaw_text(item.get("text") or item.get("content") or item.get("message") or item)
-                    if role == "assistant" and text:
-                        return text
-                return "[DELIVERED] Message delivered to OpenClaw agent."
-            return "[DELIVERED] Message delivered to OpenClaw agent." if final_seen else None
-
-    try:
-        return asyncio.run(_call())
-    except Exception as e:
-        print(f"[WORKFLOW] Gateway WS agent call failed: {e}")
-        return None
+    office_id = (_find_agent_record(agent_id) or {}).get("id") or agent_id
+    result = provider_layer_turns.agent_turn(PROVIDER_LAYER, office_id, message, timeout=timeout,
+                                             label=f"Office {session_key.rsplit(':', 1)[-1]}" if session_key else "Office chat")
+    return result.get("reply", "") if result.get("ok") else f"[ERROR] OpenClaw agent failed: {result.get('error') or result}"
 
 
 def _wf_call_agent_http(agent_id, message, timeout, session_key=None):
@@ -18226,7 +16267,7 @@ def get_hermes_agent_messages(profile, max_messages=500):
         if not text and not tools and not thinking and not approval:
             continue
         msg_session_id = str(msg.get("sessionId") or active_session_id or "")
-        epoch_ms = _codex_int(msg.get("epochMs") or msg.get("ts"), 0)
+        epoch_ms = _int_or(msg.get("epochMs") or msg.get("ts"), 0)
         messages.append({
             "role": role,
             "text": text[:500],
@@ -18237,48 +16278,11 @@ def get_hermes_agent_messages(profile, max_messages=500):
             "fromType": msg.get("fromType") or "",
             "tools": tools,
             "thinking": thinking,
-            "reasoningTokens": _codex_int(msg.get("reasoningTokens"), 0),
+            "reasoningTokens": _int_or(msg.get("reasoningTokens"), 0),
             "approval": approval,
             "source": msg.get("source") or "hermes",
             "sessionId": msg_session_id,
             "sessionTitle": f"Hermes session {msg_session_id[-8:]}" if msg_session_id else "Hermes session",
-            "sessionKind": "chat",
-            "activeSession": bool(active_session_id and msg_session_id == active_session_id),
-        })
-    return messages[-max_messages:]
-
-
-def get_codex_agent_messages(profile, max_messages=500):
-    """Read recent Codex provider history for floor chat bubbles."""
-    active_session_id = _get_codex_session_id(profile) or ""
-    messages = []
-    for msg in _load_codex_history(profile)[-max_messages:]:
-        if not isinstance(msg, dict):
-            continue
-        role = str(msg.get("role") or "assistant")
-        text = str(msg.get("text") or "")
-        tools = msg.get("tools") if isinstance(msg.get("tools"), list) else []
-        thinking = str(msg.get("thinking") or "")
-        approval = msg.get("approval") if isinstance(msg.get("approval"), dict) else None
-        if not text and not tools and not thinking and not approval:
-            continue
-        msg_session_id = str(msg.get("sessionId") or active_session_id or "")
-        epoch_ms = _codex_int(msg.get("epochMs") or msg.get("ts"), 0)
-        messages.append({
-            "role": role,
-            "text": text[:500],
-            "ts": epoch_ms,
-            "epochMs": epoch_ms,
-            "time": msg.get("time") or _format_time_local(epoch_ms),
-            "from": msg.get("from") or ("User" if role == "user" else ""),
-            "fromType": msg.get("fromType") or "",
-            "tools": tools,
-            "thinking": thinking,
-            "reasoningTokens": _codex_int(msg.get("reasoningTokens"), 0),
-            "approval": approval,
-            "source": msg.get("source") or "codex",
-            "sessionId": msg_session_id,
-            "sessionTitle": f"Codex thread {msg_session_id[-8:]}" if msg_session_id else "Codex thread",
             "sessionKind": "chat",
             "activeSession": bool(active_session_id and msg_session_id == active_session_id),
         })
@@ -18299,7 +16303,7 @@ def get_claude_code_agent_messages(profile, max_messages=500):
         if not text and not tools and not thinking:
             continue
         msg_session_id = str(msg.get("sessionId") or active_session_id or "")
-        epoch_ms = _codex_int(msg.get("epochMs") or msg.get("ts"), 0)
+        epoch_ms = _int_or(msg.get("epochMs") or msg.get("ts"), 0)
         messages.append({
             "role": role,
             "text": text[:500],
@@ -18310,7 +16314,7 @@ def get_claude_code_agent_messages(profile, max_messages=500):
             "fromType": msg.get("fromType") or "",
             "tools": tools,
             "thinking": thinking,
-            "reasoningTokens": _codex_int(msg.get("reasoningTokens"), 0),
+            "reasoningTokens": _int_or(msg.get("reasoningTokens"), 0),
             "source": msg.get("source") or "claude-code",
             "sessionId": msg_session_id,
             "sessionTitle": f"Claude Code {msg_session_id[-8:]}" if msg_session_id else "Claude Code session",
@@ -18722,8 +16726,8 @@ def _provider_progress_snapshot(run_state, meta):
         "tools": run_state.get("tools") if isinstance(run_state.get("tools"), list) else [],
         "approval": run_state.get("approval") if isinstance(run_state.get("approval"), dict) else None,
         "tokenUsage": token_usage,
-        "contextUsed": _codex_context_used_from_token_usage(token_usage) if token_usage else 0,
-        "contextWindow": _codex_context_window_from_token_usage(token_usage) if token_usage else 0,
+        "contextUsed": _context_used_from_token_usage(token_usage) if token_usage else 0,
+        "contextWindow": _context_window_from_token_usage(token_usage) if token_usage else 0,
         "interrupted": bool(run_state.get("interrupted")) or str(run_state.get("status") or "").lower() in {"interrupted", "cancelled", "canceled"},
         "error": str(run_state.get("error") or ""),
     }
@@ -19379,7 +17383,7 @@ def _handle_provider_chat(body):
     provider_kind = str(agent.get("providerKind") or "openclaw")
     profile = str(agent.get("providerAgentId") or agent.get("profile") or agent.get("id"))
     capabilities = agent.get("capabilities") if isinstance(agent.get("capabilities"), dict) else {}
-    if _pl_owns() and provider_layer_turns.layer_agent(agent.get("id")):
+    if provider_layer_turns.layer_agent(agent.get("id")):
         # (OpenClaw and Hermes: a turn through the layer, in a chat named for whoever asked)
         message = str(body.get("message") or "").strip()
         if not message:
@@ -20140,13 +18144,13 @@ def _gzip_cached(body):
 _QUIET_LOG_PATHS = {
     "/status", "/agents-list", "/agent-chat", "/vo-config", "/browser-status", "/browser-screenshot",
     "/api/previews", "/session-info", "/api/office/presence", "/pc-metrics", "/gateway-info",
-    "/api/meetings/active", "/api/access/status", "/health", "/api/codex/approval/pending",
+    "/api/meetings/active", "/api/access/status", "/health",
     "/api/hermes/approval/pending", "/api/hermes/approval/stream", "/sms-unread", "/api/api-usage",
-    "/weather", "/api/office/chat-sessions", "/api/hermes/history", "/api/codex/history",
+    "/weather", "/api/office/chat-sessions", "/api/hermes/history",
     "/api/claude-code/history", "/api/openclaw/rpc", "/api/session-progress", "/api-usage",
 }
 _QUIET_LOG_PREFIXES = (
-    "/api/projects", "/api/hermes/runs/", "/api/codex/runs/", "/api/claude-code/runs/",
+    "/api/projects", "/api/hermes/runs/", "/api/claude-code/runs/",
     "/api/provider-runs/", "/api/openclaw/events", "/api/agent-pc/", "/api/previews/",
     "/api/office-life/state", "/api/office-life/stream", "/api/office-life/journal",
 )
@@ -20469,57 +18473,6 @@ def _hp_resolve_upload(ref):
     return {"path": real, "name": name, "mime": mime[:120], "size": os.path.getsize(real)}
 
 
-_HP_OPENCLAW = {"adapter": None}
-_HP_OPENCLAW_LOCK = threading.Lock()
-
-
-def _hp_openclaw_adapter():
-    """The OpenClaw adapter (design 2.9), built once and registered; it connects only when used."""
-    with _HP_OPENCLAW_LOCK:
-        if _HP_OPENCLAW["adapter"] is None:
-            import openclaw_adapter
-            adapter = openclaw_adapter.OpenClawAdapter(
-                _get_openclaw_gateway_client, config_key_getter=_gateway_config_key,
-                access_getter=lambda: agent_providers.connection_access("openclaw"),
-                media_roots=[os.path.join(OPENCLAW_HOME, "media")], logger=print)
-            _HP_OPENCLAW["adapter"] = adapter
-            agent_providers.register_adapter("openclaw", adapter)
-        return _HP_OPENCLAW["adapter"]
-
-
-def _hp_openclaw_start():
-    """Start (or restart after a config change closed it) the adapter's event subscription."""
-    adapter = _hp_openclaw_adapter()
-    try:
-        subscription = getattr(adapter, "_subscription", None)
-        if subscription is not None and getattr(subscription, "_closed", False):
-            adapter.close()
-        adapter.start()
-    except Exception as exc:
-        print(f"[openclaw-adapter] not started: {exc}")
-
-
-def _hp_openclaw_reconnect():
-    adapter = _hp_openclaw_adapter()
-    try:
-        adapter.close()
-    except Exception:
-        pass
-    _refresh_openclaw_gateway_client_config()
-    _hp_openclaw_start()
-
-
-def _hp_openclaw_device(action):
-    """Agent Providers: pair again (same key) or forget the device (new key), then connect again at once."""
-    device = _openclaw_device()
-    if action == "forget":
-        device.forget()
-    else:
-        device.repair()
-    _get_openclaw_gateway_client().reconnect()
-    return device.public()
-
-
 def _hp_configure(data_dir=None):
     provider_hub.configure_media(data_dir or STATUS_DIR)
     state = agent_providers.configure(
@@ -20537,33 +18490,8 @@ def _hp_configure(data_dir=None):
         legacy_test=_hp_legacy_test,
         legacy_reset_status=_hp_legacy_reset_status,
         resolve_upload=_hp_resolve_upload,
-        openclaw_start=_hp_openclaw_start,
-        openclaw_reconnect=_hp_openclaw_reconnect,
-        openclaw_device=_hp_openclaw_device,
     )
-    _hp_openclaw_adapter()
-    _hp_hermes_adapter()
     return state
-
-
-_HP_HERMES = {"adapter": None}
-
-
-def _hp_hermes_adapter():
-    """The `hermes serve` adapter (design 2.4), built once; a connection's link starts on first use (status/agents).
-    It reads connection records and secrets through agent_providers.STATE, so a reconfigure keeps the same object."""
-    with _HP_OPENCLAW_LOCK:
-        if _HP_HERMES["adapter"] is None:
-            try:
-                from providers.hermes_adapter import HermesAdapter
-            except Exception as exc:  # noqa: BLE001 - legacy Hermes keeps working without it
-                print(f"[hermes-adapter] not available: {exc}")
-                return None
-            _HP_HERMES["adapter"] = HermesAdapter(agent_providers.STATE)
-        adapter = _HP_HERMES["adapter"]
-        if agent_providers.adapter("hermes") is not adapter:
-            agent_providers.register_adapter("hermes", adapter)
-        return adapter
 
 
 # ── secrets never reach the server log (design 5.2 C3) ──
@@ -20650,10 +18578,6 @@ def _hp_require_full_for_agent(agent, area="settings"):
 
 
 # ── presence -> office status (design 2.12) ──────────────────────────────
-_HP_PRESENCE_KINDS = frozenset({"agent.activity", "run.start", "tool.start", "tool.end", "approval.requested",
-                                "approval.resolved", "run.end"})
-
-
 def _hp_status_key(office_id):
     """The presence key of an office agent: its roster statusKey (a switched legacy agent keeps its
     own), else the id. Reads the cached roster only: this runs on the adapter's event thread."""
@@ -20664,53 +18588,6 @@ def _hp_status_key(office_id):
     return office_id
 
 
-def _hp_presence_listener(key, frame):
-    """Hermes serve activity and our own runs move the office character like the legacy monitor
-    does (OpenClaw keeps its gateway presence path)."""
-    cid, native, _session = key
-    if cid == "openclaw" or native == provider_hub.STAR:
-        return
-    event = frame.get("event") or {}
-    kind = event.get("type")
-    if kind not in _HP_PRESENCE_KINDS:
-        return
-    office_id = _hp_status_key(agent_providers.office_id_for(cid, native))
-    if not office_id:
-        return
-    run_id = frame.get("run") or ""
-    try:
-        if kind == "agent.activity":
-            presence_run = f"presence:{cid}"
-            if event.get("active"):
-                gateway_presence.lifecycle_run_started(office_id, presence_run, "hermes",
-                                                       str(event.get("task") or "Working")[:120])
-            else:
-                gateway_presence.lifecycle_run_finished(office_id, presence_run, "hermes", "completed")
-        elif kind == "run.start" and run_id:
-            gateway_presence.lifecycle_run_started(office_id, run_id, "hermes", "Working")
-        elif kind == "tool.start" and run_id:
-            gateway_presence.lifecycle_tool_started(office_id, run_id, str(event.get("toolId") or ""),
-                                                    str(event.get("name") or ""), "hermes",
-                                                    str(event.get("title") or "")[:120])
-        elif kind == "tool.end" and run_id:
-            gateway_presence.lifecycle_tool_finished(office_id, run_id, str(event.get("toolId") or ""), "hermes",
-                                                     "completed" if event.get("ok", True) else "failed")
-        elif kind == "approval.requested" and run_id:
-            gateway_presence.lifecycle_approval_requested(office_id, run_id, str(event.get("approvalId") or ""),
-                                                          "hermes")
-        elif kind == "approval.resolved" and run_id:
-            gateway_presence.lifecycle_approval_resolved(office_id, run_id, str(event.get("approvalId") or ""),
-                                                         "hermes")
-        elif kind == "run.end" and run_id:
-            status = event.get("status") or "ok"
-            gateway_presence.lifecycle_run_finished(office_id, run_id, "hermes",
-                                                    "completed" if status == "ok" else str(status),
-                                                    str(event.get("error") or "")[:200])
-    except Exception:
-        pass
-
-
-provider_hub.HUB.add_listener(_hp_presence_listener)
 
 
 def _hp_boot_migration():
@@ -20755,7 +18632,6 @@ PEOPLE_ONLY_ROUTES = {
         "/api/provider-settings/save", "/setup/save", "/api/provider-test", "/api/browser/test",
         "/api/pc-metrics/test", "/api/hermes/test", "/api/agent/create", "/set-model",
         "/api/gateway/configure", "/api/openclaw/leftovers/cleanup",
-        "/config/providers/save-key", "/config/providers/delete-key", "/config/providers/save-custom",
         "/api/license/activate", "/api/license/deactivate", "/sms-mode", "/sms-thread-mode", "/sms-send",
     }),
     "DELETE": frozenset({"/api/agent/delete"}),
@@ -20775,6 +18651,20 @@ def _people_only_route(method, path):
 
 
 _HTML_PAGE_ROUTES = {"/", "/setup", "/cron", "/models", "/providers", "/login"}
+# Pages retired into the office's Agent Providers window (every provider's connection and settings, models included):
+# their addresses, bookmarks and old links open it at the same provider (vo-provider-layer.js reads the query).
+_RETIRED_PAGES = {"/providers", "/providers.html", "/models", "/models.html"}
+
+
+def _retired_page_target(query_params):
+    """/?agent-providers=<provider>&connection=<id> for a retired page's ?provider= / ?connection= (a hash stays)."""
+    def first(key):
+        value = str((query_params.get(key) or [""])[0] or "").strip()
+        return value if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}", value) else ""
+    query = {"agent-providers": first("provider")}
+    if first("connection"):
+        query["connection"] = first("connection")
+    return "/?" + urllib.parse.urlencode(query)
 
 
 class OfficeHandler(http.server.SimpleHTTPRequestHandler):
@@ -20959,7 +18849,7 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
     def _vo_dispatch(self, route):
         self._vo_begin()
         try:
-            if self._vo_gate() and not self._provider_layer_route():
+            if self._vo_gate() and not self._provider_layer_route() and not self._apps_route():
                 route()
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             raise
@@ -20982,8 +18872,15 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         self._vo_dispatch(self._route_GET)
 
+    def _apps_route(self):
+        """Apps built into the office (vo_apps.py): /apps/hostcaster/ and /api/apps/*; True when answered."""
+        if not vo_apps.is_app_path(urllib.parse.urlsplit(self.path).path):
+            return False
+        vo_apps.handle(self)
+        return True
+
     def _provider_layer_route(self):
-        """The OpenClaw and Hermes layer's paths (on unless VO_PROVIDER_LAYER=0): relayed to vo-host; True when answered."""
+        """The provider layer's paths: relayed to vo-host; True when answered."""
         layer = PROVIDER_LAYER
         if layer is None:
             return False
@@ -21014,6 +18911,10 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
 
     def do_DELETE(self):
         self._vo_dispatch(self._route_DELETE)
+
+    def do_PATCH(self):
+        # (only the apps' relay takes PATCH: an AI or voice server's own API; everything else answers 405)
+        self._vo_dispatch(lambda: self._send_json({"ok": False, "error": "method_not_allowed"}, 405))
 
     def do_OPTIONS(self):
         self._vo_dispatch(self._route_OPTIONS)
@@ -21102,11 +19003,11 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
-        if OPENCLAW_BROWSER_TRANSPORT == "proxy":
-            self.send_header(
-                "Set-Cookie",
-                f"{_OPENCLAW_PROXY_COOKIE_NAME}={_OPENCLAW_PROXY_SECRET}; Path=/api/openclaw; HttpOnly; SameSite=Strict",
-            )
+        # (the office chat window's task progress card: /api/openclaw/task-progress checks this cookie)
+        self.send_header(
+            "Set-Cookie",
+            f"{_OPENCLAW_PROXY_COOKIE_NAME}={_OPENCLAW_PROXY_SECRET}; Path=/api/openclaw; HttpOnly; SameSite=Strict",
+        )
         self.end_headers()
         self.wfile.write(body)
 
@@ -21383,8 +19284,8 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
             return _pl_agent_chat_answer(self, request_path, query_params)
         if agent_providers.legacy_handles(request_path):   # (v0.11: Hermes API-server rows beside the layer)
             return agent_providers.legacy_dispatch(self, "GET", request_path, query_params)
-        if agent_providers.handles(request_path):
-            return agent_providers.dispatch(self, "GET", request_path, query_params)
+        if agent_providers.chat_handles(request_path):   # (an agent the layer does not run: its manifest)
+            return agent_providers.chat_dispatch(self, "GET", request_path, query_params)
         if office_life_routes.handles(request_path):
             return office_life_routes.dispatch(self, "GET", request_path, query_params)
         if request_path == "/login":
@@ -21414,8 +19315,14 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
             else:
                 result, status = ({"ok": False, "error": {"code": "route_not_found", "message": "Agent PC endpoint was not found."}}, 404)
             return self._send_json(result, status)
+        if request_path in _RETIRED_PAGES:
+            self.send_response(302)
+            self.send_header("Location", _retired_page_target(query_params))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
         # Setup wizard page
-        if request_path in {"/setup", "/cron", "/models", "/providers"}:
+        if request_path in {"/setup", "/cron"}:
             return self._serve_static(request_path + ".html", query_params)
         if request_path == "/favicon.ico":
             return self._serve_static("/favicon.png", query_params)
@@ -21512,11 +19419,9 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
         elif request_path == "/gateway-info":
             self._send_gateway_info()
         elif request_path == "/api/openclaw/events":
-            if _pl_owns():   # (no raw gateway feed with the layer: 204 tells an EventSource not to retry)
-                self.send_response(204)
-                self.end_headers()
-            else:
-                _handle_openclaw_proxy_events(self)
+            # (no raw gateway feed: the layer has the gateway; 204 tells an EventSource not to retry)
+            self.send_response(204)
+            self.end_headers()
         elif request_path == "/api/session-activity":
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -21638,12 +19543,6 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
             query = urllib.parse.parse_qs(parsed.query)
             agent_id = (query.get("agent") or query.get("agentId") or ["main"])[0]
             self.wfile.write(json.dumps(_get_native_model_state(agent_id)).encode())
-        elif request_path == "/config/providers":
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            data = self._get_providers()
-            self.wfile.write(json.dumps(data).encode())
         elif request_path == "/pc-metrics":
             # Proxy PC metrics from remote machine (configurable)
             _pc_url = _pc_metrics_url()
@@ -21867,30 +19766,6 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
                 "sessionKey": f"hermes:{profile}:{response_session_id}" if response_session_id else f"hermes:{profile}",
                 "messages": _load_hermes_session_history(profile, requested_session_id),
             }).encode())
-        elif request_path == "/api/codex/history" or self.path.startswith("/api/codex/history?"):
-            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-            agent_key = (qs.get("agentId") or qs.get("key") or ["codex-default"])[0]
-            agent = _get_codex_agent(agent_key)
-            profile = (agent or {}).get("profile") or (agent or {}).get("providerAgentId") or "default"
-            requested_session_id = str((qs.get("sessionId") or qs.get("session_id") or [""])[0] or "").strip()
-            active_session_id = _get_codex_session_id(profile)
-            response_session_id = requested_session_id or active_session_id
-            state = _load_codex_state(profile)
-            token_usage = _get_codex_token_usage(profile)
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps({
-                "ok": True,
-                "messages": _load_codex_session_history(profile, requested_session_id),
-                "sessionId": response_session_id,
-                "activeSessionId": active_session_id,
-                "requestedSessionId": requested_session_id,
-                "sessionKey": f"codex:{profile}:{response_session_id}" if response_session_id else f"codex:{profile}",
-                "tokenUsage": token_usage,
-                "contextUsed": _codex_context_used_from_token_usage(token_usage) or _codex_int(state.get("contextUsed"), 0),
-                "contextWindow": _codex_context_window_from_token_usage(token_usage) or _codex_int(state.get("contextWindow"), 0),
-            }).encode())
         elif request_path == "/api/claude-code/history" or self.path.startswith("/api/claude-code/history?"):
             qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             agent_key = (qs.get("agentId") or qs.get("key") or ["claude-code-main"])[0]
@@ -21912,8 +19787,8 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
                 "requestedSessionId": requested_session_id,
                 "sessionKey": f"claude-code:{profile}:{response_session_id}" if response_session_id else f"claude-code:{profile}",
                 "tokenUsage": token_usage,
-                "contextUsed": _codex_context_used_from_token_usage(token_usage) or _codex_int(state.get("contextUsed"), 0),
-                "contextWindow": _codex_context_window_from_token_usage(token_usage) or _codex_int(state.get("contextWindow"), 0),
+                "contextUsed": _context_used_from_token_usage(token_usage) or _int_or(state.get("contextUsed"), 0),
+                "contextWindow": _context_window_from_token_usage(token_usage) or _int_or(state.get("contextWindow"), 0),
             }).encode())
         elif request_path == "/api/hermes/approval/pending":
             agent_key = (query_params.get("agentId") or query_params.get("key") or ["hermes-default"])[0]
@@ -21937,9 +19812,6 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
         elif request_path.startswith("/api/hermes/runs/") and request_path.endswith("/events"):
             run_id = urllib.parse.unquote(request_path[len("/api/hermes/runs/"):-len("/events")].strip("/"))
             _handle_hermes_run_events(self, run_id)
-        elif request_path.startswith("/api/codex/runs/") and request_path.endswith("/events"):
-            run_id = urllib.parse.unquote(request_path[len("/api/codex/runs/"):-len("/events")].strip("/"))
-            _handle_codex_run_events(self, run_id)
         elif request_path.startswith("/api/claude-code/runs/") and request_path.endswith("/events"):
             run_id = urllib.parse.unquote(request_path[len("/api/claude-code/runs/"):-len("/events")].strip("/"))
             _handle_claude_code_run_events(self, run_id)
@@ -21947,43 +19819,28 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
             run_id = urllib.parse.unquote(request_path[len("/api/provider-runs/"):-len("/events")].strip("/"))
             _handle_provider_run_events(self, run_id)
         elif request_path == "/api/agent-permissions":
-            # v0.13.1: an agent's permission mode (Codex, Claude Code: the agents the office launches)
+            # v0.13.1: an agent's permission mode (Claude Code: the agents the office launches)
             kind = (query_params.get("kind") or [""])[0]
             agent_key = (query_params.get("agent") or query_params.get("agentId") or [""])[0]
             if kind not in agent_permissions.KINDS or not agent_key:
-                return self._send_json({"ok": False, "error": "kind (codex or claude-code) and agent are required"}, 400)
+                return self._send_json({"ok": False, "error": "kind (claude-code) and agent are required"}, 400)
             result = _agent_permissions_view(kind, agent_key, self._vo_access())
             return self._send_json(result, result.pop("_status", 200))
         elif request_path == "/api/agent-run-options":
-            # v0.13.1: the model and thinking level picked for a Codex / Claude Code agent, and what its program offers
+            # v0.13.1: the model and thinking level picked for a Claude Code agent, and what its program offers
             kind = (query_params.get("kind") or [""])[0]
             agent_key = (query_params.get("agent") or query_params.get("agentId") or [""])[0]
             if kind not in agent_permissions.KINDS or not agent_key:
-                return self._send_json({"ok": False, "error": "kind (codex or claude-code) and agent are required"}, 400)
+                return self._send_json({"ok": False, "error": "kind (claude-code) and agent are required"}, 400)
             refresh = (query_params.get("refresh") or [""])[0] in ("1", "true")
             result = _agent_run_options_view(kind, agent_key, self._vo_access(), refresh)
             return self._send_json(result, result.pop("_status", 200))
-        elif request_path == "/api/codex/approval/pending":
-            agent_key = (query_params.get("agentId") or query_params.get("key") or ["codex-default"])[0]
-            result = _handle_codex_approval_pending(agent_key)
-            self.send_response(result.get("_status", 200))
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            result.pop("_status", None)
-            self.wfile.write(json.dumps(result).encode())
         elif request_path == "/api/hermes/test":
             if not agent_providers._can_manage(self._vo_access()):  # design 2.6: M (it answered without login)
                 return self._send_json({"ok": False, "error": "forbidden",
                                         "message": agent_providers.FORBIDDEN_TEXT}, 403)
             result = _handle_hermes_test()
             self.send_response(200 if result.get("ok") else 503)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps(result).encode())
-        elif request_path == "/api/codex/test":
-            result = _handle_codex_test()
-            # (a test answers 200 also when the CLI is not reachable: ok false and the reason are the result)
-            self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(json.dumps(result).encode())
@@ -22226,21 +20083,6 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
                     "platformPollLeaseSec": VO_CONFIG.get("hermes", {}).get("platformPollLeaseSec", 120),
                     # Never probe connections inside this frequently polled route (BE-24).
                     "detected": bool(_swr_cached("hermes-test", 90, lambda: bool(_handle_hermes_test().get("ok")), default=False)),
-                },
-                "codex": {
-                    "enabled": VO_CONFIG.get("codex", {}).get("enabled", True),
-                    "homePath": VO_CONFIG.get("codex", {}).get("homePath"),
-                    "binary": VO_CONFIG.get("codex", {}).get("binary"),
-                    "workspaceRoot": VO_CONFIG.get("codex", {}).get("workspaceRoot"),
-                    "mainWorkspace": VO_CONFIG.get("codex", {}).get("mainWorkspace"),
-                    "timeoutSec": VO_CONFIG.get("codex", {}).get("timeoutSec", 900),
-                    "model": VO_CONFIG.get("codex", {}).get("model"),
-                    "sandbox": VO_CONFIG.get("codex", {}).get("sandbox", "workspace-write"),
-                    "approvalPolicy": VO_CONFIG.get("codex", {}).get("approvalPolicy", "untrusted"),
-                    "preferAppServer": VO_CONFIG.get("codex", {}).get("preferAppServer", True),
-                    "includeMain": VO_CONFIG.get("codex", {}).get("includeMain", True),
-                    "includeNativeAgents": VO_CONFIG.get("codex", {}).get("includeNativeAgents", True),
-                    "registerNativeAgents": VO_CONFIG.get("codex", {}).get("registerNativeAgents", True),
                 },
                 "claudeCode": {
                     "enabled": VO_CONFIG.get("claudeCode", {}).get("enabled", True),
@@ -22724,76 +20566,8 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
             except Exception:
                 pass  # Silently skip — will retry next cache expiry
 
-    @classmethod
-    def _sync_config_models(cls, provider, discovered_models):
-        """Sync agents.defaults.models with actually-discovered models for a provider.
-
-        Removes config entries for models NOT served by the provider.
-        Adds entries for discovered models not yet in config.
-        Does NOT touch models from other providers.
-        """
-        def mutate(cfg):
-            models_cfg = cfg.get("agents", {}).get("defaults", {}).get("models", {})
-            prefix = f"{provider}/"
-            discovered_set = set(discovered_models)
-            changed = False
-
-            # Remove config entries not in discovered set
-            to_remove = [k for k in models_cfg if k.startswith(prefix) and k not in discovered_set]
-            for k in to_remove:
-                del models_cfg[k]
-                changed = True
-
-            # Add discovered models not yet in config
-            for m in discovered_models:
-                if m not in models_cfg:
-                    models_cfg[m] = {}
-                    changed = True
-            return changed
-
-        try:
-            _edit_openclaw_config(mutate, CONFIG_PATH)
-        except Exception:
-            pass  # Config sync is best-effort
-
     _registry_cache = {}  # {provider: {models: [...], ts: timestamp}}
     _REGISTRY_TTL = 600  # 10 minutes
-
-    def _fetch_registry_models(self, provider):
-        """Fetch models for a provider from configured models in openclaw.json.
-        Provider may be "anthropic-token" but we search for "anthropic/" prefix.
-        """
-
-        cached = self.__class__._registry_cache.get(provider)
-        if cached and (time.time() - cached["ts"]) < self.__class__._REGISTRY_TTL:
-            return cached["models"]
-
-        # Extract base provider name (e.g., "anthropic" from "anthropic-token")
-        base_provider = provider.replace("-token", "").replace("-oauth", "")
-
-        models = []
-        try:
-            with open(CONFIG_PATH, "r") as f:
-                cfg = json.load(f)
-            configured_models = cfg.get("agents", {}).get("defaults", {}).get("models", {})
-            prefix = f"{base_provider}/"
-            for model_id in configured_models.keys():
-                if model_id.startswith(prefix):
-                    short_id = model_id[len(prefix):]
-                    models.append(short_id)
-            models.sort()
-            cache = self.__class__._registry_cache
-            cache[provider] = {"models": models, "ts": time.time()}
-            # Evict oldest entries if cache exceeds max size
-            if len(cache) > self.__class__._MAX_CACHE_SIZE:
-                oldest = min(cache, key=lambda k: cache[k]["ts"])
-                del cache[oldest]
-        except Exception as e:
-            if cached:
-                return cached["models"]
-            return [f"(error: {str(e)[:60]})"]
-
-        return models
 
     def _load_model_config(self):
         try:
@@ -22878,23 +20652,6 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
             model = agent.get("model") or "Hermes"
             provider = agent.get("provider") or "Hermes"
             return {"model": model, "provider": provider, "providerKind": "hermes", "contextWindow": 0}
-        if agent_id and _is_codex_agent(agent_id):
-            agent = _get_codex_agent(agent_id) or {}
-            model = agent.get("model") or VO_CONFIG.get("codex", {}).get("model") or default_model
-            provider = agent.get("provider") or "Codex CLI"
-            profile = agent.get("profile") or agent.get("providerAgentId") or "default"
-            token_usage = _get_codex_token_usage(profile)
-            state = _load_codex_state(profile)
-            context_used = _codex_context_used_from_token_usage(token_usage) or _codex_int(state.get("contextUsed"), 0)
-            token_context_window = _codex_context_window_from_token_usage(token_usage) or _codex_int(state.get("contextWindow"), 0)
-            return {
-                "model": model,
-                "provider": provider,
-                "providerKind": "codex",
-                "contextWindow": token_context_window or self._context_window_for_model(model, cfg),
-                "contextUsed": context_used,
-                "tokenUsage": token_usage,
-            }
         if agent_id and _is_claude_code_agent(agent_id):
             agent = _get_claude_code_agent(agent_id) or {}
             model = agent.get("model") or VO_CONFIG.get("claudeCode", {}).get("model") or default_model
@@ -22904,8 +20661,8 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
             profile = agent.get("profile") or agent.get("providerAgentId") or "main"
             token_usage = _get_claude_code_token_usage(profile)
             state = _load_claude_code_state(profile)
-            context_used = _codex_context_used_from_token_usage(token_usage) or _codex_int(state.get("contextUsed"), 0)
-            token_context_window = _codex_context_window_from_token_usage(token_usage) or _codex_int(state.get("contextWindow"), 0)
+            context_used = _context_used_from_token_usage(token_usage) or _int_or(state.get("contextUsed"), 0)
+            token_context_window = _context_window_from_token_usage(token_usage) or _int_or(state.get("contextWindow"), 0)
             return {
                 "model": model,
                 "provider": provider,
@@ -22945,133 +20702,6 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
                     break
 
         return {"model": model, "contextWindow": self._context_window_for_model(model, cfg)}
-
-    def _get_providers(self):
-        """Read providers, auth profiles, and models for the model manager UI."""
-        try:
-            with open(CONFIG_PATH, "r") as f:
-                cfg = json.load(f)
-        except Exception as e:
-            return {"error": str(e)}
-
-        # Read auth-profiles.json for actual keys and OAuth tokens
-        # Separate API keys from subscription/token auth
-        auth_profiles = {}
-        raw_keys = {}  # provider -> actual key (for API calls)
-        try:
-            with open(AUTH_PROFILES_PATH, "r") as f:
-                ap = json.load(f)
-            for pid, profile in ap.get("profiles", {}).items():
-                base_provider = profile.get("provider", pid.split(":")[0])
-                key = profile.get("key", "")
-                access = profile.get("access", "")
-                token = profile.get("token", "")
-                is_oauth = profile.get("type") in ("oauth", "token") or bool(access) or bool(token)
-                
-                # For providers with both API key and subscription, create separate entries
-                if key:
-                    # API key entry
-                    masked = (key[:4] + "••••••••") if len(key) > 4 else ""
-                    auth_profiles[base_provider] = {
-                        "hasKey": True, "maskedKey": masked, "profileId": pid, 
-                        "isOAuth": False, "authType": "api_key"
-                    }
-                    raw_keys[base_provider] = key
-                
-                if is_oauth and (access or token):
-                    # Subscription/OAuth entry - use separate provider name
-                    sub_provider = f"{base_provider}-token" if token and not access else f"{base_provider}-oauth"
-                    expires = profile.get("expires", 0)
-                    if expires:
-                        remaining = (expires / 1000 - time.time()) if expires > 1e12 else (expires - time.time())
-                        days = max(0, int(remaining / 86400))
-                        masked = f"OAuth (expires {days}d)"
-                    elif token:
-                        masked = f"OAuth ({token[:8]}••••)"
-                    else:
-                        masked = "OAuth"
-                    auth_profiles[sub_provider] = {
-                        "hasKey": True, "maskedKey": masked, "profileId": pid,
-                        "isOAuth": True, "authType": "subscription"
-                    }
-        except Exception:
-            pass
-
-        # Fetch live models for providers with keys
-        for provider, key in raw_keys.items():
-            if provider in auth_profiles:
-                live_models = self._fetch_provider_models(provider, key)
-                auth_profiles[provider]["models"] = live_models
-
-        # For OAuth/token providers without API keys, use OpenClaw's model registry
-        for provider, info in auth_profiles.items():
-            if info.get("isOAuth") and provider not in raw_keys and "models" not in info:
-                registry_models = self._fetch_registry_models(provider)
-                info["models"] = registry_models
-
-        # Custom providers (ollama etc) from models.providers
-        custom_providers = {}
-        for prov_name, prov_data in cfg.get("models", {}).get("providers", {}).items():
-            custom_providers[prov_name] = {
-                "baseUrl": prov_data.get("baseUrl", ""),
-                "api": prov_data.get("api", ""),
-                "apiKeyConfigured": bool(prov_data.get("apiKey")),
-                "timeoutSeconds": prov_data.get("timeoutSeconds"),
-                "models": [{"id": m["id"], "name": m.get("name", m["id"]),
-                            "contextWindow": m.get("contextWindow", 0),
-                            "maxTokens": m.get("maxTokens", 0)}
-                           for m in prov_data.get("models", [])]
-            }
-
-        # Read model params from agents.defaults.models
-        model_params = {}
-        for mid, mdata in cfg.get("agents", {}).get("defaults", {}).get("models", {}).items():
-            p = mdata.get("params", {})
-            if p:
-                model_params[mid] = p
-
-        # Configured models from agents.defaults.models
-        configured_models = {}
-        for mid, mdata in cfg.get("agents", {}).get("defaults", {}).get("models", {}).items():
-            configured_models[mid] = mdata
-
-        return {"authProfiles": auth_profiles, "customProviders": custom_providers, "modelParams": model_params, "configuredModels": configured_models}
-
-    def _save_provider_key(self, provider, key):
-        """Save a cloud provider API key to auth-profiles.json via watcher."""
-        request = {
-            "type": "save-key",
-            "provider": provider,
-            "key": key
-        }
-        return self._send_watcher_request(request)
-
-    def _delete_provider_key(self, provider, profile_id=""):
-        """Delete a cloud provider API key."""
-        request = {
-            "type": "delete-key",
-            "provider": provider,
-            "profileId": profile_id
-        }
-        return self._send_watcher_request(request)
-
-    def _save_custom_provider(self, provider, base_url, models, params=None, api=None, api_key=None, timeout_seconds=None):
-        """Save a custom provider config."""
-        request = {
-            "type": "save-custom-provider",
-            "provider": provider,
-            "baseUrl": base_url,
-            "models": models,
-        }
-        if api:
-            request["api"] = api
-        if api_key:
-            request["apiKey"] = api_key
-        if timeout_seconds:
-            request["timeoutSeconds"] = timeout_seconds
-        if params:
-            request["params"] = params
-        return self._send_watcher_request(request)
 
     def _send_watcher_request(self, request):
         """Handle config change requests directly — no external watcher needed."""
@@ -23250,9 +20880,6 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
                 for model in new_models
             ],
         }
-
-    def _delete_custom_provider(self, provider):
-        return self._send_watcher_request({"type": "delete-custom-provider", "provider": provider})
 
     def _handle_delete_custom_provider(self, req):
         provider = _safe_provider_id(req.get("provider", ""))
@@ -23642,13 +21269,12 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
         if request_path.startswith("/api/access/"):
             return self._handle_access_post(request_path)
         # (v0.11: the agent is in the JSON body, read once and handed on unchanged; see the GET gate)
-        if _pl_owns() and request_path.startswith("/api/agent-chat/") and _pl_layer_chat(_pl_body_agent(self)):
+        if request_path.startswith("/api/agent-chat/") and _pl_layer_chat(_pl_body_agent(self)):
             return _pl_agent_chat_answer(self, request_path, urllib.parse.parse_qs(parsed_url.query))
         if agent_providers.legacy_handles(request_path):
             return agent_providers.legacy_dispatch(self, "POST", request_path)
-        if agent_providers.handles(request_path):
-            return agent_providers.dispatch(self, "POST", request_path,
-                                            urllib.parse.parse_qs(parsed_url.query))
+        if agent_providers.chat_handles(request_path):
+            return agent_providers.chat_dispatch(self, "POST", request_path, urllib.parse.parse_qs(parsed_url.query))
         if office_life_routes.handles(request_path):
             return office_life_routes.dispatch(self, "POST", request_path,
                                                urllib.parse.parse_qs(parsed_url.query))
@@ -23693,7 +21319,7 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
                 return self._send_json({"availability": "unavailable", "card": None, "code": "invalid_json"}, 400)
             return self._send_json(_handle_session_progress(body))
 
-        if request_path == "/api/openclaw/rpc" and _pl_owns():
+        if request_path == "/api/openclaw/rpc":
             # (the Automations page: its gateway calls go through the layer's OpenClaw sub-menu, same gating)
             try:
                 length = int(self.headers.get("Content-Length", 0))
@@ -23702,20 +21328,10 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
                 body = None
             if not isinstance(body, dict) or not _openclaw_proxy_same_origin(self):
                 return self._send_json({"ok": False, "error": "Invalid request"}, 400)
+            if str(body.get("method") or "") not in _OPENCLAW_PROXY_METHODS:
+                return self._send_json({"ok": False, "error": {"code": "forbidden",
+                                                               "message": "This gateway call is not available here."}}, 403)
             result, status = _pl_openclaw_rpc(self, body)
-            return self._send_json(result, status)
-        if request_path == "/api/openclaw/rpc":
-            if not _openclaw_proxy_authorized(self):
-                return self._send_json({"ok": False, "error": "OpenClaw chat proxy authorization failed"}, 403)
-            try:
-                length = int(self.headers.get("Content-Length", 0))
-                if length <= 0 or length > 1_000_000:
-                    return self._send_json({"ok": False, "error": "Invalid request body"}, 400)
-                body = self._read_json_body(length)
-            except (TypeError, ValueError, json.JSONDecodeError):
-                return self._send_json({"ok": False, "error": "Invalid JSON request body"}, 400)
-            result = _handle_openclaw_proxy_rpc(body)
-            status = int(result.pop("_status", 200))
             return self._send_json(result, status)
         # --- SETUP WIZARD ---
         if request_path == "/api/office/providers/refresh":
@@ -23825,26 +21441,16 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
                 # Reload config and re-discover if path or gateway changed
                 global VO_CONFIG, WORKSPACE_BASE, _discovered_roster, _discovered_at
                 old_path = WORKSPACE_BASE
-                old_gw = GATEWAY_URL
-                old_token = _get_gateway_token()
                 VO_CONFIG = _load_vo_config()
                 WORKSPACE_BASE = VO_CONFIG["openclaw"]["homePath"]
                 # Always reload gateway globals (URL, host header, config path)
                 _reload_gateway_globals()
                 PROVIDER_ENDPOINT_RESOLVER.invalidate()
-                _refresh_openclaw_gateway_client_config()
                 _reset_provider_registry()
                 _discovered_roster = _discover_roster()
                 _discovered_at = time.time()
                 refresh_agent_maps()
-                # Restart gateway presence listener only when gateway settings actually changed
                 new_token = _get_gateway_token()
-                gateway_changed = GATEWAY_URL != old_gw
-                token_changed = new_token != old_token
-                if gateway_changed or token_changed:
-                    gateway_presence.stop()
-                    if new_token and not _pl_owns():
-                        gateway_presence.start(GATEWAY_URL, new_token, port=PORT, client_version=_get_openclaw_version())
                 # (the wizard's Gateway Connection reaches the layer; idempotent, so after every save: the token was
                 # already read back from the saved file above, a first token never shows as changed)
                 if new_token:
@@ -24088,32 +21694,10 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
             result.pop("_status", None)
             self.wfile.write(json.dumps(result).encode())
             return
-        elif request_path == "/api/codex/runs":
-            length = int(self.headers.get('Content-Length', 0))
-            body = self._read_json_body(length)
-            result = _handle_codex_run_start(body)
-            self.send_response(result.get("_status", 200))
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            result.pop("_status", None)
-            self.wfile.write(json.dumps(result).encode())
-            return
         elif request_path == "/api/claude-code/runs":
             length = int(self.headers.get('Content-Length', 0))
             body = self._read_json_body(length)
             result = _handle_claude_code_run_start(body)
-            self.send_response(result.get("_status", 200))
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            result.pop("_status", None)
-            self.wfile.write(json.dumps(result).encode())
-            return
-        elif request_path.startswith("/api/codex/runs/") and request_path.endswith("/stop"):
-            run_id = urllib.parse.unquote(request_path[len("/api/codex/runs/"):-len("/stop")].strip("/"))
-            length = int(self.headers.get('Content-Length', 0))
-            body = self._read_json_body(length)
-            body["runId"] = run_id
-            result = _handle_codex_interrupt(body)
             self.send_response(result.get("_status", 200))
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -24132,30 +21716,10 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
             result.pop("_status", None)
             self.wfile.write(json.dumps(result).encode())
             return
-        elif request_path == "/api/codex/chat":
-            length = int(self.headers.get('Content-Length', 0))
-            body = self._read_json_body(length)
-            result = _handle_codex_chat(body)
-            self.send_response(result.get("_status", 200))
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            result.pop("_status", None)
-            self.wfile.write(json.dumps(result).encode())
-            return
         elif request_path == "/api/claude-code/chat":
             length = int(self.headers.get('Content-Length', 0))
             body = self._read_json_body(length)
             result = _handle_claude_code_chat(body)
-            self.send_response(result.get("_status", 200))
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            result.pop("_status", None)
-            self.wfile.write(json.dumps(result).encode())
-            return
-        elif request_path == "/api/codex/interrupt":
-            length = int(self.headers.get('Content-Length', 0))
-            body = self._read_json_body(length)
-            result = _handle_codex_interrupt(body)
             self.send_response(result.get("_status", 200))
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -24180,16 +21744,6 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
             body = self._read_json_body(int(self.headers.get('Content-Length', 0)))
             result = _agent_run_options_set(body, self._vo_access())
             return self._send_json(result, result.pop("_status", 200))
-        elif request_path == "/api/codex/approval/respond":
-            length = int(self.headers.get('Content-Length', 0))
-            body = self._read_json_body(length)
-            result = _handle_codex_approval_respond(body)
-            self.send_response(result.get("_status", 200))
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            result.pop("_status", None)
-            self.wfile.write(json.dumps(result).encode())
-            return
         elif request_path == "/api/hermes/approval/respond":
             length = int(self.headers.get('Content-Length', 0))
             body = self._read_json_body(length)
@@ -24284,20 +21838,6 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(json.dumps({"ok": True, "deletedHermesSession": bool(delete_result.get("deleted")), "sessionId": session_id}).encode())
             return
-        elif request_path == "/api/codex/history/clear":
-            length = int(self.headers.get('Content-Length', 0))
-            body = self._read_json_body(length)
-            agent = _get_codex_agent(body.get("agentId") or body.get("key") or "codex-default") or {}
-            profile = agent.get("profile") or agent.get("providerAgentId") or "default"
-            session_id = _get_codex_session_id(profile)
-            _save_codex_history(profile, [])
-            _set_codex_session_id(profile, "")
-            _clear_codex_token_usage(profile)
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps({"ok": True, "clearedCodexSession": bool(session_id), "sessionId": session_id}).encode())
-            return
         elif request_path == "/api/claude-code/history/clear":
             length = int(self.headers.get('Content-Length', 0))
             body = self._read_json_body(length)
@@ -24332,16 +21872,6 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
                 "replacement": "/api/agent-providers/detect",
             }
             self.send_response(410)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps(result).encode())
-            return
-        elif request_path == "/api/codex/test":
-            length = int(self.headers.get('Content-Length', 0))
-            body = self._read_json_body(length)
-            result = _handle_codex_test(body)
-            # (a test answers 200 also when the CLI is not reachable: ok false and the reason are the result)
-            self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(json.dumps(result).encode())
@@ -24428,154 +21958,6 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
             length = int(self.headers.get('Content-Length', 0))
             body = self._read_json_body(length)
             result = self._gateway_save(body, lambda: self._set_agent_model(body.get("agent", ""), body.get("model", "")))
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps(result).encode())
-        elif request_path == "/api/native-models/openclaw/auth/api-key":
-            length = int(self.headers.get('Content-Length', 0))
-            body = self._read_json_body(length)
-            result = self._gateway_save(body, lambda: _save_openclaw_api_key(
-                body.get("provider", ""),
-                body.get("apiKey", ""),
-                body.get("profileId") or body.get("profile") or "",
-                body.get("agent") or body.get("agentId") or "main",
-                sync_all=str(body.get("scope") or "global").lower() != "agent",
-            ))
-            self.send_response(200 if result.get("ok") else 400)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps(result).encode())
-        elif request_path == "/api/native-models/openclaw/auth/delete":
-            length = int(self.headers.get('Content-Length', 0))
-            body = self._read_json_body(length)
-            result = self._gateway_save(body, lambda: _delete_openclaw_auth(
-                body.get("provider", ""),
-                body.get("profileId") or body.get("profile") or "",
-                body.get("agent") or body.get("agentId") or "main",
-                sync_all=str(body.get("scope") or "global").lower() != "agent",
-            ))
-            self.send_response(200 if result.get("ok") else 400)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps(result).encode())
-        elif request_path == "/api/native-models/openclaw/auth/sync-static":
-            length = int(self.headers.get('Content-Length', 0))
-            body = self._read_json_body(length)
-            result = self._gateway_save(body, lambda: _sync_openclaw_static_auth_from_main(body.get("provider"), body.get("profileId") or body.get("profile")))
-            self.send_response(200 if result.get("ok") else 400)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps(result).encode())
-        elif request_path == "/api/native-models/openclaw/auth/reset-overrides":
-            length = int(self.headers.get('Content-Length', 0))
-            body = self._read_json_body(length)
-            result = self._gateway_save(body, lambda: _reset_openclaw_static_auth_overrides(body.get("agent") or body.get("agentId"), body.get("provider")))
-            self.send_response(200 if result.get("ok") else 400)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps(result).encode())
-        elif request_path == "/api/native-models/openclaw/provider":
-            length = int(self.headers.get('Content-Length', 0))
-            body = self._read_json_body(length)
-            result = self._gateway_save(body, lambda: self._save_custom_provider(
-                _safe_provider_id(body.get("provider", "")),
-                body.get("baseUrl", ""),
-                _parse_model_entries(body.get("models", "")),
-                api=body.get("api", ""),
-                api_key=body.get("apiKey", ""),
-                timeout_seconds=body.get("timeoutSeconds", None),
-            ))
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps(result).encode())
-        elif request_path == "/api/native-models/openclaw/provider/delete":
-            length = int(self.headers.get('Content-Length', 0))
-            body = self._read_json_body(length)
-            result = self._gateway_save(body, lambda: self._delete_custom_provider(body.get("provider", "")))
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps(result).encode())
-        elif request_path == "/api/native-models/hermes/profile-model":
-            length = int(self.headers.get('Content-Length', 0))
-            body = self._read_json_body(length)
-            result = _set_hermes_profile_model(
-                body.get("profile", "default"),
-                body.get("provider", ""),
-                body.get("model", ""),
-                body.get("baseUrl", ""),
-            )
-            self.send_response(result.get("_status", 405))
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps(result).encode())
-        elif request_path == "/api/native-models/hermes/auth/api-key":
-            length = int(self.headers.get('Content-Length', 0))
-            body = self._read_json_body(length)
-            result = _save_hermes_api_key(body.get("provider", ""), body.get("apiKey", ""), body.get("label", ""))
-            self.send_response(result.get("_status", 405))
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps(result).encode())
-        elif request_path == "/api/native-models/hermes/auth/delete":
-            length = int(self.headers.get('Content-Length', 0))
-            body = self._read_json_body(length)
-            result = _delete_hermes_auth(body.get("provider", ""), body.get("target", ""))
-            self.send_response(result.get("_status", 405))
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps(result).encode())
-        elif request_path == "/api/native-models/hermes/provider":
-            length = int(self.headers.get('Content-Length', 0))
-            body = self._read_json_body(length)
-            result = _save_hermes_custom_provider(
-                body.get("profile", "default"),
-                body.get("provider", ""),
-                body.get("baseUrl", ""),
-                body.get("models", ""),
-            )
-            self.send_response(result.get("_status", 405))
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps(result).encode())
-        elif request_path == "/api/native-models/hermes/provider/delete":
-            length = int(self.headers.get('Content-Length', 0))
-            body = self._read_json_body(length)
-            result = _delete_hermes_custom_provider(body.get("profile", "default"), body.get("provider", ""))
-            self.send_response(result.get("_status", 405))
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps(result).encode())
-        elif request_path == "/config/providers/save-key":
-            length = int(self.headers.get('Content-Length', 0))
-            body = self._read_json_body(length)
-            result = self._gateway_save(body, lambda: self._save_provider_key(body.get("provider", ""), body.get("key", "")))
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps(result).encode())
-        elif request_path == "/config/providers/delete-key":
-            length = int(self.headers.get('Content-Length', 0))
-            body = self._read_json_body(length)
-            result = self._gateway_save(body, lambda: self._delete_provider_key(body.get("provider", ""), body.get("profileId", "")))
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps(result).encode())
-        elif request_path == "/config/providers/save-custom":
-            length = int(self.headers.get('Content-Length', 0))
-            body = self._read_json_body(length)
-            result = self._gateway_save(body, lambda: self._save_custom_provider(
-                body.get("provider", ""),
-                body.get("baseUrl", ""),
-                body.get("models", []),
-                body.get("params"),
-                body.get("api"),
-                body.get("apiKey"),
-                body.get("timeoutSeconds"),
-            ))
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -24903,95 +22285,7 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
 
     def _test_gateway_connection(self):
         """Test server-side connectivity to the OpenClaw gateway."""
-        if _pl_owns():
-            return _pl_gateway_test()
-        import asyncio as _asyncio
-        import concurrent.futures
-
-        async def _do_test():
-            try:
-                gw_url = VO_CONFIG["openclaw"]["gatewayUrl"]
-                origin = f"http://127.0.0.1:{PORT}"
-                token = _get_gateway_token()
-
-                import websockets as _ws
-                from websockets.asyncio.client import connect as _ws_connect
-
-                async with _asyncio.timeout(5):
-                    ws = await _ws_connect(
-                        gw_url,
-                        max_size=1024 * 1024,
-                        close_timeout=3,
-                    )
-                    async with ws:
-                        # Wait for challenge
-                        raw = await _asyncio.wait_for(ws.recv(), timeout=5)
-                        msg = json.loads(raw)
-                        if msg.get("event") != "connect.challenge":
-                            return {"ok": False, "gateway": "unexpected_response"}
-
-                        # Send connect
-                        connect_msg = {
-                            "type": "req",
-                            "id": "gw-test-1",
-                            "method": "connect",
-                            "params": {
-                                "minProtocol": GATEWAY_PROTOCOL_VERSION, "maxProtocol": GATEWAY_PROTOCOL_VERSION,
-                                "client": {"id": "gateway-client", "version": _get_openclaw_version(), "platform": "server", "mode": "backend"},
-                                "role": "operator",
-                                "scopes": ["operator.read"],
-                                "caps": [], "commands": [], "permissions": {},
-                                "auth": {"token": token}
-                            }
-                        }
-                        await ws.send(json.dumps(_oc_with_device(connect_msg, gw_url, msg)))
-
-                        async def _reply(req_id, seconds=5):
-                            # Event frames (tick, presence) may arrive before the reply.
-                            deadline = time.time() + seconds
-                            while time.time() < deadline:
-                                raw_frame = await _asyncio.wait_for(ws.recv(), timeout=max(0.1, deadline - time.time()))
-                                frame = json.loads(raw_frame)
-                                if isinstance(frame, dict) and frame.get("id") == req_id:
-                                    return frame
-                            return {}
-
-                        res = await _reply("gw-test-1")
-                        if not res.get("ok"):
-                            err = (res.get("error") or {}).get("message", "unknown")
-                            return {"ok": True, "gateway": "reachable", "token": False, "error": err, "agents": 0}
-                        # The token was accepted, but a gateway may grant no scopes (a token-only client from outside
-                        # its computer): say so instead of a bare "0 agents".
-                        granted = ((res.get("payload") or {}).get("auth") or {}).get("scopes")
-                        problem = scope_problem([s for s in ("operator.read",) if isinstance(granted, list)
-                                                 and not {s, "operator.admin"} & set(granted)])
-                        if problem:
-                            return {"ok": True, "gateway": "reachable", "token": True, "permission": False,
-                                    "scopes": granted, "missingScopes": problem["missingScopes"],
-                                    "detail": problem["detail"], "fix": problem["fix"], "agents": 0}
-
-                        # Connected: count the authoritative agent roster, not a
-                        # sample of recent sessions.
-                        req = {"type": "req", "id": "gw-test-2", "method": "agents.list", "params": {}}
-                        await ws.send(json.dumps(req))
-                        res3 = await _reply("gw-test-2")
-                        agents = (res3.get("payload") or {}).get("agents", []) if res3.get("ok") else []
-                        agent_count = len(agents) if isinstance(agents, list) else 0
-
-                        return {"ok": True, "gateway": "reachable", "token": True, "permission": True, "agents": agent_count}
-
-            except (ConnectionRefusedError, ConnectionResetError, OSError):
-                return {"ok": False, "gateway": "unreachable", "token": False, "agents": 0}
-            except Exception as e:
-                return {"ok": False, "gateway": "error", "error": str(e)[:200], "token": False, "agents": 0}
-
-        # Run async test in a thread pool to avoid blocking the HTTP server
-        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-            future = pool.submit(lambda: _asyncio.run(_do_test()))
-            try:
-                return future.result(timeout=10)
-            except Exception as e:
-                return {"ok": False, "gateway": "error", "error": str(e)[:200]}
+        return _pl_gateway_test()
 
     def _sms_owner_agent_id(self):
         sms_cfg = VO_CONFIG.get("sms", {}) or {}
@@ -25599,113 +22893,8 @@ _ws_proxy_connected_logged = False
 _ws_proxy_failed_logged = False
 
 
-async def try_connect_gateway():
-    """Try connecting to gateway, with fallback URLs."""
-    global _ws_proxy_connected_logged, _ws_proxy_failed_logged
-    for url in [GATEWAY_URL, GATEWAY_URL_FALLBACK]:
-        try:
-            gw = await asyncio.wait_for(
-                ws_connect(url, max_size=10 * 1024 * 1024),
-                timeout=3
-            )
-            if not _ws_proxy_connected_logged:
-                print(f"✅ Connected to gateway (WS proxy): {url}")
-                _ws_proxy_connected_logged = True
-            _ws_proxy_failed_logged = False
-            return gw
-        except Exception:
-            pass
-    if not _ws_proxy_failed_logged:
-        print(f"⚠️  WS proxy: gateway not reachable — will retry silently")
-        _ws_proxy_failed_logged = True
-    return None
-
-
-def _ws_proxy_request_allowed(client_ws):
-    """Raw gateway tunnel (direct transport only, DL-05): same-host pages only,
-    and a signed-in session when the office has a passcode."""
-    request = getattr(client_ws, "request", None)
-    headers = getattr(request, "headers", None) or getattr(client_ws, "request_headers", None) or {}
-    origin = str(headers.get("Origin") or "").strip()
-    host = vo_access.split_host(headers.get("Host") or "")
-    if not origin:
-        return False
-    try:
-        origin_host = vo_access.split_host(urllib.parse.urlparse(origin).netloc)
-    except ValueError:
-        return False
-    if not origin_host or origin_host != host:
-        return False
-    if not vo_access.host_allowed(headers.get("Host"), _ALLOWED_HOSTS, protected=ACCESS_STORE.protected):
-        return False
-    remote = getattr(client_ws, "remote_address", None) or ("",)
-    access = vo_access.evaluate(ACCESS_STORE, str(remote[0] if remote else ""), headers)
-    return access.authenticated
-
-
-async def ws_proxy(client_ws):
-    """Proxy a browser WebSocket connection to the OpenClaw gateway."""
-    global _ws_proxy_connected_logged, _ws_proxy_failed_logged
-    if not _ws_proxy_request_allowed(client_ws):
-        await client_ws.close(1008, "Not allowed")
-        return
-    gw = await try_connect_gateway()
-    if not gw:
-        await client_ws.close(1011, "Cannot reach gateway")
-        return
-
-    async def client_to_gw():
-        global _ws_proxy_connected_logged
-        try:
-            async for msg in client_ws:
-                await gw.send(msg)
-        except websockets.exceptions.ConnectionClosed:
-            pass
-        except Exception:
-            pass
-        finally:
-            _ws_proxy_connected_logged = False  # allow re-log on next connect
-            await gw.close()
-
-    async def gw_to_client():
-        global _ws_proxy_connected_logged
-        try:
-            async for msg in gw:
-                await client_ws.send(msg)
-        except websockets.exceptions.ConnectionClosed:
-            pass
-        except Exception:
-            pass
-        finally:
-            _ws_proxy_connected_logged = False  # allow re-log on next connect
-            await client_ws.close()
-
-    async def ping_loop():
-        """Send periodic pings to keep the gateway connection alive."""
-        try:
-            while True:
-                await asyncio.sleep(30)
-                await gw.ping()
-        except Exception:
-            pass
-
-    await asyncio.gather(client_to_gw(), gw_to_client(), ping_loop())
-
-
-async def run_ws_server():
-    """Run the WebSocket proxy server."""
-    async with websockets.serve(ws_proxy, "0.0.0.0", WS_PORT, max_size=10 * 1024 * 1024):
-        print(f"🔌 WebSocket proxy on :{WS_PORT} → gateway")
-        await asyncio.Future()  # run forever
-
-
-def start_ws_server():
-    asyncio.run(run_ws_server())
-
-
 _HTTP_SERVER = None
-PROVIDER_LAYER = None  # the OpenClaw and Hermes layer's process and proxy (on unless VO_PROVIDER_LAYER=0)
-
+PROVIDER_LAYER = None  # the provider layer's process and proxy (OpenClaw, Hermes, Codex): _provider_layer_start
 
 
 def _pl_agent_chat_answer(handler, path, query):
@@ -25728,8 +22917,7 @@ def _pl_agent_chat_answer(handler, path, query):
             "connection": {"id": f"pl-{row.get('connectionId')}", "label": row.get("connection") or ""},
         })
     return handler._send_json({"ok": False, "code": "moved", "error": (
-        "OpenClaw and Hermes chats moved to /api/providers/* (the office's provider layer); "
-        "VO_PROVIDER_LAYER=0 keeps the old routes for one release.")}, 410)
+        "OpenClaw and Hermes chats moved to /api/providers/* (the office's provider layer).")}, 410)
 
 
 def _pl_openclaw_rpc(handler, body):
@@ -25796,8 +22984,14 @@ def _pl_roster_changed():
 
 # ── The office's own providers in the copied chat window (unify, app/office_chat_bridge.py) ─────────────────────────
 # vo-host (kind `office`) calls /api/office-bridge/* here: loopback only, with the layer's signed principal. Answered
-# only while the layer runs (_provider_layer_route); with VO_PROVIDER_LAYER=0 those paths stay unknown, as before.
+# only while the layer runs (_provider_layer_route).
 import office_chat_bridge  # noqa: E402
+# Apps built into the office (Host-Caster): their files, music folders, relay and updates (vo_apps.py)
+import vo_apps  # noqa: E402
+
+vo_apps.configure(STATUS_DIR, VO_VERSION, blocked_ports=lambda: (PORT, getattr(PROVIDER_LAYER, "port", 0)),
+                  update_check=lambda: version_check.env_enabled()
+                  and (VO_CONFIG.get("features") or {}).get("updateCheck", True) is not False)
 
 os.environ.setdefault("VO_PL_OFFICE_URL", f"http://127.0.0.1:{PORT}")   # (handed to vo-host by provider_layer_proxy)
 OFFICE_BRIDGE = office_chat_bridge.Bridge(office_chat_bridge.ServerOps(globals(), layer=lambda: PROVIDER_LAYER),
@@ -25805,10 +22999,8 @@ OFFICE_BRIDGE = office_chat_bridge.Bridge(office_chat_bridge.ServerOps(globals()
 
 
 def _provider_layer_start():
-    """Starts the copied OpenClaw and Hermes layer unless VO_PROVIDER_LAYER=0 (other providers never depend on it)."""
+    """Starts the provider layer: OpenClaw, Hermes and Codex (the office's other providers never depend on it)."""
     global PROVIDER_LAYER
-    if not provider_layer_proxy.enabled():
-        return None
     layer = provider_layer_proxy.ProviderLayer(os.path.join(STATUS_DIR, "provider-layer"), log=print)
     PROVIDER_LAYER = layer
     # (0.10's saved OpenClaw gateway, once, for vo-migrate.mjs; office ids of the layer's agents: provider_layer_ids)
@@ -25882,9 +23074,6 @@ def start_http_server():
     except (FileNotFoundError, json.JSONDecodeError):
         pass
 
-    # Read gateway token (vo-config override, then openclaw.json)
-    gw_token = _get_gateway_token()
-
     # Settings an older office (v0.7.4) put in openclaw.json: tell, never edit on its own.
     try:
         _leftovers = _openclaw_leftovers_status()
@@ -25893,13 +23082,12 @@ def start_http_server():
                   + ", ".join(_leftovers["keys"] + _leftovers["origins"])
                   + ". Current OpenClaw rejects allowInsecureAuth (config reload skipped (invalid config)) and this"
                   " office does not need them. Clean them up from the notice on the office page"
-                  + ("" if _pl_owns() else " or in Agent Providers > OpenClaw")   # (the copied window has no such card)
                   + ", or run: " + openclaw_leftovers.DOCTOR_COMMAND)
     except Exception as exc:
         print(f"[openclaw] leftover check skipped: {exc}")
 
     # Start gateway presence listener
-    _start_presence_listeners(VO_CONFIG["openclaw"]["gatewayUrl"], gw_token)
+    _start_presence_listeners()
 
     # Office life: the office reacts to real provider signals (zero model inference).
     _life_start()
@@ -25924,7 +23112,6 @@ def start_http_server():
         except Exception:
             pass
         office_life.shutdown()
-        _shutdown_openclaw_gateway_client()
         if PROVIDER_LAYER is not None:
             PROVIDER_LAYER.stop()
         server.server_close()
@@ -26006,14 +23193,6 @@ if __name__ == "__main__":
     # Start API usage collector background thread
     _api_usage_collector.start()
     print("📊 API usage collector started (polls every 60s)")
-
-    # The raw gateway WebSocket tunnel is only needed by the legacy direct
-    # transport; proxy mode (default) never opens it (DL-05).
-    if OPENCLAW_BROWSER_TRANSPORT == "direct":
-        ws_thread = threading.Thread(target=start_ws_server, daemon=True, name="ws-proxy")
-        ws_thread.start()
-    else:
-        print(f"🔌 Gateway WebSocket tunnel :{WS_PORT} is off (proxy transport)")
 
     # Auto-resume interrupted workflows (in background, after server starts)
     resume_thread = threading.Thread(target=_wf_auto_resume_on_startup, daemon=True, name="wf-auto-resume")

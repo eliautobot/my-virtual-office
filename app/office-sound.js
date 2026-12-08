@@ -2,10 +2,10 @@
 // World events are ephemeral: an inaudible event is discarded, never queued for later.
 (() => {
 'use strict';
-const storage='vo.office.sound.v1', defaults={master:100,effects:56,ambience:28,music:32,mute:false,play:true,alerts:false,editor:false};
+const storage='vo.office.sound.v1', defaults={master:100,officeVoices:100,chatVoice:100,effects:56,ambience:28,music:32,mute:false,play:true,alerts:false,editor:false};
 function read(){let raw={};try{raw=JSON.parse(localStorage.getItem(storage))||{}}catch{}const p={...defaults};for(const k in p){if(typeof raw[k]===typeof p[k])p[k]=typeof p[k]==='number'?Math.min(100,Math.max(0,raw[k])):raw[k]}return p}
 let prefs=read(),ctx,root,fx,air,score,owned=false,pending=false,release,activated=false,epoch=0,lastMic=false;
-const bank=new Map(),live=new Set(),beds=new Map(),busy=new Map(),mics=new Set();
+const bank=new Map(),live=new Set(),beds=new Map(),busy=new Map(),mics=new Set(),musicHolds=new Set();
 const master=()=>prefs.mute?0:prefs.master/100;
 const blocked=()=>document.hidden||!owned||!master()||mics.size>0||window.VOLifePaper?.replaying?.();
 function set(node,g){if(node&&node.gain.value!==g)node.gain.setTargetAtTime(g,ctx.currentTime,.024)}
@@ -55,7 +55,7 @@ function bed(name,p,vol){let b=beds.get(name);
  if(b.pan){b.pan.pan.value=p.pan;s.connect(b.pan);b.pan.connect(b.g)}else s.connect(b.g);
  b.g.gain.value=vol*p.gain;b.g.connect(air);s.onended=()=>{s.disconnect();b.pan?.disconnect();b.g.disconnect()};s.start()}).catch(()=>{if(beds.get(name)===b)beds.delete(name)})}
 let flash=-1,thunderAt=-1e5;
-function tick(){if(!ctx)return;for(const v of live)if(v.valid&&!v.valid())stop(v.s);if(!navigator.locks&&!document.hasFocus())owned=false;claim();mix();window.VOScore?.tick(ctx,score,!blocked()&&prefs.music>0);
+function tick(){if(!ctx)return;for(const v of live)if(v.valid&&!v.valid())stop(v.s);if(!navigator.locks&&!document.hasFocus())owned=false;claim();mix();window.VOScore?.tick(ctx,score,!blocked()&&prefs.music>0&&!musicHolds.size);
  if(blocked()||!prefs.ambience){for(const k of beds.keys())bed(k,null,0);return}
  const env=window.officeSoundEnv?.();if(!env)return;
  bed('room',middle,.20);const wet=({drizzle:.14,light_rain:.22,rain:.38,heavy_rain:.54,thunderstorm:.56,sleet:.17})[env.condition]||0;
@@ -67,5 +67,10 @@ function paint(){for(const el of document.querySelectorAll('#voSoundSettings [da
 document.addEventListener('DOMContentLoaded',paint);window.addEventListener('storage',e=>{if(!e.key||e.key===storage)setPrefs(read(),false)});
 document.addEventListener('input',e=>{const el=e.target;if(!el.matches?.('#voSoundSettings [data-sound]'))return;setPrefs({[el.dataset.sound]:el.type==='checkbox'?el.checked:Number(el.value)})});
 document.addEventListener('click',e=>{const action=e.target.closest?.('[data-sound-action]')?.dataset.soundAction;if(action==='focus')setPrefs({effects:15,ambience:10,music:12,play:false,alerts:false});if(action==='reset')setPrefs(defaults);if(action==='preview'){unlock();setTimeout(()=>cue('cup'),60)}});
-window.VOSound={cue,master,active:()=>!!ctx&&!blocked()&&prefs.effects>0, mic:(source,on)=>{on?mics.add(source):mics.delete(source);if(lastMic!==!!mics.size){lastMic=!!mics.size;clear();mix()}},inspect:()=>({owned,enabled:!!ctx&&!blocked(),state:ctx?.state,live:[...live].map(v=>v.name),beds:[...beds.keys()],prefs:{...prefs}})};
+window.VOSound={cue,master,
+ // Agents' voices, each on its own (0-1; General volume and Mute apply on top: voice.js voiceLevel): 'office' for those
+ // speaking around the office, 'chat' for the voice of the agent in the chat window.
+ voices:kind=>(kind==='office'?prefs.officeVoices:prefs.chatVoice)/100,
+ // An app playing its own music (Host-Caster: vo-apps.js) pauses the office's background music while it plays.
+ holdMusic:(source,on)=>{on?musicHolds.add(String(source)):musicHolds.delete(String(source))},active:()=>!!ctx&&!blocked()&&prefs.effects>0, mic:(source,on)=>{on?mics.add(source):mics.delete(source);if(lastMic!==!!mics.size){lastMic=!!mics.size;clear();mix()}},inspect:()=>({owned,enabled:!!ctx&&!blocked(),state:ctx?.state,live:[...live].map(v=>v.name),beds:[...beds.keys()],musicHolds:[...musicHolds],prefs:{...prefs}})};
 })();

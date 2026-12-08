@@ -19,10 +19,11 @@
 // titles — its own sessions' titles are the record (they follow its renaming, and a rename here goes to it); archive —
 // a chat archived on the provider (kept there, out of its lists); native — its own calls for its chat view (Hermes: its slash
 // commands as its Desktop runs them, its / and @ suggestions, side questions and background tasks); search — a web search
-// service for the agents' PC (docs/features/agent-pc.md §5)
+// service for the agents' PC (docs/features/agent-pc.md §5); permissions — the chat's own permission preset and mode, chosen in
+// the chat window as the provider's own app offers them (Codex: its /permissions presets and its Plan mode), set on its session
 export const CAPABILITIES = Object.freeze(['chat', 'sessions', 'models', 'effort', 'attachments', 'approvals', 'stop', 'taskProgress', 'presence', 'decisions', 'speak', 'listen',
   'agents', 'tools', 'context', 'questions', 'plan', 'commands', 'observe', 'settings', 'rewrite', 'media', 'queue', 'tasks', 'browser', 'phone', 'files',
-  'rewind', 'branch', 'titles', 'archive', 'native', 'search', 'computer', 'screen']);
+  'rewind', 'branch', 'titles', 'archive', 'native', 'search', 'computer', 'screen', 'permissions']);
 export const CONNECTION_KINDS = Object.freeze(['remote', 'host-process']);
 export const TRANSPORTS = Object.freeze(['network', 'process']);
 export const FIELD_TYPES = Object.freeze(['text', 'url', 'secret', 'select', 'number', 'path', 'boolean']);
@@ -200,10 +201,54 @@ export const BUILTIN_MANIFESTS = Object.freeze([
     computer: { where: 'machine', docs: false, ops: ['list', 'read', 'write', 'mkdir', 'remove'], writes: ['write', 'mkdir', 'remove'] },
   },
   {
-    id: 'codex', label: 'Codex', arrivesIn: 'WP2.6', transport: 'process', connectionKind: 'host-process',
-    official: 'Codex command-line interface (documented)',
-    fields: [f('binary', 'Command', 'path', { default: 'codex' }), f('home', 'Codex home', 'path', { default: '~/.codex' })],
-    capabilities: { ...ALL, models: true, attachments: false },
+    // Agent Providers (docs/CODEX_PROVIDER.md): the adapter is server/providers/codex/. It connects to a Codex app server as
+    // Codex's own apps do — this computer's background service (`codex app-server daemon`, which Codex's terminal app
+    // shares: a chat here and Codex in a terminal are the same live thread), another computer's over SSH (`codex app-server
+    // proxy`, as Codex's desktop app reaches a remote machine), or one listening on an address (WebSocket, with its
+    // capability token). Its agents: the general Codex agent and each Codex project. modes: who may add each (this
+    // computer and SSH run a program here: an administrator's, for the whole installation; an address may be a person's
+    // own when it is public). hostKey: the SSH computer's key, learnt on the first connection and required after.
+    // addressKeys: the settings that say which machine it is — another forgets the learnt host key. statusActions: what
+    // the connection page offers for a state (a changed host key: trust the new one, after the person confirms).
+    id: 'codex', label: 'Codex', transport: 'process', connectionKind: 'host-process', live: true,
+    modes: [{ id: 'local', connectionKind: 'host-process' }, { id: 'ssh', connectionKind: 'host-process' }, { id: 'websocket', connectionKind: 'remote' }],
+    menu: 'codex', menuWrite: ['account.login', 'account.loginCancel', 'account.logout', 'config.set', 'agents.create', 'agents.update', 'agents.delete', 'mcp.reload', 'ssh.forgetHostKey'],
+    addressKeys: ['mode', 'url', 'host', 'port', 'user', 'home', 'remoteHome'],
+    statusActions: { host_key_changed: { label: 'Trust its new host key', method: 'ssh.forgetHostKey',
+      confirm: 'Only do this if you know that computer was reinstalled or its SSH server changed. Its new key is learnt on the next connection and required after it.' } },
+    official: 'Codex app server JSON-RPC protocol v2 (codex app-server, as documented in openai/codex codex-rs/app-server): the background service\'s control socket (codex app-server daemon), codex app-server proxy over SSH, or its WebSocket listener with a capability token',
+    docs: 'https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md',
+    fields: [
+      f('mode', 'Where Codex runs', 'select', { options: ['local', 'ssh', 'websocket'], default: 'local',
+        labels: { local: 'This computer, directly (Codex\'s control socket)', ssh: 'Over SSH (another computer, or this one)', websocket: 'A Codex app server address' },
+        hint: 'Directly: the Codex installed where the office runs, through its control socket (an office in Docker needs it mounted). Over SSH: any computer you reach with SSH, as Codex\'s desktop app does — also this one from an office in Docker (127.0.0.1): nothing to mount, and Codex is started there whenever it is not running. An address: a Codex started with codex app-server --listen ws://…' }),
+      f('home', 'Codex home (optional)', 'path', { showIf: { mode: 'local' },
+        hint: 'Leave empty for Codex\'s own: CODEX_HOME, else ~/.codex. In Docker, mount it at the same path, together with the folder its socket link points to.' }),
+      f('binary', 'Codex program (optional)', 'path', { showIf: { mode: 'local' }, hint: 'Leave empty to find it: codex on the PATH, else Codex\'s standalone install in its home.' }),
+      f('host', 'Computer', 'text', { requiredIf: { mode: 'ssh' }, showIf: { mode: 'ssh' }, hint: 'Its SSH address: a host name, an IP address or a Tailscale name.' }),
+      f('user', 'User (optional)', 'text', { showIf: { mode: 'ssh' }, hint: 'The account Codex runs under there. Leave empty for SSH\'s default.' }),
+      f('port', 'SSH port', 'number', { default: 22, min: 1, max: 65535, showIf: { mode: 'ssh' } }),
+      f('key', 'SSH private key', 'secret', { requiredIf: { mode: 'ssh' }, showIf: { mode: 'ssh' },
+        hint: 'A key without a passphrase whose public half is in ~/.ssh/authorized_keys of that account. Kept sealed; it never leaves this server.' }),
+      f('remoteBinary', 'Codex program there (optional)', 'text', { showIf: { mode: 'ssh' }, hint: 'Leave empty to find it: codex on its PATH, else ~/.local/bin/codex.' }),
+      f('remoteHome', 'Codex home there (optional)', 'text', { showIf: { mode: 'ssh' }, hint: 'Leave empty for that account\'s own (~/.codex).' }),
+      f('start', 'Start Codex\'s background service when it isn\'t running', 'boolean', { default: true,
+        hint: 'As Codex\'s own app does (codex app-server daemon start). In Docker, "This computer" then starts it inside the office\'s container: switch this off when Codex runs on the host.' }),
+      f('url', 'App server address', 'url', { requiredIf: { mode: 'websocket' }, showIf: { mode: 'websocket' },
+        hint: 'Like ws://100.64.0.5:4500 (wss:// through a secure proxy): a Codex started with codex app-server --listen ws://0.0.0.0:4500 --ws-auth capability-token --ws-token-file <file>.' }),
+      f('token', 'Capability token', 'secret', { showIf: { mode: 'websocket' }, hint: 'The contents of the token file given to --ws-token-file there.' }),
+      f('folder', 'Folder for the Codex agent\'s chats (optional)', 'text', {
+        hint: 'Where the general Codex agent works when a chat starts, on the Codex computer. Leave empty for Codex\'s default. Each project agent works in its project\'s folder.' }),
+      f('agentName', 'Name of the general agent (optional)', 'text', { hint: 'What the general Codex agent is called in the office. Leave empty for "Codex · " and this connection\'s name.' }),
+      f('access', 'Access', 'select', { options: ['full', 'chat'], default: 'full', labels: { full: 'Full: chat and settings', chat: 'Chat only' },
+        hint: 'Full lets Codex\'s settings, projects, sign-in and the agents\' files be changed from here (each change is shown to you first). Chat only never changes them.' }),
+      f('hostKey', 'SSH host key', 'secret', { system: true, perAddress: true }),
+    ],
+    capabilities: { chat: true, sessions: true, models: true, effort: true, attachments: true, approvals: true, stop: true, presence: true,
+      agents: true, tools: true, context: true, questions: true, plan: true, commands: true, observe: true, settings: true, rewrite: false, queue: true, files: true,
+      rewind: true, branch: true, titles: true, archive: true, computer: true, permissions: true },
+    // (its own computer: the machine Codex runs on, through Codex's own file service — ./codex/files.js)
+    computer: { where: 'machine', docs: false, ops: ['list', 'read', 'write', 'mkdir', 'remove'], writes: ['write', 'mkdir', 'remove'] },
   },
   {
     id: 'claude-code', label: 'Claude Code', arrivesIn: 'WP2.7', transport: 'process', connectionKind: 'host-process',

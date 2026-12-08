@@ -18,7 +18,7 @@ the thinking dots (`_chatMsgInProgress`); the bubble fades/minimises as before. 
 - Hermes / Codex / Claude Code: the office's own provider history (`get_provider_agent_messages`).
 - Communication events (agent-to-agent) merged in.
 
-## 0.12 with the layer on (VO_PROVIDER_LAYER=1, the default)
+## 0.12 with the layer on (every office since 0.15)
 
 Same `/agent-chat` code, but:
 1. OpenClaw 2026.11 keeps sessions in SQLite: `agents/<id>/sessions/sessions.json` and live `<uuid>.jsonl`
@@ -32,7 +32,7 @@ Same `/agent-chat` code, but:
    run started on Telegram, the CLI or a schedule never shows its words, tools or answer anywhere in the office.
 4. Nothing turns those bus events into bubble messages: presence (desk ring, task line) uses them, the bubbles do not.
 
-## With the layer off (VO_PROVIDER_LAYER=0)
+## With the layer off (VO_PROVIDER_LAYER=0, removed in 0.15)
 
 The 0.10 Python paths: same as 0.9 for Hermes/Codex/Claude Code; OpenClaw still reads the transcript files, which an
 OpenClaw 2026.11 gateway no longer writes (gap 1 applies there too).

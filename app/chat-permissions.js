@@ -1,13 +1,12 @@
 /*
  * Virtual Office chat: the Permissions picker (v0.13.1).
  *
- * Codex and Claude Code agents are started by the office itself, so the office decides how much they may do.
+ * Claude Code agents are started by the office itself, so the office decides how much they may do.
  * This button in the model bar lets the owner pick it per agent, like the native apps' approval modes:
- * Codex: Read only (when its sandbox works here) / Ask first / Full access; Claude Code: Read only /
- * Plan only / Edit files / Full access. The list, the current mode and whether this browser may change it come
+ * Claude Code: Read only / Plan only / Edit files / Full access. The list, the current mode and whether this browser may change it come
  * from `GET /api/agent-permissions?kind&agent`; a choice is posted to `/api/agent-permissions` and applies from
- * the agent's next message. Full access asks for a confirmation first. OpenClaw and Hermes agents get no button:
- * their permissions live in their own gateway. No fetch here (the window passes load / save), so the file runs
+ * the agent's next message. Full access asks for a confirmation first. OpenClaw, Hermes and Codex agents get no button
+ * here: their permissions live in their own gateway or app server. No fetch here (the window passes load / save), so the file runs
  * under linkedom in Node tests.
  */
 (function initChatPermissions(root, factory) {
@@ -17,9 +16,9 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function chatPermissionsFactory() {
   'use strict';
 
-  const KINDS = ['codex', 'claude-code'];
+  const KINDS = ['claude-code'];
   const ICONS = { 'read-only': '\u{1F441}', plan: '\u{1F4DD}', ask: '✋', edits: '✏️', full: '⚠️' };
-  const PROVIDER = { codex: 'Codex', 'claude-code': 'Claude Code' };
+  const PROVIDER = { 'claude-code': 'Claude Code' };
 
   function el(doc, tag, className, text) {
     const node = doc.createElement(tag);
@@ -190,7 +189,7 @@
 
     return {
       el: btn,
-      /** The chat's agent: 'codex' / 'claude-code' show the button (other kinds hide it). */
+      /** The chat's agent: 'claude-code' shows the button (other kinds hide it). */
       setAgent(kind, agent) {
         const k = KINDS.includes(kind) ? kind : '';
         const a = String(agent || '');

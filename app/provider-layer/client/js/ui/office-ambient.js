@@ -3,7 +3,7 @@
 import { auth } from '../core/auth.js';
 import { bus } from '../core/state.js';
 import { policy, capSpeech } from './office-voice-policy.js';
-import { audioCtx, Player, speak, options } from './voice.js';
+import { audioCtx, Player, speak, options, voiceLevel } from './voice.js';
 
 export function initAmbient(app, officeIdFor, net) {
   const active=new Map(), pending=[], seen=new Set();
@@ -11,7 +11,8 @@ export function initAmbient(app, officeIdFor, net) {
   // voices. Own that output for a whole reply, not just one sentence or part.
   let browserTail=Promise.resolve();
   const position=a=>window.voVoicePosition?.(officeIdFor(a));
-  const enabled=()=>policy().controls && policy().ambient && auth.can('chat.use') && !document.hidden;
+  // (Settings → Sound's Office voices at 0, or Mute: no speech around the office at all, so none is asked for)
+  const enabled=()=>policy().controls && policy().ambient && auth.can('chat.use') && !document.hidden && voiceLevel('office')>0;
   const subscribe=()=>net.send({t:'voice.floor',on:!!enabled()});
   bus.on('net',up=>{if(up)subscribe();});
   bus.on('auth',subscribe);
@@ -31,6 +32,9 @@ export function initAmbient(app, officeIdFor, net) {
     else pump(); // Changing modes never cuts off a reply that already started.
   });
   bus.on('voice:foreground',stop);
+  // Office voices turned down to 0 (or back up): stop now and leave the voice floor, or join it again
+  let officeOn=voiceLevel('office')>0;
+  window.addEventListener('vo:office-volume',()=>{const on=voiceLevel('office')>0;if(on===officeOn)return;officeOn=on;subscribe();silenceIfNeeded();});
   // Unlock Web Audio inside a real interaction without opening the microphone.
   const unlock=()=>{if(enabled())audioCtx();};
   document.addEventListener('pointerdown',unlock,{passive:true});
@@ -43,7 +47,7 @@ export function initAmbient(app, officeIdFor, net) {
       if(i<0)return;
       const [{m,done}]=pending.splice(i,1);
       if(!position(m.agent)||app.chat.voiceBusy()){done();continue;}
-      const c={abort:new AbortController(),player:new Player(m.agent)};
+      const c={abort:new AbortController(),player:new Player(m.agent,{kind:'office'})};
       active.set(m.agent,c);
       play(m,c).finally(()=>{active.delete(m.agent);done();pump();});
     }

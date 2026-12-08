@@ -67,6 +67,7 @@
 .ap-pill.ok { background: color-mix(in srgb, var(--good, #34d399) 16%, transparent); } .ap-pill.ok i { background: var(--good, #34d399); }
 .ap-pill.busy i { background: var(--vo-info, #38bdf8); animation: ap-pulse 1.2s ease-in-out infinite; }
 .ap-pill.wait { background: color-mix(in srgb, var(--warn, #e0a83a) 18%, transparent); } .ap-pill.wait i { background: var(--warn, #e0a83a); }
+.ap-pill.off i { background: var(--dim); }
 .ap-pill.bad { background: color-mix(in srgb, var(--bad, #f87171) 16%, transparent); } .ap-pill.bad i { background: var(--bad, #f87171); }
 .ap-card { border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin: 4px 0 14px; background: color-mix(in srgb, var(--bg2) 70%, transparent); }
 .ap-card h4 { margin-bottom: 4px; }
@@ -87,6 +88,25 @@
 .ap-form { max-width: 620px; }
 .ap-form label { display: flex; flex-direction: column; gap: 4px; }
 .ap-form small.hint { font-weight: 400; }
+/* (VO) the office's own provider settings (office-settings.js): a built-in provider's page, OpenClaw's and Hermes'
+   office-wide settings folded under a connection, an older Hermes API-server connection's row */
+.os-form { max-width: 620px; display: flex; flex-direction: column; gap: 12px; }
+.os-sec { border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px 12px; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.os-sec legend { padding: 0 6px; font-weight: 700; font-size: 13px; }
+.os-sec > p.hint { margin: 0; }
+.os-f { display: flex; flex-direction: column; gap: 4px; }
+.os-f.check { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px; }
+.os-f.check small.hint { flex-basis: 100%; }
+.os-f small.hint { font-weight: 400; }
+.os-msg:empty { display: none; }
+.os-msg.bad { color: var(--bad, #f87171); }
+.os-msg.good { color: var(--good, #34d399); }
+.ap-office-page { display: flex; flex-direction: column; gap: 8px; }
+.ap-office-card:empty { display: none; }
+.ap-office-fold { margin-top: 18px; padding-top: 10px; border-top: 1px solid var(--line); }
+.ap-office-fold > summary { cursor: pointer; font-weight: 600; padding: 4px 2px; }
+.ap-office-host { margin-top: 10px; }
+.ap-hapi-form:empty { display: none; }
 .ap-kinds { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
 .ap-kind { padding: 10px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg2); color: inherit; font: inherit; cursor: pointer; }
 .ap-kind.on { border-color: color-mix(in srgb, var(--ac) 60%, var(--line)); background: color-mix(in srgb, var(--ac) 14%, var(--bg2)); }
@@ -191,3 +211,8 @@
 .ap-decl b { display: block; font-size: 12px; color: var(--dim); font-weight: 600; }
 /* (VO) the window itself takes focus when it opens (Escape and Tab start inside it): no ring around the whole window */
 .ap:focus { outline: none; }
+/* Codex's sub-menu (ui/providers/codex.js): a usage limit's bar, a sign-in code to type on another device */
+.op-bar { height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--line) 70%, transparent); overflow: hidden; margin: 2px 0 8px; }
+.op-bar > i { display: block; height: 100%; background: var(--ac); }
+.op-code { font: 600 1.5rem/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .12em; margin: 6px 0; }
+.ap-card .op-err, .ap-card.op-err { color: var(--bad); }

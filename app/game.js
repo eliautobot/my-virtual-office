@@ -17401,7 +17401,7 @@ function _runAgentCharacterAction(agent, action) {
 // provider's own display name from the roster, else a title-cased kind;
 // they are never mislabelled as OpenClaw.
 var PROVIDER_KIND_LABELS = {
-    'openclaw': 'OpenClaw', 'hermes': 'Hermes', 'codex': 'Codex CLI', 'claude-code': 'Claude Code',
+    'openclaw': 'OpenClaw', 'hermes': 'Hermes', 'codex': 'Codex', 'claude-code': 'Claude Code',
     'opencode': 'OpenCode', 'antigravity': 'Antigravity', 'acp': 'ACP', 'builtin': 'Built-in', 'built-in': 'Built-in'
 };
 function _providerKindDisplay(providerKind, agent) {
@@ -18121,7 +18121,7 @@ function _renderAgentWorkspaceSettings(data) {
             var can = _agentWorkspace.can || {};
             var conn = can.connection || {};
             var manageLink = can.manage && can.access === 'full' && conn.id
-                ? ' <a href="/providers.html?provider=' + encodeURIComponent(can.kind || agent.providerKind || 'hermes') + '&amp;connection=' + encodeURIComponent(conn.id) + '" target="_blank" rel="noopener">Change the default in Agent Providers</a>'
+                ? ' <a href="/?agent-providers=' + encodeURIComponent(can.kind || agent.providerKind || 'hermes') + '&amp;connection=' + encodeURIComponent(conn.id) + '" data-ap-manage="' + escAttr(can.kind || agent.providerKind || 'hermes') + '" data-ap-connection="' + escAttr(conn.id) + '">Change the default in Agent Providers</a>'
                 : '';
             modelControl += '<div class="agent-workspace-settings-span agent-workspace-meta" data-aw-model-note>Each chat can switch model from the chat window.' + manageLink + '</div>';
         }
@@ -25478,8 +25478,10 @@ window.addEventListener('vo:graphics-change', function() { _mmGraphicsSync(); })
     });
 })();
 
-// Settings > Connections: a read-only summary of the OpenClaw and Hermes rows of
-// Agent Providers (providers.html owns adding, editing, sign-in and testing).
+// Settings > Connections: a read-only summary of the OpenClaw, Hermes and Codex rows of
+// Agent Providers (its window owns adding, editing, sign-in, testing and every provider's settings).
+var _MM_AP_KINDS = ['openclaw', 'hermes', 'codex'];
+var _MM_AP_LABELS = { openclaw: 'OpenClaw', hermes: 'Hermes', codex: 'Codex' };
 var _MM_AP_STATE_WORDS = { connected: 'Connected', connecting: 'Connecting...', checking: 'Checking...', pairing: 'Waiting for approval', error: 'Needs attention', offline: 'Offline', off: 'Switched off' };
 
 function _mmProviderStateOf(row) {
@@ -25511,7 +25513,7 @@ function _mmRenderProviderSummary(kind, rows, message) {
         return;
     }
     if (!rows.length) {
-        line('info', kind === 'openclaw' ? 'No OpenClaw connection yet.' : 'No Hermes connection yet.');
+        line('info', 'No ' + (_MM_AP_LABELS[kind] || kind) + ' connection yet.');
         return;
     }
     rows.forEach(function(row) {
@@ -25527,7 +25529,7 @@ function _mmRenderProviderSummary(kind, rows, message) {
 }
 
 function _mmLoadProviderSummary() {
-    ['openclaw', 'hermes'].forEach(function(kind) {
+    _MM_AP_KINDS.forEach(function(kind) {
         var box = document.getElementById('mm-ap-' + kind + '-list');
         if (box) box.innerHTML = '<div class="mm-status info">Loading connections…</div>';
     });
@@ -25537,16 +25539,16 @@ function _mmLoadProviderSummary() {
         return r.json();
     }).then(function(d) {
         if (d && d.missing) {
-            ['openclaw', 'hermes'].forEach(function(kind) { _mmRenderProviderSummary(kind, [], 'Agent Providers is not available on this server. Open provider settings instead.'); });
+            _MM_AP_KINDS.forEach(function(kind) { _mmRenderProviderSummary(kind, [], 'Agent Providers is not available on this server (the provider layer is not running).'); });
             return;
         }
         var rows = (d && Array.isArray(d.providers)) ? d.providers : [];
-        ['openclaw', 'hermes'].forEach(function(kind) {
+        _MM_AP_KINDS.forEach(function(kind) {
             _mmRenderProviderSummary(kind, rows.filter(function(row) { return row && row.kind === kind; }), '');
         });
     }).catch(function(e) {
         var message = 'Could not read the connections (' + ((e && e.message) || 'network error') + ').';
-        ['openclaw', 'hermes'].forEach(function(kind) { _mmRenderProviderSummary(kind, [], message); });
+        _MM_AP_KINDS.forEach(function(kind) { _mmRenderProviderSummary(kind, [], message); });
     });
 }
 
@@ -25714,7 +25716,7 @@ function mmSaveSettings() {
     if (typeof _markSceneDirty === 'function') _markSceneDirty();   // the night light map keys on the look
 
     // Build server config. OpenClaw and Hermes connections are saved by Agent
-    // Providers (providers.html); this form only posts the Hermes switch and bridge.
+    // Providers (its window); this form only posts the Hermes switch and bridge.
     var config = {};
     var _hCb = document.getElementById('mm-hermes-enable');
     if (_hCb && changed.hermes) {
@@ -29060,9 +29062,7 @@ function showProviderManagedSkills(agentKey, message) {
     note.className = 'mm-hint';
     note.textContent = (message || 'This agent\'s skills are kept by its provider, in Agent Providers.') + ' ';
     var link = document.createElement('a');
-    link.href = '/providers.html?provider=openclaw';
-    link.target = '_blank';
-    link.rel = 'noopener';
+    link.href = '/?agent-providers=openclaw';
     link.setAttribute('data-ap-manage', 'openclaw');
     link.textContent = 'Open Agent Providers';
     note.appendChild(link);
