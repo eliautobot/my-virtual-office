@@ -1008,7 +1008,9 @@ var FURNITURE_MANIFEST = {
     // hosts sit in profile (90 / 270) or with their backs to the room (180).
     radioStudio:   { bounds: { w: 200, h: 130, ox: 0, oy: 0 },  // derived from projection: 0,-59 to 200,71
         module: 'radio', unique: true, solid: true, rotatable: true, flat: true, action: 'radio',
-        footprint: [[8, 0, 184, 6], [0, 8, 16, 12], [184, 8, 16, 12], [22, 45, 156, 26]],
+        // backdrop, speakers, desk, and the hosts' area between backdrop and desk (the chairs): nobody walks or stands
+        // in there but a host on the way to or from a seat, round a desk end (each seat's approach: radio-studio.js)
+        footprint: [[8, 0, 184, 6], [0, 8, 16, 12], [184, 8, 16, 12], [22, 45, 156, 26], [16, 6, 168, 39]],
         projection: { class: 'low', views: { 0: 'front', 90: 'side', 180: 'back', 270: 'side' }, parts: [
             // a low desk with upright pieces behind it: the backdrop is a thin panel (a screen's front elevation, its 6 px
             // top inside the sign's box), the ON AIR sign stands on it; floor speakers of 1.1 m (31 px)
@@ -1271,7 +1273,7 @@ function _worldSeats() {
             return;
         }
         _itemSeatsWorld(it).forEach(function(s) {  // hx, hy, facing: the seated volume (volumes)
-            if (s.kind === 'meeting' || s.kind === 'studio') out.push({ x: s.x, y: s.y, fx: s.x, fy: s.y, item: it, kind: s.kind, hx: s.hx, hy: s.hy, facing: s.facing });
+            if (s.kind === 'meeting' || s.kind === 'studio') out.push({ x: s.x, y: s.y, fx: s.x, fy: s.y, item: it, kind: s.kind, hx: s.hx, hy: s.hy, facing: s.facing, approach: s.approach || null });
             else out.push({ x: s.hx, y: s.hy, fx: s.x, fy: s.y, item: it, kind: s.kind, hx: s.hx, hy: s.hy, facing: s.facing });
         });
     });
@@ -1384,7 +1386,7 @@ function _worldPlace(p) {
 function _worldStepOk(p, nx, ny) {
     var r = _feetIn(nx, ny);
     if (!r || _feetIn(p.x, p.y)) return true;
-    var g = p._seatGoal;
+    var g = p._seatGoal || (_worldSeatAt(p.targetX, p.targetY, 0) ? { x: p.targetX, y: p.targetY } : null);  // (v0.16: a seat with an approach)
     return !!g && g.x > r.x + 1 && g.x < r.x + r.w - 1 && g.y > r.y + 1 && g.y < r.y + r.h - 1;
 }
 // A person leaving a seat stands up on its floor point first.
@@ -1509,6 +1511,8 @@ function _worldTuckOk(p, fp) {
         var t = s[i];
         if (t.item !== fp.item || !(t.fx > fp.x && t.fx < fp.x + fp.w && t.fy > fp.y && t.fy < fp.y + fp.h)) continue;
         if (Math.abs(p.x - t.fx) <= 30 && Math.abs(p.y - t.fy) <= 30) return true;
+        // a seat reached by its approach (the radio studio): walking it in, to that seat or away from it
+        if (t.approach && ((p.targetX === t.fx && p.targetY === t.fy) || (p._pathStart && p._pathStart.x === t.fx && p._pathStart.y === t.fy))) return true;
     }
     return false;
 }
@@ -5344,7 +5348,8 @@ function _itemSeatsWorld(item) {
         _meetingSeats(item).forEach(function(s, i) { if (s.kind) out.push({ id: 'm' + i, kind: 'meeting', x: s.x, y: s.y, hx: s.hx, hy: s.hy, facing: s.kind === 'top' ? 'down' : s.kind === 'near' ? 'up' : s.kind === 'left' ? 'right' : 'left' }); });
     } else if (item.type === 'radioStudio' && window.VORadioStudio) {
         // v0.16: the studio's host seats, the meeting table's seat model (the walk ends at the stop behind the chair)
-        window.VORadioStudio.seats(item).forEach(function(s) { out.push({ id: 'r' + s.i, kind: 'studio', x: s.x, y: s.y, hx: s.hx, hy: s.hy, facing: s.kind === 'top' ? 'down' : s.kind === 'near' ? 'up' : s.kind === 'left' ? 'right' : 'left' }); });
+        // (the seats are inside the piece's footprint, the hosts' area: tucked, reached by their approach, round a desk end)
+        window.VORadioStudio.seats(item).forEach(function(s) { out.push({ id: 'r' + s.i, kind: 'studio', x: s.x, y: s.y, hx: s.hx, hy: s.hy, facing: s.kind === 'top' ? 'down' : s.kind === 'near' ? 'up' : s.kind === 'left' ? 'right' : 'left', tuck: true, approach: s.approach }); });
     } else {
         var rot = _manifestRot(item);
         (m.seats || []).forEach(function(se) {
@@ -12198,7 +12203,15 @@ function _fpLineClear(ax, ay, bx, by, ends) {
         var inA = function(x, y, k) { return x > r.x + k && x < r.x + r.w - k && y > r.y + k && y < r.y + r.h - k; };
         if ((startA && inA(ax, ay, 1)) || (startB && inA(bx, by, 1))) continue;
         var tk = endB && !startB && inA(bx, by, 1) && _worldTuckOf(bx, by, r.item) ? [bx, by] : endA && !startA && inA(ax, ay, 1) && _worldTuckOf(ax, ay, r.item) ? [ax, ay] : null;
-        if (tk) { var q = _tuckRest(r, tk[0], tk[1]); if (_segHitsRect(ax, ay, bx, by, q.x, q.y, q.w, q.h)) return false; continue; }
+        if (tk) {
+            var ap = _worldApproachOf(tk[0], tk[1], r.item);
+            if (ap) {   // v0.16: only from its lane point (the walk came in round the desk end)
+                var o = tk[0] === bx && tk[1] === by ? [ax, ay] : [bx, by];
+                if (Math.abs(o[0] - ap.lane.x) > 0.5 || Math.abs(o[1] - ap.lane.y) > 0.5) return false;
+                continue;
+            }
+            var q = _tuckRest(r, tk[0], tk[1]); if (_segHitsRect(ax, ay, bx, by, q.x, q.y, q.w, q.h)) return false; continue;
+        }
         var p = (endA && inA(ax, ay, -P)) || (endB && inA(bx, by, -P)) ? -1 : P;
         if (_segHitsRect(ax, ay, bx, by, r.x - p, r.y - p, r.w + 2 * p, r.h + 2 * p)) return false;
     }
@@ -12206,6 +12219,13 @@ function _fpLineClear(ax, ay, bx, by, ends) {
 }
 function _worldTuckOf(x, y, item) {
     return _worldSeats().some(function(s) { return s.item === item && s.fx === x && s.fy === y; });
+}
+// v0.16: the approach of a seat deep inside its piece (the radio studio's hosts' area): {door, lane} or null. The walk
+// goes to the door (free floor by a desk end), along the lane inside the piece, then to the seat; leaving, the reverse.
+function _worldApproachOf(x, y, item) {
+    var s = _worldSeats();
+    for (var i = 0; i < s.length; i++) if (s[i].approach && s[i].fx === x && s[i].fy === y && (!item || s[i].item === item)) return s[i].approach;
+    return null;
 }
 // A tucked floor point (x, y) in footprint r: the side it is entered from
 // (the nearest edge), the rest of r beyond the point, and the door just outside.
@@ -12223,6 +12243,8 @@ function _tuckRest(r, x, y) {
 function _worldTuckDoor(x, y) {
     var r = _feetIn(x, y);
     if (!r || !_worldTuckOf(x, y, r.item)) return null;
+    var ap = _worldApproachOf(x, y, r.item);
+    if (ap) return { x: ap.door.x, y: ap.door.y, lane: { x: ap.lane.x, y: ap.lane.y } };
     var s = _tuckSide(r, x, y), k = WALK_PAD + 3;
     return s === 'top' ? { x: x, y: r.y - k } : s === 'bottom' ? { x: x, y: r.y + r.h + k } : s === 'left' ? { x: r.x - k, y: y } : { x: r.x + r.w + k, y: y };
 }
@@ -12270,7 +12292,9 @@ function _fineWalk(sx, sy, ex, ey) {
     var M = _walkMask(), C = WALK_CELL, cols = M.cols, rows = M.rows, m = M.m, n = cols * rows;
     var cellOf = function(x, y) { return Math.max(0, Math.min(rows - 1, Math.floor(y / C))) * cols + Math.max(0, Math.min(cols - 1, Math.floor(x / C))); };
     var door = _worldTuckDoor(ex, ey); // a tucked seat: walk to its side, then step in
-    var s = cellOf(sx, sy), e = door ? cellOf(door.x, door.y) : cellOf(ex, ey);
+    var sdoor = _worldTuckDoor(sx, sy); // leaving a seat with an approach (v0.16): out along its lane to its door first
+    if (sdoor && !sdoor.lane) sdoor = null;
+    var s = sdoor ? cellOf(sdoor.x, sdoor.y) : cellOf(sx, sy), e = door ? cellOf(door.x, door.y) : cellOf(ex, ey);
     // Buffers kept between walks; a cell counts only when stamped with this run (no per-walk fills).
     var B = _wr.fbuf;
     if (!B || B.n !== n) B = _wr.fbuf = { n: n, g: new Float32Array(n), from: new Int32Array(n), seen: new Uint32Array(n), done: new Uint32Array(n), run: 0 };
@@ -12330,8 +12354,10 @@ function _fineWalk(sx, sy, ex, ey) {
     if (reached) {
         var last = door ? { x: door.x, y: door.y } : { x: ex, y: ey };
         if (pts.length) pts[pts.length - 1] = last; else pts.push(last);
+        if (door && door.lane) pts.push({ x: door.lane.x, y: door.lane.y });
         if (door) pts.push({ x: ex, y: ey });
     }
+    if (sdoor) pts.unshift({ x: sdoor.lane.x, y: sdoor.lane.y }, { x: sdoor.x, y: sdoor.y });
     // Smooth: from each point to the farthest point in plain sight (walls + footprints).
     var out = [], ax = sx, ay = sy, i = 0;
     while (i < pts.length) {
@@ -24537,13 +24563,19 @@ function _useSpaces(item) {
     var label = _furnitureLabel(item.type), out = [], plan = null;
     var lower = label.replace(/\b([A-Z])(?=[a-z])/g, function(ch) { return ch.toLowerCase(); });
     ((m.projection && m.projection.parts) || []).forEach(function(p) { if (p.seat) plan = _planAt(p, _manifestRot(item)); });
+    // v0.16: a seat reached by its approach (the radio studio) is inside the piece's footprint (its hosts' area): its
+    // spaces too, guarded by that footprint like a tucked chair
+    var inFp = function(s) { var f = _itemFootprints(item); for (var i = 0; i < f.length; i++) if (s.x > f[i].x && s.x < f[i].x + f[i].w && s.y > f[i].y && s.y < f[i].y + f[i].h) return f[i]; return null; };
+    var clipTo = function(r, f) { var x0 = Math.max(r.x, f.x), y0 = Math.max(r.y, f.y); return { x: x0, y: y0, w: Math.max(1, Math.min(r.x + r.w, f.x + f.w) - x0), h: Math.max(1, Math.min(r.y + r.h, f.y + f.h) - y0) }; };
     _itemSeatsWorld(item).forEach(function(s) {
         var desk = _isDeskType(item.type), x0 = Math.min(s.x, s.hx) - 6, y0 = Math.min(s.y, s.hy) - 6;
         var chair = plan ? _turnLocalRect(item, plan) : { x: x0, y: y0, w: Math.max(s.x, s.hx) + 6 - x0, h: Math.max(s.y, s.hy) + 6 - y0 };
         var what = desk ? 'the chair of ' + label : (s.kind === 'meeting' ? 'a chair of ' : 'a seat of ') + label;
         var own = desk ? 'its chair' : (s.kind === 'meeting' ? 'one of its chairs' : 'one of its seats');
+        var feetR = _useFeet(s.x, s.y), host = s.approach ? inFp(s) : null;
+        if (host) { chair = clipTo(chair, host); feetR = clipTo(feetR, host); }
         out.push({ rect: chair, x: s.x, y: s.y, verb: 'Blocks', what: what, own: own });
-        out.push({ rect: _useFeet(s.x, s.y), feet: true, held: s.x === s.hx && s.y === s.hy, x: s.x, y: s.y, verb: 'Blocks', what: what, own: own,
+        out.push({ rect: feetR, feet: true, held: s.x === s.hx && s.y === s.hy, x: s.x, y: s.y, verb: 'Blocks', what: what, own: own,
             face: s.facing, fx: s.hx, fy: s.hy });
     });
     var soft = (m.stand || []).filter(function(st) { return st.soft; }).map(function(st) { return st.id; });

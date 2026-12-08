@@ -97,8 +97,8 @@ line-up (lead first, up to four) appears in the office as people in their own co
   seconds and are idle (a moment between two songs keeps them seated).
 - **Talking:** the host who speaks leans to the mic with a soft glow and holds a headphone cup. A bubble with its
   name, ON AIR and the line hangs over the desk.
-- **Off air:** they live in the office like the agents (idle trips, coffee, the couch), so they dance with everyone
-  when music plays.
+- **Off air:** they live in the office like the agents (idle trips, coffee, the couch), so they dance now and then
+  with everyone when music plays.
 - **Line-up changes:** a new station or a changed line-up walks the old hosts out and the new ones in.
 
 Hosts are not agents. They are never in the roster, chat, meetings, projects, XP, licence counts, dashboard
@@ -126,6 +126,10 @@ too). The rest of the app's routes stay closed to agents' tokens.
 - coloured light pools in the mood of the music sit on the floor (amber for mellow, pink and cyan for dance, red and
   white for rock). For dance, groove, rock and Latin the spot lights sweep on the beat, and a drop flashes them white
   for a bar.
+
+The studio is solid like any furniture: the desk, the backdrop, the speakers and the hosts' area between them.
+Nobody walks through it or stands in it. A host reaches its seat round the nearer desk end (the seat's approach)
+and leaves the same way.
 
 The ON AIR light is lit while a host talks. With nothing playing the studio is quiet. With Calm mode or reduced
 motion the lights stay still: no sweep, no flash, no pump. Dancing is in
@@ -189,10 +193,13 @@ model) and the bones in `app/stack/stack-chars.js`.
   - `tests/test_radio_hosts_store.py`: the hosts' looks store and its routes.
 - Radio Studio in real Chrome. `tests/test_radio_browser.mjs` runs the 2D runs of the three below with the suite and
   skips without playwright-core.
-  - `PLAYWRIGHT_CORE_PATH=... node tests/radio/browser.mjs [2d|3d|all]`: against Host-Caster's test double
+  - `PLAYWRIGHT_CORE_PATH=... node tests/radio/browser.mjs [2d|3d|all|path]`: against Host-Caster's test double
     (`tests/radio/fake-hostcaster.html`). Covers hosts by account, seating, the bubble, line-up changes, dancing by
     style, working agents nodding, meetings, Calm and reduced motion, one studio per office, clicks, Agent Studio
-    looks, and frame time with 25 dancers.
+    looks, and frame time with 25 dancers. At every rotation it also checks that planned walks never cross the studio,
+    that no goal lands in it, that the seats are reached by their approach, and that live walkers go round it.
+  - `PLAYWRIGHT_CORE_PATH=... node tests/radio/dance-sim.mjs [minutes]`: how much the office dances per Office life
+    setting, on a virtual clock (see OFFICE-LIFE.md).
   - `PLAYWRIGHT_CORE_PATH=... node tests/radio/realbundle.mjs [2d|3d]`: the same office with the real copy in
     `app/apps/hostcaster/bundle`. A 128 BPM song made by the test is played in it; the test checks the status, no
     hosts without an account, groove locking at 128, dancing, the stop message, and `open`.

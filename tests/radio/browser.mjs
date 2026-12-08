@@ -9,7 +9,7 @@
 //   nobody in a meeting; Calm / reduced motion subtle only; one studio per office (placed in the editor, refused twice,
 //   saved and reloaded, refused from a layout); clicks open Host-Caster (station / host); Agent Studio saves a host's
 //   look; no page errors; frame time with 25 dancers; the same in 3D (figures, bones, the studio model, clicks).
-//   PLAYWRIGHT_CORE_PATH=... node tests/radio/browser.mjs [2d|3d|all]
+//   PLAYWRIGHT_CORE_PATH=... node tests/radio/browser.mjs [2d|3d|all|path]
 // Skips without playwright-core or Chrome.
 import { loadPlaywright, findChrome, openOffice, hcFrame, makeWorld, testLayout, onAir, HOSTS, STATION, checker } from './lib.mjs';
 import { gpuArgs } from '../../tools/radio-reel/gpu.mjs';
@@ -135,7 +135,9 @@ async function hostsFlow(graphics) {
 
 async function danceFlow(graphics) {
   const tag = '[' + graphics + '] ';
-  const world = makeWorld({ agents: 25 });
+  // the club (Office life > Dancing to the radio: Party): every free person dances, so the styles, the drop and the
+  // frame time can be seen; the default (Now and then) is measured by tests/radio/dance-sim.mjs
+  const world = makeWorld({ agents: 25, dancing: 'party' });
   ['a0', 'a1', 'a2'].forEach((k) => { world.status[k] = { state: 'working', task: 'Busy' }; });
   const { page, errors, ctx } = await openOffice(browser, { world, graphics });
   try {
@@ -202,7 +204,7 @@ async function danceFlow(graphics) {
 
 async function stillFlow() {
   // reduced motion: subtle moves only, no circle, no trips, no drop jumps
-  const world = makeWorld({ agents: 12 });
+  const world = makeWorld({ agents: 12, dancing: 'party' });
   const { page, errors, ctx } = await openOffice(browser, { world, graphics: '2d', reducedMotion: true });
   try {
     const f = await hcFrame(page);
@@ -272,6 +274,99 @@ async function editorFlow() {
   } finally { await ctx.close(); }
 }
 
+// The studio is an obstacle like any furniture (desk, backdrop, speakers and the hosts' area between them): at every
+// turn, planned walks across the office never cross it, no goal (idle, wander, dance, circle, pets, Office life) lands
+// in it, the seats are reached only by their approach round a desk end, and live agents walking past go round it
+// (every simulation step recorded) while a host walks to its seat.
+async function pathFlow(graphics) {
+  const tag = '[' + graphics + '] ';
+  const PLACES = { 0: [880, 190], 90: [980, 300], 180: [980, 360], 270: [880, 520] };
+  for (const rot of [0, 90, 180, 270]) {
+    const world = makeWorld({ agents: 6, studioAt: PLACES[rot], studioRot: rot });
+    const { page, errors, ctx } = await openOffice(browser, { world, graphics });
+    try {
+      if (graphics === '3d') await wait(page, () => window.VOStack && window.VOStack.on && window.VOStack.on(), null, 30000);
+      const r = await page.evaluate(() => {
+        const it = window.VORadioStudio.studioItem(), fps = _itemFootprints(it), out = { fps: fps.length };
+        const plan = fps.reduce((u, f) => ({ x0: Math.min(u.x0, f.x), y0: Math.min(u.y0, f.y), x1: Math.max(u.x1, f.x + f.w), y1: Math.max(u.y1, f.y + f.h) }), { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 });
+        const cross = (ax, ay, bx, by, list) => list.some((f) => _segHitsRect(ax, ay, bx, by, f.x + 1, f.y + 1, f.w - 2, f.h - 2));
+        const inside = (x, y) => fps.some((f) => x > f.x + 1 && x < f.x + f.w - 1 && y > f.y + 1 && y < f.y + f.h - 1);
+        let seed = 5; const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 2 ** 32);
+        const near = () => { for (let t = 0; t < 60; t++) { const x = plan.x0 - 160 + rnd() * (plan.x1 - plan.x0 + 320), y = plan.y0 - 120 + rnd() * (plan.y1 - plan.y0 + 240); if (_worldFloorOk(x, y)) return { x: Math.round(x), y: Math.round(y) }; } return null; };
+        out.walks = 0; out.crossing = 0;
+        for (let i = 0; i < 300; i++) {
+          const a = near(), b = near(); if (!a || !b) continue;
+          for (const p of [planWalk(a.x, a.y, b.x, b.y), _fineWalk(a.x, a.y, b.x, b.y)]) {
+            if (!p || !p.length || p.partial) continue;
+            out.walks++;
+            let x = a.x, y = a.y; for (const q of p) { if (cross(x, y, q.x, q.y, fps)) { out.crossing++; break; } x = q.x; y = q.y; }
+          }
+        }
+        // goals of every kind near it: never inside
+        out.goals = 0; out.goalsInside = 0;
+        for (let i = 0; i < 300; i++) {
+          const gx = plan.x0 + rnd() * (plan.x1 - plan.x0), gy = plan.y0 + rnd() * (plan.y1 - plan.y0);
+          const gs = [_worldNear(gx, gy, 40, 30), _worldGoal(gx, gy) || { x: gx, y: gy, keep: true }, _petFreeSpot(gx, gy), typeof _lifeWalkable === 'function' && _lifeWalkable(gx, gy) ? { x: gx, y: gy } : null];
+          gs.forEach((g) => { if (!g || g.keep) return; out.goals++; if (inside(g.x, g.y)) out.goalsInside++; });
+        }
+        let freeIn = 0; for (let y = plan.y0; y < plan.y1; y += 4) for (let x = plan.x0; x < plan.x1; x += 4) if (inside(x, y) && _worldFloorOk(x, y, 0)) freeIn++;
+        out.freeInside = freeIn;
+        // the seats: reached (strict) from far away and left again, never across the solid parts, into the hosts' area
+        // only by the approach (door, lane, seat)
+        const solid = fps.slice(0, 4), seats = _itemSeatsWorld(it);
+        out.seats = seats.map((s) => {
+          const res = [];
+          for (const f of [{ x: 80, y: H - 60 }, { x: W - 80, y: 160 }]) {
+            const pin = planWalk(f.x, f.y, s.x, s.y, { strict: true }), pout = planWalk(s.x, s.y, f.x, f.y);
+            const okIn = pin && pin.length && !pin.partial && (() => { let x = f.x, y = f.y; for (const q of pin) { if (cross(x, y, q.x, q.y, solid)) return false; x = q.x; y = q.y; } const n = pin.length;
+              const last3 = pin.slice(-3); return n >= 3 && last3[0].x === s.approach.door.x && last3[0].y === s.approach.door.y && last3[1].x === s.approach.lane.x && last3[1].y === s.approach.lane.y; })();
+            const okOut = pout && pout.length && !pout.partial && (() => { let x = s.x, y = s.y; for (const q of pout) { if (cross(x, y, q.x, q.y, solid)) return false; x = q.x; y = q.y; } return true; })();
+            res.push((okIn ? 'in' : 'IN?') + '/' + (okOut ? 'out' : 'OUT?'));
+          }
+          return res.join(',');
+        });
+        return out;
+      });
+      check(tag + `studio at ${rot}°: ${r.walks} planned walks around it, none through it (desk, backdrop, speakers, hosts' area)`, r.walks >= 300 && r.crossing === 0, JSON.stringify(r));
+      check(tag + `studio at ${rot}°: no goal inside it (${r.goals} idle / wander / pet / Office life goals), no free floor in it`, r.goals >= 300 && r.goalsInside === 0 && r.freeInside === 0, JSON.stringify(r));
+      check(tag + `studio at ${rot}°: every seat reached by its approach round a desk end, and left again, never across the desk`, r.seats.length === 4 && r.seats.every((x) => x === 'in/out,in/out'), JSON.stringify(r.seats));
+      // live: four agents walking back and forth across where the studio is, a host walking to its seat; every
+      // simulation step recorded
+      const f = await hcFrame(page);
+      await page.evaluate(() => {
+        const it = window.VORadioStudio.studioItem(), fps = _itemFootprints(it), solid = fps.slice(0, 4);
+        const plan = fps.reduce((u, f) => ({ x0: Math.min(u.x0, f.x), y0: Math.min(u.y0, f.y), x1: Math.max(u.x1, f.x + f.w), y1: Math.max(u.y1, f.y + f.h) }), { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 });
+        const cx = (plan.x0 + plan.x1) / 2, cy = (plan.y0 + plan.y1) / 2;
+        const ends = [[plan.x0 - 70, cy, plan.x1 + 70, cy], [cx, plan.y0 - 60, cx, plan.y1 + 60], [plan.x0 - 70, plan.y0 + 10, plan.x1 + 70, plan.y1 - 10], [plan.x1 + 70, plan.y0 + 10, plan.x0 - 70, plan.y1 - 10]]
+          .map((e) => { const a = _worldNearestFree(e[0], e[1], 200), b = _worldNearestFree(e[2], e[3], 200); return [a, b]; });
+        window.__walk = { bad: [], hostBad: [], steps: 0, legs: 0 };
+        agents.slice(1, 5).forEach((a, k) => {
+          const [A, B] = ends[k]; a.state = 'idle'; a.task = ''; a.idleTimer = 1e9; a.idleAction = 'wander'; a.idleReturnTimer = 1e9;
+          a.x = a.targetX = a._prevTargetX = A.x; a.y = a.targetY = a._prevTargetY = A.y; a._path = null; a.__legs = [A, B]; a.__leg = 1;
+          a.targetX = B.x; a.targetY = B.y;
+        });
+        const inside = (p, list) => list.find((f) => p.x > f.x + 1 && p.x < f.x + f.w - 1 && p.y > f.y + 1 && p.y < f.y + f.h - 1);
+        const orig = window._simulationStep;
+        window._simulationStep = function () {
+          orig();
+          const W8 = window.__walk; W8.steps++;
+          agents.slice(1, 5).forEach((a) => {
+            const hit = inside(a, fps); if (hit && W8.bad.length < 5) W8.bad.push([a.id, Math.round(a.x), Math.round(a.y)]);
+            if (Math.abs(a.x - a.targetX) < 3 && Math.abs(a.y - a.targetY) < 3) { W8.legs++; a.__leg = 1 - a.__leg; const T = a.__legs[a.__leg]; a.targetX = T.x; a.targetY = T.y; }
+          });
+          _radioHosts.forEach((h) => { const hit = inside(h, solid); if (hit && W8.hostBad.length < 5) W8.hostBad.push([h.id, Math.round(h.x), Math.round(h.y)]); });
+        };
+      });
+      await f.evaluate((s) => window.__hc.set(s), onAir({ hosts: HOSTS.slice(0, 2) }));
+      await page.waitForTimeout(graphics === '3d' ? 14000 : 11000);
+      const w = await page.evaluate(() => Object.assign({}, window.__walk, { seated: _radioHosts.filter((h) => h.isSitting).length }));
+      check(tag + `studio at ${rot}°: agents walking past go round it (${w.legs} walks, ${w.steps} steps, never inside)`, w.legs >= 6 && w.bad.length === 0, JSON.stringify(w));
+      check(tag + `studio at ${rot}°: the hosts reach their seats round a desk end, never through the desk, backdrop or speakers`, w.seated === 2 && w.hostBad.length === 0, JSON.stringify(w));
+      check(tag + `studio at ${rot}°: no page errors`, errors.length === 0, errors.join(' | '));
+    } finally { await ctx.close(); }
+  }
+}
+
 async function studioLooksFlow() {
   // the same gate as an agent's look: Agent Studio is a licensed feature (the demo shows the licence notice instead)
   {
@@ -319,13 +414,16 @@ async function studioLooksFlow() {
 try {
   if (MODE === 'all' || MODE === '2d') {
     await hostsFlow('2d');
+    await pathFlow('2d');
     await danceFlow('2d');
     await stillFlow();
     await editorFlow();
     await studioLooksFlow();
   }
+  if (MODE === 'path') { await pathFlow('2d'); await pathFlow('3d'); }
   if (MODE === 'all' || MODE === '3d') {
     await hostsFlow('3d');
+    await pathFlow('3d');
     await danceFlow('3d');
   }
 } finally { await browser.close(); }

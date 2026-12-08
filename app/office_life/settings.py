@@ -22,6 +22,8 @@ FEATURES = ("needsYou", "interns", "handoffs", "visitors", "alarmClock", "moods"
 HOLIDAYS = ("newYear", "valentines", "earthDay", "halloween", "yearEndLights")
 ICONS = ("cake", "star", "heart", "balloon", "flag")
 FREQUENCIES = ("daily", "twice", "off")
+# Dancing to the radio (v0.16, the Radio Studio): nobody, now and then (one idle activity among the others), the club.
+DANCING = ("off", "sometimes", "party")
 CUSTOM_MAX = 12
 CUSTOM_NAME_MAX = 24
 RETENTION_MIN, RETENTION_MAX = 1, 60
@@ -40,6 +42,7 @@ DEFAULTS = {
     "tournaments": {"frequency": "daily"},
     "interns": {"maxShown": INTERNS_SHOWN_DEFAULT},
     "journal": {"retentionDays": 14},
+    "radio": {"dancing": "sometimes"},
 }
 
 _TIME_RE = re.compile(r"^(\d{1,2}):(\d{2})$")
@@ -160,6 +163,11 @@ def _merge(base, body, errors, path=""):
         elif field == "tournaments.frequency":
             if value not in FREQUENCIES:
                 errors.append((field, "Choose daily, twice a day or off."))
+            else:
+                out[key] = value
+        elif field == "radio.dancing":
+            if value not in DANCING:
+                errors.append((field, "Choose off, now and then or party."))
             else:
                 out[key] = value
         elif field == "journal.retentionDays":

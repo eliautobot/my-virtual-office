@@ -62,14 +62,14 @@ export function makeWorld(opts = {}) {
   layout.agents = agents.map((a, i) => ({ id: a.id, name: a.name, color: COLORS[i % COLORS.length], gender: i % 2 ? 'F' : 'M' }));
   return {
     agents, status, layout, looks: {}, saves: [], lookWrites: [], apps: opts.apps !== false, shown: opts.shown !== false,
-    realBundle: !!opts.realBundle, demo: !!opts.demo,   // serve app/apps/hostcaster/bundle (the real Host-Caster office copy) instead of the test double
+    realBundle: !!opts.realBundle, demo: !!opts.demo, dancing: opts.dancing || null,   // Office life > Dancing to the radio   // serve app/apps/hostcaster/bundle (the real Host-Caster office copy) instead of the test double
     life: { enabled: true, calm: !!opts.calm },
     rev: 1
   };
 }
 
 function lifeState(w) {
-  return { ok: true, seq: 1, day: '2026-12-07', tz: 'UTC', settings: { enabled: w.life.enabled, calm: w.life.calm, features: {} },
+  return { ok: true, seq: 1, day: '2026-12-07', tz: 'UTC', settings: { enabled: w.life.enabled, calm: w.life.calm, features: {}, radio: { dancing: w.dancing || 'sometimes' } },
     open: { needs: [], interns: {}, moods: {} }, today: { birthdays: [], cake: false }, paper: { day: '2026-12-07', ready: false } };
 }
 

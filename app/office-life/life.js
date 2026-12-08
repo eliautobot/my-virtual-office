@@ -71,7 +71,8 @@
             holidays: { newYear: true, valentines: true, earthDay: true, halloween: true, yearEndLights: true }, custom: [] },
         tournaments: { frequency: 'daily' },
         interns: { maxShown: 24 },
-        journal: { retentionDays: 14 }
+        journal: { retentionDays: 14 },
+        radio: { dancing: 'sometimes' }
     };
     function merge(base, over) {
         if (!over || typeof over !== 'object' || Array.isArray(over)) return base;

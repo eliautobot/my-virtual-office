@@ -62,7 +62,7 @@ const hcFrameReal = async (page, timeout = 30000) => {
 };
 
 try {
-  const world = makeWorld({ agents: 6, realBundle: true });
+  const world = makeWorld({ agents: 6, realBundle: true, dancing: 'party' });   // (the club: the floor dances at once)
   const { page, errors, ctx } = await openOffice(browser, { world, graphics: MODE, serviceWorkers: 'block' });
   const hcErrors = [];
   page.on('console', (m) => { if (m.type() === 'error' && /hostcaster/.test(m.location().url || '') && !/Failed to load resource|ERR_|net::/.test(m.text())) hcErrors.push(m.text().slice(0, 300)); });

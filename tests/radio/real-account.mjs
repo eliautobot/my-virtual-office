@@ -54,6 +54,13 @@ try {
   const post = async (p, body, method = 'POST') => { const r = await fetch(office.url + p, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); return [r.status, await r.text()]; };
   check(tag + 'lab office: the layout with the Radio Studio saved', (await post('/api/office-config', layout))[0] === 200);
   check(tag + 'lab office: its music folder added', (await post('/api/apps/hostcaster/music/folders', { path: path.join(office.root, 'music') }))[0] === 201);
+  // Office life > Dancing to the radio: Party (the floor dances at once; the default, Now and then, is measured in
+  // tests/radio/dance-sim.mjs), saved on the lab office like the page's settings form does, and kept
+  const life0 = await (await fetch(office.url + '/api/office-life/state')).json();
+  check(tag + 'Office life: Dancing to the radio defaults to Now and then', life0.settings && life0.settings.radio && life0.settings.radio.dancing === 'sometimes', JSON.stringify(life0.settings && life0.settings.radio));
+  check(tag + 'Office life: Dancing to the radio set to Party', (await post('/api/office-life/settings', { radio: { dancing: 'party' } }))[0] === 200);
+  const life1 = await (await fetch(office.url + '/api/office-life/state')).json();
+  check(tag + '… and kept by the office', life1.settings.radio.dancing === 'party');
 
   browser = await pw.chromium.launch({ executablePath: chrome, args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'].concat(MODE === '3d' ? gpuArgs() : []) });
   const ctx = await browser.newContext({ viewport: { width: 1500, height: 950 } });

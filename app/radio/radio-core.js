@@ -297,6 +297,26 @@
     }
     return out;
   }
+  // ---------------------------------------------------------------- how much the office dances (Office life setting)
+  // radio.dancing: 'off' (nobody), 'sometimes' (Now and then, the default: dancing is one idle activity among the others,
+  // now and then, for a song or less, a cooldown of minutes after; at most about 1 in 5 of the free people at once, more
+  // only for a moment on a drop; the circle rarely; a nod or a foot tap in between as the background), 'party' (the club).
+  var DANCE_MODES = {
+    off: { id: 'off', on: false },
+    sometimes: { id: 'sometimes', on: true, party: false, sessionS: [50, 140], coolS: [180, 360], cap: 0.2, background: 0.3,
+      dropShare: 0.4, circleS: [600, 900], circleFirstS: [300, 600], circleMax: 4 },
+    party: { id: 'party', on: true, party: true, circleS: [120, 240], circleFirstS: [40, 100], circleMax: 7 }
+  };
+  function danceMode(id) { return DANCE_MODES[id] || DANCE_MODES.sometimes; }
+  /** At most this many free people dancing at once (Now and then): about 1 in 5, at least one. */
+  function danceCap(mode, nFree) { var m = danceMode(mode); return m.party ? Infinity : m.on ? Math.max(1, Math.round(nFree * m.cap)) : 0; }
+  /** The chance an idle person picks dancing when it picks its next idle activity (Now and then): by its energy and
+   *  the music's (mellow and quiet music: less). */
+  function sessionChance(p, lv) {
+    if (!lv || !lv.playing || lv.still) return 0;
+    var e = [0, 0.22, 0.36, 0.5, 0.64, 0.78][p.energy] || 0.5;
+    return Math.max(0, Math.min(1, e * (0.55 + 0.6 * lv.intensity)));
+  }
   /** How likely a free dancer is up for dancing in a phrase (0..1). */
   function danciness(p, lv) {
     if (!lv || !lv.playing) return 0;
@@ -341,6 +361,7 @@
     normStatus: normStatus, normGroove: normGroove, presence: presence, lineupDiff: lineupDiff, clipLine: clipLine,
     styleOfGenre: styleOfGenre, GrooveClock: GrooveClock, level: level,
     PERSONALITIES: PERSONALITIES, personality: personality, personalitySpec: personalitySpec, danciness: danciness,
+    DANCE_MODES: DANCE_MODES, danceMode: danceMode, danceCap: danceCap, sessionChance: sessionChance,
     pickMove: pickMove, phraseBeats: phraseBeats, hash: hash, hostColor: hostColor, STYLES: STYLES, MAX_HOSTS: MAX_HOSTS,
     _consts: { EASE_MS: EASE_MS, STALE_MS: STALE_MS, DEFAULT_BPM: DEFAULT_BPM, TEXT_MAX: TEXT_MAX }
   };

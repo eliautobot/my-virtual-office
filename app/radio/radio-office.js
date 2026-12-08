@@ -33,7 +33,7 @@
   };
   window._radioHosts = window._radioHosts || [];
 
-  function now() { return Date.now(); }
+  function now() { return R.nowFn ? R.nowFn() : Date.now(); }
   function hosts() { return window._radioHosts; }
   function life() { return window.VOLife; }
   function still() {
@@ -42,6 +42,22 @@
     return rm || calm;
   }
   function log(kind, data) { R.events.push({ t: now(), kind: kind, data: data || null }); if (R.events.length > 200) R.events.shift(); }
+  // How much the office dances: Office life > Dancing to the radio (radio.dancing: off | sometimes | party; Core.DANCE_MODES).
+  // Read twice a second and at once when the settings change (vo:life-settings): a change is honoured immediately.
+  function danceMode() {
+    if (R.mode && R.frame - R.modeFrame < 30) return R.mode;
+    R.modeFrame = R.frame;
+    var id = 'sometimes';
+    try {
+      var s = window.VOLife && typeof window.VOLife.settings === 'function' ? window.VOLife.settings() : null;
+      if (s && s.radio && typeof s.radio.dancing === 'string') id = s.radio.dancing;
+    } catch (e) { /* the default */ }
+    var m = Core.danceMode(id), was = R.mode;
+    R.mode = m;
+    if (was && was.id !== m.id) modeChanged(was, m);
+    return m;
+  }
+  if (typeof window.addEventListener === 'function') window.addEventListener('vo:life-settings', function () { R.modeFrame = -1e9; });
 
   // ---------------------------------------------------------------- the studio in the layout
   function studioItem() { return window.VORadioStudio ? window.VORadioStudio.studioItem() : null; }
@@ -346,20 +362,30 @@
       if (lv.still) return null;
       return { move: 'worknod', start: 0, amp: 0.5, seated: true, still: false, mirror: false, work: true };
     }
-    var circle = p._radioCircle && R.circle;
+    var circle = p._radioCircle && R.circle, mode = danceMode();
     var pb = circle ? 16 : Core.phraseBeats(pers, p.id);
     var phrase = Math.floor(beat / pb);
-    // the drop: everyone free jumps on it together (4 beats), then the phrase goes on
+    var dancing = mode.party || circle || inSession(p);   // Now and then: a real dance only in a dance session or the circle
+    // the drop: everyone dancing jumps on it together (4 beats), then the phrase goes on; Now and then a share of the
+    // others jumps along too, for those 4 beats only (the moment the share may go over the cap)
     if (lv.drop > 0 && !lv.still && R.g && R.g.dropAt > -Infinity) {
       var dropBeat = Math.round(R.clock.beatAt(R.g.dropAt));
-      if (beat >= dropBeat && beat < dropBeat + 4) return { move: 'dropjump', start: dropBeat, amp: Math.min(1, 0.6 + lv.intensity * 0.4), seated: seated, still: false, mirror: false, drop: true };
+      if (beat >= dropBeat && beat < dropBeat + 4 && (dancing || Core.hash('drop|' + p.id + '|' + dropBeat) % 100 < mode.dropShare * 100))
+        return { move: 'dropjump', start: dropBeat, amp: Math.min(1, 0.6 + lv.intensity * 0.4), seated: seated, still: false, mirror: false, drop: true };
+    }
+    if (!dancing) {
+      // the background: now and then a nod or a foot tap along while doing something else (the subtle moves only)
+      var bgRoll = (Core.hash('bg|' + p.id + '|' + phrase) % 1000) / 1000;
+      if (bgRoll >= mode.background || lv.still && bgRoll >= mode.background * 0.6) return null;
+      var bgMove = seated ? (bgRoll < mode.background / 2 ? 'chairgroove' : 'headnod') : (bgRoll < mode.background / 2 ? 'foottap' : 'headnod');
+      return { move: bgMove, start: phrase * pb, amp: 0.35, seated: seated, still: lv.still, mirror: false, view: p._danceView, bg: true };
     }
     if (circle && R.circle.center === p) {
       // the dancer in the middle shows off: the biggest, silliest move that fits
       var showy = Core.pickMove(Moves.pickable().filter(function (m) { return m.tier >= 3; }), { energy: 5, silly: Math.max(3, pers.silly), fav: pers.fav, autoFav: pers.autoFav }, Object.assign({}, lv, { tier: 4 }), p.id, phrase, { seated: false });
       if (showy) return { move: showy.id, start: phrase * pb, amp: 1, seated: false, still: false, mirror: (Core.hash(p.id + phrase) & 1) === 1, view: p._danceView };
     }
-    var chance = circle ? 1 : Core.danciness(pers, lv);
+    var chance = circle ? 1 : mode.party ? Core.danciness(pers, lv) : 0.95;
     if (p.idleAction === 'dance') chance = Math.max(chance, 0.9);
     var roll = (Core.hash('dance|' + p.id + '|' + phrase) % 1000) / 1000;
     if (roll >= chance) {
@@ -374,14 +400,15 @@
     return { move: m.id, start: phrase * pb, amp: amp, seated: seated, still: lv.still, mirror: (Core.hash('m|' + p.id + '|' + phrase) & 1) === 1, view: p._danceView };
   }
   function stepDancers() {
-    var lv = R.lv, beat = R.g ? Math.floor(R.g.beat) : 0;
+    var lv = R.lv, beat = R.g ? Math.floor(R.g.beat) : 0, mode = danceMode();
     people().forEach(function (p) {
-      var kind = lv && lv.playing ? kindOf(p) : '';
-      if (p._radioHost && p.state === 'working') kind = lv && lv.playing && !p._radioSpeak ? 'work' : '';
+      var kind = lv && lv.playing && mode.on ? kindOf(p) : '';
+      if (p._radioHost && p.state === 'working') kind = lv && lv.playing && mode.on && !p._radioSpeak ? 'work' : '';
       if (!kind) { if (p._dance) { p._dance = null; p._danceSeat = false; } return; }
       var d = p._dance;
       // a new choice at the start of each phrase (or when the person's situation changed)
-      var key = kind + '|' + (p.isSitting ? 1 : 0) + '|' + (p._radioCircle ? 'c' : '') + '|' + (lv.still ? 's' : '') + '|' + Math.floor(beat / 8) + '|' + (lv.drop > 0 ? 'd' : '') + '|' + lv.style + '|' + lv.tier;
+      var key = kind + '|' + (p.isSitting ? 1 : 0) + '|' + (p._radioCircle ? 'c' : '') + '|' + (lv.still ? 's' : '') + '|' + Math.floor(beat / 8) + '|' + (lv.drop > 0 ? 'd' : '') + '|' + lv.style + '|' + lv.tier +
+        '|' + mode.id + '|' + (inSession(p) ? 'S' : '');
       if (p._danceKey !== key) {
         p._danceKey = key;
         var nd = decide(p, kind, lv, R.g.beat);
@@ -396,58 +423,105 @@
   // ---------------------------------------------------------------- dancing trips and the dance circle
   /** Agent.startIdleAction asks first: while music plays an idle person may go and dance (true = a trip started). */
   function idleAction(p) {
-    if (!R.lv || !R.lv.playing || R.lv.still || p._lifeExtra) return false;
+    var mode = danceMode();
+    if (!mode.on || !R.lv || !R.lv.playing || R.lv.still || p._lifeExtra) return false;
     if (kindOfTrip(p) !== 'free') return false;
-    var pers = danceOf(p), chance = Core.danciness(pers, R.lv) * 0.45;
-    if (Math.random() >= chance) return false;
+    var pers = danceOf(p), t = now(), len;
+    if (mode.party) {
+      if (Math.random() >= Core.danciness(pers, R.lv) * 0.45) return false;
+      len = 30 + Math.random() * 40;                                // 30-70 s at the spot
+    } else {
+      // Now and then: one idle activity among the others, not again for some minutes, and only while fewer than about
+      // 1 in 5 of the free people are dancing (no new one while a circle is on)
+      if (p._danceCoolUntil && t < p._danceCoolUntil) return false;
+      if (R.circle || dancingNow() >= Core.danceCap(mode.id, freeNow())) return false;
+      if (Math.random() >= Core.sessionChance(pers, R.lv)) return false;
+      len = mode.sessionS[0] + Math.random() * (mode.sessionS[1] - mode.sessionS[0]);   // a song or less
+    }
     var spot = danceSpot(p);
     if (!spot) return false;
     p.targetX = spot.x; p.targetY = spot.y;
     p.idleAction = 'dance';
-    p.idleReturnTimer = 1800 + Math.floor(Math.random() * 2400);    // 30-70 s at the spot
+    p.idleReturnTimer = Math.round(len * 60);
     p.isSitting = false;
     p._danceView = null;
+    p._radioSession = { at: t, len: len };
     if (typeof p.addIntent === 'function') p.addIntent('Dancing to the music');
     log('trip', p.id);
     return true;
+  }
+  function inSession(p) { return !!(p._radioSession && p.idleAction === 'dance'); }
+  /** Free people dancing a real dance now (a session or the circle; not the background nods). */
+  function dancingNow() { var n = 0; people().forEach(function (p) { if (inSession(p) || p._radioCircle) n++; }); return n; }
+  /** Free people now: idle, not held, not in a meeting (dancers included). */
+  function freeNow() { var n = 0; people().forEach(function (p) { if (kindOfTrip(p) === 'free') n++; }); return n; }
+  /** A session over (back to the desk, the music stopped, the setting changed): the cooldown starts. */
+  function endSession(p, why) {
+    if (!p._radioSession) return;
+    var mode = danceMode(), t = now();
+    p._radioSession = null;
+    p._danceCoolUntil = mode.on && !mode.party ? t + (mode.coolS[0] + Math.random() * (mode.coolS[1] - mode.coolS[0])) * 1000 : 0;
+    if (p.idleAction === 'dance' && !p._radioCircle && typeof p.returnToDesk === 'function') p.returnToDesk();
+    log('dance-end', { id: p.id, why: why || '' });
+  }
+  function modeChanged(was, m) {
+    log('dance-mode', m.id);
+    if (!m.on) { endCircle(); people().forEach(function (p) { endSession(p, 'off'); p._dance = null; p._danceSeat = false; }); return; }
+    if (!m.party) {
+      // to Now and then: over the cap, the longest dancing stop first; a club-sized circle ends
+      if (R.circle && R.circle.members.length > m.circleMax) endCircle();
+      var on = people().filter(inSession).sort(function (a, b) { return a._radioSession.at - b._radioSession.at; });
+      var over = on.length - Core.danceCap(m.id, freeNow());
+      for (var i = 0; i < over; i++) endSession(on[i], 'cap');
+      R.nextCircleAt = now() + (m.circleFirstS[0] + Math.random() * (m.circleFirstS[1] - m.circleFirstS[0])) * 1000;
+    }
   }
   function kindOfTrip(p) {
     if (!p || p._radioLeaving || p.state !== 'idle' || p.meetingId || p._lifeHold || p._lifeFood || p.notify) return '';
     return 'free';
   }
   // A free spot to dance: near the studio when there is one (and the music is not mellow), else near the dancer.
+  // (a few tries on the floor by the studio, then near where the dancer is: a crowded floor is no reason to sit out)
   function danceSpot(p) {
-    var item = studioItem(), base = null;
-    if (item && R.lv && !R.lv.mellow) {
-      var rot = item.rotation || 0, q = _rotXY(40 + Math.random() * 120, 100 + Math.random() * 50, rot);
-      base = { x: item.x + q[0], y: item.y + q[1] };
-    } else base = { x: p.x + (Math.random() - 0.5) * 120, y: p.y + (Math.random() - 0.5) * 80 };
-    var sp = typeof _worldNear === 'function' ? _worldNear(base.x, base.y, 30, 20) : base;
-    if (!sp || typeof _worldFloorOk === 'function' && !_worldFloorOk(sp.x, sp.y)) return null;
-    if (people().some(function (o) { return o !== p && Math.hypot(o.targetX - sp.x, o.targetY - sp.y) < 30; })) return null;
-    return sp;
+    var item = studioItem(), rot = item ? item.rotation || 0 : 0;
+    for (var k = 0; k < 10; k++) {
+      var base;
+      if (k < 6 && item && R.lv && !R.lv.mellow) { var q = _rotXY(30 + Math.random() * 140, 96 + Math.random() * 70, rot); base = { x: item.x + q[0], y: item.y + q[1] }; }
+      else if (k >= 6 || !item || !R.lv || R.lv.mellow) base = { x: p.x + (Math.random() - 0.5) * 120, y: p.y + (Math.random() - 0.5) * 80 };
+      else continue;
+      var sp = typeof _worldNear === 'function' ? _worldNear(base.x, base.y, 30, 20) : base;
+      if (!sp || typeof _worldFloorOk === 'function' && !_worldFloorOk(sp.x, sp.y)) continue;
+      if (people().some(function (o) { return o !== p && Math.hypot(o.targetX - sp.x, o.targetY - sp.y) < 26; })) continue;
+      return sp;
+    }
+    return null;
   }
   // The dance circle: now and then (more often in loud dance music), up to 7 free people gather in a ring near the
   // studio, facing in; one at a time steps into the middle for a phrase with a big move. Not with Calm / reduced motion
   // or mellow music; ends after 48-80 beats, when the music stops, or when fewer than 3 are left.
   function maybeCircle() {
-    var lv = R.lv, t = now();
+    var lv = R.lv, t = now(), mode = danceMode();
     if (R.circle) return stepCircle();
-    if (!lv || !lv.playing || lv.still || lv.mellow || lv.intensity < 0.45) return;
-    if (!R.nextCircleAt) { R.nextCircleAt = t + 40000 + Math.random() * 60000; return; }
+    if (!mode.on || !lv || !lv.playing || lv.still || lv.mellow || lv.intensity < 0.45) return;
+    var span = function (r) { return (r[0] + Math.random() * (r[1] - r[0])) * 1000; };
+    if (!R.nextCircleAt) { R.nextCircleAt = t + span(mode.circleFirstS); return; }
     if (t < R.nextCircleAt) return;
-    R.nextCircleAt = t + 120000 + Math.random() * 120000 * (1.2 - lv.intensity);
+    R.nextCircleAt = t + (mode.party ? 120000 + Math.random() * 120000 * (1.2 - lv.intensity) : span(mode.circleS));
     var item = studioItem();
-    var free = people().filter(function (p) { return kindOfTrip(p) === 'free' && !p.idleAction && !p._radioCircle && !moving(p); });
+    var free = people().filter(function (p) { return kindOfTrip(p) === 'free' && !p.idleAction && !p._radioCircle && !moving(p) && !(p._danceCoolUntil && t < p._danceCoolUntil && !mode.party); });
     if (free.length < 3) return;
     free.sort(function (a, b) { return danceOf(b).energy - danceOf(a).energy || Core.hash(a.id) - Core.hash(b.id); });
-    var n = Math.min(7, free.length);
+    // (Now and then: the circle and the dancers already on the floor stay within the cap; too few: next time)
+    var room = mode.party ? Infinity : Core.danceCap(mode.id, freeNow()) - dancingNow();
+    var n = Math.min(mode.circleMax, free.length, room);
+    if (n < 3) { if (!mode.party) R.nextCircleAt = t + 60000; return; }
     var members = free.slice(0, n);
     var center = circleSpot(item, n);
     if (!center) return;
     R.circle = { center: null, spot: center, members: members, startBeat: Math.ceil(R.g.beat / 8) * 8 + 8, endBeat: 0, phase: 'gather', since: t };
     R.circle.endBeat = R.circle.startBeat + 48 + 8 * Math.floor(Math.random() * 5);
     positionCircle();
+    members.forEach(function (p) { p._radioSession = { at: t, len: 0, circle: true }; });
     log('circle', { n: n, spot: center });
   }
   function circleSpot(item, n) {
@@ -545,6 +619,13 @@
           if (ch._lifeAlpha <= 0) dropHost(ch);
         }
       }
+    });
+    // dance sessions: over when the person is back to something else (the cooldown starts), or the music stops
+    var mode = danceMode();
+    people().forEach(function (p) {
+      if (!p._radioSession) return;
+      if (p.idleAction !== 'dance' && !p._radioCircle) endSession(p, 'done');
+      else if (!R.g.playing && p.idleAction === 'dance' && !p._radioCircle && p.idleReturnTimer > 120) p.idleReturnTimer = 120;   // back in 2 s
     });
     maybeCircle();
     stepDancers();
@@ -793,10 +874,14 @@
             glowAgo: ago(h._radioGlowAt), bubbleAgo: ago(h._bubbleAt), leanAgo: ago(h._radioLeanAt), bubble: h._bubbleRect || null };
         }),
         desk: !!R.deskOn,
-        dancers: people().filter(function (p) { return p._dance; }).map(function (p) { return { id: p.id, move: p._dance.move, work: !!p._dance.work, seated: !!p._dance.seated, host: !!p._radioHost }; }),
+        dancers: people().filter(function (p) { return p._dance; }).map(function (p) { return { id: p.id, move: p._dance.move, work: !!p._dance.work, seated: !!p._dance.seated, host: !!p._radioHost, bg: !!p._dance.bg, session: inSession(p), circle: !!p._radioCircle, drop: !!p._dance.drop }; }),
+        mode: danceMode().id, free: freeNow(), dancing: dancingNow(),
+        sessions: people().filter(function (p) { return !!p._radioSession; }).map(function (p) { return { id: p.id, circle: !!p._radioSession.circle, at: p._radioSession.at }; }),
         circle: R.circle ? { n: R.circle.members.length, center: R.circle.center ? R.circle.center.id : null, spot: R.circle.spot } : null,
         events: R.events.slice(-40) };
     },
-    _R: R
+    _R: R,
+    // tests: a virtual clock and Host-Caster's messages fed directly (tests/radio/dance-sim.mjs)
+    _sim: { setNow: function (fn) { R.nowFn = typeof fn === 'function' ? fn : null; }, feed: function (kind, data) { if (kind === 'status') onStatus(data); else if (kind === 'groove') onGroove(data); } }
   };
 })();

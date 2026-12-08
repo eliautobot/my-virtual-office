@@ -54,10 +54,20 @@
         var sy = t.y + L.top.dy;
         s = { x: wx, y: sy, hx: wx, hy: t.y + L.top.hip, kind: 'top', cut: [t.x - L.top.cutPad - wx, t.y - sy, t.w + 2 * L.top.cutPad, L.top.cutH] };
       }
-      s.i = i; s.item = item;
+      s.i = i; s.item = item; s.approach = approach(item, s, lx);
       out.push(s);
     });
     return out;
+  }
+  // The way to a seat (the seats are inside the piece's footprint, the hosts' area): from the door, free floor at the
+  // nearer desk end below its speaker, along the lane (between the speakers and the desk, inside the hosts' area) to the
+  // seat's line, then to the seat. Leaving: the reverse. World points, for the piece's turn.
+  var LANE_Y = 33, DOOR_X = [8, 192];
+  function approach(item, s, lx) {
+    var rot = item.rotation || 0, at = function (x, y) { var q = _rotXY(x, y, rot); return { x: Math.round(item.x + q[0]), y: Math.round(item.y + q[1]) }; };
+    var door = at(lx < STUDIO.W / 2 ? DOOR_X[0] : DOOR_X[1], LANE_Y), on = at(lx, LANE_Y);
+    var across = rot === 90 || rot === 270;   // the lane runs up and down the screen: the seat's line is its y
+    return { door: door, lane: across ? { x: on.x, y: s.y } : { x: s.x, y: on.y } };
   }
   var memo = { list: null, n: -1, key: '', items: [], seats: [] };
   /** Every studio seat in the office (one studio per office, but a hand-made layout may hold more). */
@@ -387,6 +397,6 @@
 
   window.VORadioStudio = {
     STUDIO: STUDIO, seats: seats, seatsNow: seatsNow, seatAt: seatAt, studioItem: studioItem, draw: draw,
-    drawNearChairs: drawNearChairs, drawSeatFront: drawSeatFront, micAt: micAt, deskT: deskT, ticker: ticker
+    drawNearChairs: drawNearChairs, drawSeatFront: drawSeatFront, micAt: micAt, deskT: deskT, ticker: ticker, approach: approach
   };
 })();

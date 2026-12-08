@@ -29,7 +29,8 @@ const SEED = `(() => { let s = 0x2f6e2b1; Math.random = function () { s |= 0; s 
 const pw = loadPlaywright();
 const browser = await pw.chromium.launch({ executablePath: findChrome(), args: ['--no-sandbox'].concat(MODE === '3d' ? gpuArgs() : []) });
 try {
-  const { page, errors, ctx } = await openOffice(browser, { agents: 9, studioAt: [760, 330], graphics: MODE, viewport: { width: 1600, height: 1000 }, dpr: 2, initScript: SEED, clock: T0 });
+  // (Office life > Dancing to the radio: Party, the floor dancing for the show; the default dances now and then)
+  const { page, errors, ctx } = await openOffice(browser, { agents: 9, dancing: 'party', studioAt: [760, 330], graphics: MODE, viewport: { width: 1600, height: 1000 }, dpr: 2, initScript: SEED, clock: T0 });
   if (MODE === '3d') await page.waitForFunction(() => window.VOStack && window.VOStack.on && window.VOStack.on(), null, { timeout: 30000 });
   const f = await hcFrame(page);
   // the line-up on the station, music stopped: the four hosts in the office, idle by the studio (they take their seats

@@ -36,6 +36,8 @@
         customAdd: 'Add an occasion', customName: 'Name', customMonth: 'Month', customDay: 'Day', customIcon: 'Icon',
         customRemove: 'Remove {name}', customEmpty: 'No occasions yet.',
         tournamentsTitle: 'Break-time tournaments', frequency: 'How often',
+        danceTitle: 'Dancing to the radio', danceHow: 'Dancing',
+        danceHint: 'While Host-Caster plays, people may dance to it: now and then (one of the things idle people do, for a song or less), like a club (most of the time), or not at all. Working agents only nod; nobody dances in a meeting.',
         timeTitle: 'Time and history', zone: 'Office time zone',
         zoneServer: 'Server default ({zone})', zoneServerUnknown: 'Server default',
         zoneNow: 'Office time now: {time} ({zone}).',
@@ -93,6 +95,11 @@
         ['twice', 'Twice a day (11:00 to 13:00 and 15:00 to 17:00)'],
         ['off', 'Off']
     ];
+    var DANCING = [
+        ['sometimes', 'Now and then'],
+        ['party', 'Party (like a club)'],
+        ['off', 'Off']
+    ];
     var DAYS = [[1, 'Mon', 'Monday'], [2, 'Tue', 'Tuesday'], [3, 'Wed', 'Wednesday'], [4, 'Thu', 'Thursday'],
         [5, 'Fri', 'Friday'], [6, 'Sat', 'Saturday'], [7, 'Sun', 'Sunday']];
     var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
@@ -126,7 +133,7 @@
         var L = life();
         return L && L.defaults ? L.defaults() : { enabled: true, calm: false, timeZone: '', features: {}, standup: { time: '09:30', days: [1, 2, 3, 4, 5] },
             newspaper: { time: '18:00' }, seasons: { holidays: {}, custom: [] }, tournaments: { frequency: 'daily' }, interns: { maxShown: 24 },
-            journal: { retentionDays: 14 } };
+            journal: { retentionDays: 14 }, radio: { dancing: 'sometimes' } };
     }
     function mergeDeep(base, over) {
         var out = clone(base) || {};
@@ -647,6 +654,15 @@
         c5.appendChild(el('p', 'vo-ls-hint', t('customHint')));
         c5.appendChild(buildCustom());
         rest.appendChild(c5);
+
+        // Dancing to the radio (the Radio Studio, v0.16)
+        var cd = card(t('danceTitle'), t('danceHint'), null);   // (its own switch: not dimmed with Office life off)
+        var dance = select('radio.dancing', DANCING, get(d, 'radio.dancing') || 'sometimes');
+        dance.addEventListener('change', function () { edit('radio.dancing', dance.value); });
+        var rd = el('div', 'vo-ls-row');
+        rd.appendChild(field(t('danceHow'), dance, 'radio.dancing'));
+        cd.appendChild(rd);
+        rest.appendChild(cd);
 
         // Tournaments
         var c6 = card(t('tournamentsTitle'), null, 'tournaments');

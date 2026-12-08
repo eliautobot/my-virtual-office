@@ -220,12 +220,27 @@ While [Host-Caster](APPS.md#the-radio-studio-the-hosts-and-dancing-016) plays mu
 moves to it. Dancing follows the music this browser hears, so another person's office stays still until they play
 something too.
 
+**How often: Settings > Office life > Dancing to the radio.** Saved with the other Office life settings
+(`radio.dancing`), for everyone using the office; a change shows at once.
+
+- **Now and then** (the default): dancing is one of the things idle people do, not what they do all the time.
+  - When an idle person picks its next activity, dancing is one choice among the others (the couch, the window, a
+    coffee). Livelier personalities and louder music pick it a little more often.
+  - A dance lasts a song or less (50-140 s), on the floor in front of the Radio Studio or where they are. After it,
+    that person won't dance again for 3-6 minutes.
+  - At most about 1 in 5 of the free people dance at once. On a drop, some of the others jump along for those 4
+    beats only.
+  - The dance circle comes rarely (10-15 minutes apart at most) with 3 or 4 people.
+  - In between, people doing other things nod or tap a foot now and then (the subtle moves only).
+  - Measured over 30 minutes with 20 idle agents: about 12% of them dancing at a time on average.
+- **Party:** the club. Most free people dance most of the time, there are more trips to the floor, and a circle
+  every few minutes with up to seven.
+- **Off:** nobody dances, not even a nod. The studio still plays along.
+
 **Who dances.**
 
-- People who are free (idle, not holding anything for Office life, not in a meeting) may dance where they
-  stand.
-- Now and then a free person walks to the floor in front of the Radio Studio to dance for a while (30-70 s). With
-  mellow music they stay near their spot.
+- People who are free: idle, not holding anything for Office life, not in a meeting.
+- With mellow music the dancers stay near their spot instead of walking to the studio.
 - Working agents only nod along at their desks.
 - Nobody in a meeting, offline, visiting or busy with Office life moves to the music.
 - Host-Caster's hosts dance like everyone else when they are off the desk. At the desk (the station playing) they
@@ -238,8 +253,8 @@ something too.
 - **Intensity** comes from the energy and the section: quiet music stays subtle, a build lifts it, and mellow music
   never gets past the small moves.
 - **The drop:** everyone dancing jumps with both arms up on the one, for a bar.
-- **The dance circle:** now and then in loud dance music, up to seven free people gather in a ring near the studio,
-  facing in. One at a time steps into the middle for a phrase with a big move. The circle ends after 48-80 beats,
+- **The dance circle:** in loud dance music, a few free people gather in a ring near the studio, facing in (how
+  often and how many: the setting above). One at a time steps into the middle for a phrase with a big move. The circle ends after 48-80 beats,
   when the music stops, or when fewer than three are left.
 - Moves land on the beat. The office keeps its own beat clock from Host-Caster's latest beat and tempo, so dancers
   stay in time between messages and through small timing errors.
@@ -332,6 +347,7 @@ tokens cannot change it).
 | Daily stand-up | on | Time (default 09:30, 24-hour) and days (Mon to Fri). No days picked = it never runs on its own. **Run stand-up now** starts one at once. |
 | Seasons and occasions | on | Sub-switches: seasonal decor, Friday treat, rainy days, agent birthdays, each of the 5 holidays, and up to 12 occasions of your own (name up to 24 characters, month-day, icon). |
 | Break-time tournaments | on | How often: once a day (12:00 to 17:00), twice a day (11:00 to 13:00 and 15:00 to 17:00), or off. |
+| Dancing to the radio | Now and then | While Host-Caster plays: **Now and then** (one idle activity among the others, a song or less, about 1 in 5 at once), **Party** (like a club) or **Off**. Its own switch: not tied to Show office life. See [Dancing to the radio](#dancing-to-the-radio). |
 | Daily Office newspaper | on | Printed at (default 18:00). **Print today's paper now** prints it at once. The More menu items "Daily Office" and "Replay the day" follow this switch. |
 | Click reactions | on | Clicking a piece of furniture plays its small reaction: a lamp switches on or off, the TV changes channel, the vending machine drops a can, and more. Purely visual, only in the browser you click in, never saved or shared. With Calm mode or reduced motion the piece just changes state, nothing shakes. Not in edit mode. |
 | Office time zone | server default | The zone the stand-up, the newspaper, tournaments, seasons and the office day use. |
@@ -359,7 +375,8 @@ Calm mode, and browsers set to reduce motion, keep everything informative and dr
 - Mood icons, alarm clocks, the cake and all decor stay.
 - Calm mode also stops tournaments on the server. With reduced motion only, a tournament still runs
   on the notice board but nobody walks to the table.
-- Dancing keeps to the subtle moves in place: head nod, sway, foot tap, snaps and chair groove. There are no trips
+- Dancing keeps to the subtle moves in place: head nod, sway, foot tap, snaps and chair groove (and only as much as
+  the Dancing to the radio setting allows). There are no trips
   to the studio floor, no dance circle and no drop jump. The Radio Studio's lights stay still: no sweep, flash or
   speaker pump.
 
@@ -438,7 +455,11 @@ Unit and fixture tests run with the normal suite (`tests/run_all.sh`):
 - Dancing:
   - `test_radio_core.mjs`: the beat clock, groove to style and intensity, personalities, the move choice.
   - `test_radio_browser.mjs`: in Chrome, dancing by style, working agents nodding, nobody in a meeting, Calm and
-    reduced motion, and frame time with 25 dancers. The full browser runs, 3D and the real Host-Caster copy, are in
+    reduced motion, and frame time with 25 dancers (in Party). It also runs `tests/radio/dance-sim.mjs`: the office's
+    own simulation on a virtual clock, 30 minutes with 20 idle agents. In Now and then the average share dancing is
+    10-20%, the cap and the cooldowns hold, a dance lasts a song or less, and the circle comes rarely; Off means
+    nobody and Party means most.
+  - `test_radio_dance_setting.py`: the setting's values, its default and that it is kept. The full browser runs, 3D and the real Host-Caster copy, are in
     [APPS.md](APPS.md#tests).
 
 **End to end on a private stack.** `tests/tools/life-e2e.sh start|stop|status|restart-server`
