@@ -121,7 +121,7 @@ try {
   await f.locator('text=I have an account').first().click({ timeout: 15000 });
   await f.locator('button:has-text("Use email and password")').click({ timeout: 15000 });
   await f.locator('text=New here? Create an account').click({ timeout: 10000 });
-  await f.locator('input[autocomplete=name]').fill('Eli Lab').catch(() => {});
+  await f.locator('input[autocomplete=name]').fill('Lab Listener').catch(() => {});
   await f.locator('input[type=email]').fill(`radio-${MODE}-${Date.now()}@lab.test`);
   await f.locator('input[type=password]').fill('studio-lab-pass-1');
   await f.locator('button:has-text("Create account")').click();

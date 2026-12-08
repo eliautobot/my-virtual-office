@@ -18,6 +18,12 @@ and Antigravity) and shows what each agent is really doing, live: the command it
 it reads, the file it edits, the approval it waits for. Click an agent to chat with it, open its
 PC, or change its settings.
 
+Version 0.16.0 is the **Radio Studio** release. **Edit office > Modules > Radio Studio** puts a radio desk in your
+office where your [Host-Caster](https://host-caster.com) hosts sit at the mics while your music plays and talk on air
+between the songs (off air they get up and live in the office like everyone else), and the office hears the music:
+agents dance now and then, matched to the track, from a head nod to the moonwalk (31 moves, 2D and 3D, on the beat).
+See the [0.16.0 release notes](docs/RELEASE-NOTES-0.16.0.md).
+
 Version 0.15.1 keeps the Host-Caster icon clear of the mini-map (it sits under the map while the map shows). See the
 [0.15.1 release notes](docs/RELEASE-NOTES-0.15.1.md).
 
@@ -94,12 +100,12 @@ exactly the source you checked out (for example before its image is published), 
 point Compose at it:
 
 ```bash
-docker build -t my-virtual-office:0.15.1 ./app
-VO_IMAGE=my-virtual-office:0.15.1 docker compose up -d virtual-office
+docker build -t my-virtual-office:0.16.0 ./app
+VO_IMAGE=my-virtual-office:0.16.0 docker compose up -d virtual-office
 ```
 
 Check which version is running at `http://localhost:8090/health` (it answers
-`{"ok": true, "status": "running", "version": "0.15.1"}`).
+`{"ok": true, "status": "running", "version": "0.16.0"}`).
 
 The image includes Node.js 24 and the npm packages OpenClaw and Hermes need. The compose file uses
 Docker's bridge network, so the office reaches OpenClaw on your computer at
@@ -160,7 +166,7 @@ approval" and the `openclaw devices approve <id>` command to run on the OpenClaw
 ### Images and platforms
 
 - `ghcr.io/eliautobot/my-virtual-office:latest`
-- `ghcr.io/eliautobot/my-virtual-office:<version>` for release tags, such as `0.15.1`
+- `ghcr.io/eliautobot/my-virtual-office:<version>` for release tags, such as `0.16.0`
 - `ghcr.io/eliautobot/my-virtual-office:<commit-sha-prefix>` for exact pins
 
 Images are published for `linux/amd64` and `linux/arm64`, so the office itself runs on x86_64
@@ -589,6 +595,15 @@ changing the model in the agent's settings (Agent Studio) replaces the one picke
 - The office's music pauses while it plays, and it plays quieter while an agent speaks (how quiet
   is yours to set). Updates come from host-caster.com. See [Apps](docs/APPS.md).
 
+### 📻 Radio Studio and dancing
+- **Edit office > Modules > Radio Studio**: a radio desk for up to four Host-Caster hosts, with turntables, mics,
+  headphones, speakers and an ON AIR light; click it to open Host-Caster. One per office, 2D and 3D.
+- While Host-Caster plays (signed in, in this browser), its hosts sit at the desk; the one talking leans to the mic
+  with a bubble of what they say. Off air they get up and live in the office like the agents.
+- The office hears the music: idle agents dance now and then, matched to the track (31 moves on the beat, subtle to
+  silly); the studio's speakers, turntables and lights play along. **Settings > Office life > Dancing to the radio**:
+  Off, Now and then or Party. See [Apps](docs/APPS.md#the-radio-studio-the-hosts-and-dancing-016).
+
 ### ⚙️ Settings
 - Press `,` or open **Settings**. Tabs: **General** (office name, weather location, display
   switches, Office size, preview bubbles), **Themes**, **Sound**, **Voice**, **Apps**, **Office life** (every Office life switch, Calm mode, stand-up and newspaper
@@ -877,8 +892,8 @@ Or build the source you checked out:
 
 ```bash
 git pull
-docker build -t my-virtual-office:0.15.1 ./app
-VO_IMAGE=my-virtual-office:0.15.1 docker compose up -d virtual-office
+docker build -t my-virtual-office:0.16.0 ./app
+VO_IMAGE=my-virtual-office:0.16.0 docker compose up -d virtual-office
 ```
 
 `docker compose up -d virtual-office` recreates only the office container. The `vo-data` volume,
@@ -896,7 +911,7 @@ Checking out an older git tag alone does not change the running image. If the ol
 trouble with data written by the newer one, restore the backup into the volume (stop the
 container first, then extract `vo-data-backup.tgz` into it the same way).
 
-Read the [0.15.0 release notes](docs/RELEASE-NOTES-0.15.0.md) before upgrading (no breaking changes;
+Read the [0.16.0 release notes](docs/RELEASE-NOTES-0.16.0.md) before upgrading (no breaking changes;
 the image is about 70 MB larger with the office's sounds and music), the
 [0.13.1 release notes](docs/RELEASE-NOTES-0.13.1.md) coming from 0.13.0 (new Codex agents now ask first) and the [0.13.0 release notes](docs/RELEASE-NOTES-0.13.0.md) coming
 from 0.12.0. Read the [0.12.0 release notes](docs/RELEASE-NOTES-0.12.0.md) too if you upgrade from
@@ -952,7 +967,7 @@ are missing. Live tests need `VO_TEST_URL` pointing at a disposable office.
 
 ## Documentation
 
-- [Release notes 0.15.1](docs/RELEASE-NOTES-0.15.1.md), [0.15.0](docs/RELEASE-NOTES-0.15.0.md), [0.14.0](docs/RELEASE-NOTES-0.14.0.md), [0.13.1](docs/RELEASE-NOTES-0.13.1.md), [0.13.0](docs/RELEASE-NOTES-0.13.0.md), [0.12.0](docs/RELEASE-NOTES-0.12.0.md) (start here coming from 0.7.x), [0.11.0](docs/RELEASE-NOTES-0.11.0.md), [0.10.1](docs/RELEASE-NOTES-0.10.1.md), [0.10.0](docs/RELEASE-NOTES-0.10.0.md), [0.9.0](docs/RELEASE-NOTES-0.9.0.md),
+- [Release notes 0.16.0](docs/RELEASE-NOTES-0.16.0.md), [0.15.1](docs/RELEASE-NOTES-0.15.1.md), [0.15.0](docs/RELEASE-NOTES-0.15.0.md), [0.14.0](docs/RELEASE-NOTES-0.14.0.md), [0.13.1](docs/RELEASE-NOTES-0.13.1.md), [0.13.0](docs/RELEASE-NOTES-0.13.0.md), [0.12.0](docs/RELEASE-NOTES-0.12.0.md) (start here coming from 0.7.x), [0.11.0](docs/RELEASE-NOTES-0.11.0.md), [0.10.1](docs/RELEASE-NOTES-0.10.1.md), [0.10.0](docs/RELEASE-NOTES-0.10.0.md), [0.9.0](docs/RELEASE-NOTES-0.9.0.md),
   [0.8.0](docs/RELEASE-NOTES-0.8.0.md),
   [0.7.4](docs/RELEASE-NOTES-0.7.4.md),
   [0.7.3](docs/RELEASE-NOTES-0.7.3.md), [0.7.2](docs/RELEASE-NOTES-0.7.2.md)

@@ -20,10 +20,12 @@ import { FFMPEG } from '../../tools/radio-reel/encode.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const TREE = path.resolve(here, '..', '..');
-export const HC_REPO = process.env.HC_REPO || '/home/eliubuntu/.openclaw/workspace/Projects/Airwave-office';
+// (a Host-Caster checkout with its office shell; default: a `host-caster` folder next to this repository)
+export const HC_REPO = process.env.HC_REPO || path.resolve(TREE, '..', 'host-caster');
 export const HC_PUBLIC = 'https://app.host-caster.com';
-// the live offices and the gateway: never used, never probed beyond "is it taken"
-const FORBIDDEN = new Set([8085, 8088, 8090, 8095, 8096, 8097, 8099, 9128, 8642, 8954, 8977, 18085, 18789]);
+// ports the labs must never take (your running offices, gateways ...): VO_TEST_AVOID_PORTS=8090,18789 (only probed
+// for "is it taken"); every lab port is checked free before use anyway
+const FORBIDDEN = new Set(String(process.env.VO_TEST_AVOID_PORTS || '').split(',').map((p) => Number(p.trim())).filter((p) => p > 0));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

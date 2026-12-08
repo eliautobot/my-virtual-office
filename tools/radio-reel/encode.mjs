@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 
-export const FFMPEG = process.env.FFMPEG || (fs.existsSync('/home/eliubuntu/.local/bin/ffmpeg') ? '/home/eliubuntu/.local/bin/ffmpeg' : 'ffmpeg');
+export const FFMPEG = process.env.FFMPEG || 'ffmpeg';
 
 function run(args) {
   return new Promise((resolve, reject) => {
