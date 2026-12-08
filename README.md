@@ -18,6 +18,10 @@ and Antigravity) and shows what each agent is really doing, live: the command it
 it reads, the file it edits, the approval it waits for. Click an agent to chat with it, open its
 PC, or change its settings.
 
+Version 0.16.1 adds Host-Caster volume controls (Settings > Sound, and a volume bar right on the Host-Caster window)
+and makes every office window much easier to move and resize, with a mouse or a finger. See the
+[0.16.1 release notes](docs/RELEASE-NOTES-0.16.1.md).
+
 Version 0.16.0 is the **Radio Studio** release. **Edit office > Modules > Radio Studio** puts a radio desk in your
 office where your [Host-Caster](https://host-caster.com) hosts sit at the mics while your music plays and talk on air
 between the songs (off air they get up and live in the office like everyone else), and the office hears the music:
@@ -100,12 +104,12 @@ exactly the source you checked out (for example before its image is published), 
 point Compose at it:
 
 ```bash
-docker build -t my-virtual-office:0.16.0 ./app
-VO_IMAGE=my-virtual-office:0.16.0 docker compose up -d virtual-office
+docker build -t my-virtual-office:0.16.1 ./app
+VO_IMAGE=my-virtual-office:0.16.1 docker compose up -d virtual-office
 ```
 
 Check which version is running at `http://localhost:8090/health` (it answers
-`{"ok": true, "status": "running", "version": "0.16.0"}`).
+`{"ok": true, "status": "running", "version": "0.16.1"}`).
 
 The image includes Node.js 24 and the npm packages OpenClaw and Hermes need. The compose file uses
 Docker's bridge network, so the office reaches OpenClaw on your computer at
@@ -166,7 +170,7 @@ approval" and the `openclaw devices approve <id>` command to run on the OpenClaw
 ### Images and platforms
 
 - `ghcr.io/eliautobot/my-virtual-office:latest`
-- `ghcr.io/eliautobot/my-virtual-office:<version>` for release tags, such as `0.16.0`
+- `ghcr.io/eliautobot/my-virtual-office:<version>` for release tags, such as `0.16.1`
 - `ghcr.io/eliautobot/my-virtual-office:<commit-sha-prefix>` for exact pins
 
 Images are published for `linux/amd64` and `linux/arm64`, so the office itself runs on x86_64
@@ -893,8 +897,8 @@ Or build the source you checked out:
 
 ```bash
 git pull
-docker build -t my-virtual-office:0.16.0 ./app
-VO_IMAGE=my-virtual-office:0.16.0 docker compose up -d virtual-office
+docker build -t my-virtual-office:0.16.1 ./app
+VO_IMAGE=my-virtual-office:0.16.1 docker compose up -d virtual-office
 ```
 
 `docker compose up -d virtual-office` recreates only the office container. The `vo-data` volume,
@@ -968,7 +972,7 @@ are missing. Live tests need `VO_TEST_URL` pointing at a disposable office.
 
 ## Documentation
 
-- [Release notes 0.16.0](docs/RELEASE-NOTES-0.16.0.md), [0.15.1](docs/RELEASE-NOTES-0.15.1.md), [0.15.0](docs/RELEASE-NOTES-0.15.0.md), [0.14.0](docs/RELEASE-NOTES-0.14.0.md), [0.13.1](docs/RELEASE-NOTES-0.13.1.md), [0.13.0](docs/RELEASE-NOTES-0.13.0.md), [0.12.0](docs/RELEASE-NOTES-0.12.0.md) (start here coming from 0.7.x), [0.11.0](docs/RELEASE-NOTES-0.11.0.md), [0.10.1](docs/RELEASE-NOTES-0.10.1.md), [0.10.0](docs/RELEASE-NOTES-0.10.0.md), [0.9.0](docs/RELEASE-NOTES-0.9.0.md),
+- [Release notes 0.16.1](docs/RELEASE-NOTES-0.16.1.md), [0.16.0](docs/RELEASE-NOTES-0.16.0.md), [0.15.1](docs/RELEASE-NOTES-0.15.1.md), [0.15.0](docs/RELEASE-NOTES-0.15.0.md), [0.14.0](docs/RELEASE-NOTES-0.14.0.md), [0.13.1](docs/RELEASE-NOTES-0.13.1.md), [0.13.0](docs/RELEASE-NOTES-0.13.0.md), [0.12.0](docs/RELEASE-NOTES-0.12.0.md) (start here coming from 0.7.x), [0.11.0](docs/RELEASE-NOTES-0.11.0.md), [0.10.1](docs/RELEASE-NOTES-0.10.1.md), [0.10.0](docs/RELEASE-NOTES-0.10.0.md), [0.9.0](docs/RELEASE-NOTES-0.9.0.md),
   [0.8.0](docs/RELEASE-NOTES-0.8.0.md),
   [0.7.4](docs/RELEASE-NOTES-0.7.4.md),
   [0.7.3](docs/RELEASE-NOTES-0.7.3.md), [0.7.2](docs/RELEASE-NOTES-0.7.2.md)
@@ -978,6 +982,7 @@ are missing. Live tests need `VO_TEST_URL` pointing at a disposable office.
   [Hermes Platform Adapter](docs/HERMES_PLATFORM_ADAPTER.md)
 - [OpenClaw Provider](docs/OPENCLAW_PROVIDER.md): access levels, approvals, pickers, side panel
 - [Apps built into the office](docs/APPS.md): Host-Caster, its window, music folders and updates
+- [Windows](docs/WINDOWS.md): how office windows move and resize (mouse and touch)
 - [Codex in Agent Providers](docs/CODEX_PROVIDER.md)
 - [Office sound and music](docs/OFFICE-SOUND.md) and [Office voice behavior](docs/VOICE-BEHAVIOR.md)
 - [Office Life](docs/OFFICE-LIFE.md): every Office life feature, which provider triggers what,
