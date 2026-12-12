@@ -251,10 +251,23 @@ export const BUILTIN_MANIFESTS = Object.freeze([
     computer: { where: 'machine', docs: false, ops: ['list', 'read', 'write', 'mkdir', 'remove'], writes: ['write', 'mkdir', 'remove'] },
   },
   {
-    id: 'claude-code', label: 'Claude Code', arrivesIn: 'WP2.7', transport: 'process', connectionKind: 'host-process',
-    official: 'Claude Code command-line interface and Agent SDK (documented)',
-    fields: [f('binary', 'Command', 'path', { default: 'claude' })],
-    capabilities: { ...ALL, attachments: false },
+    // One private Claude Code workspace and agent per connection. Never adopt the office's older CLI desks.
+    id: 'claude-code', label: 'Claude Code', transport: 'process', connectionKind: 'host-process', live: true,
+    menu: 'claude-code', menuWrite: [], managerRuns: true,
+    official: 'Anthropic Claude Agent SDK for TypeScript (Claude Code runtime, streaming query and session resume)',
+    docs: 'https://code.claude.com/docs/en/agent-sdk/overview',
+    fields: [
+      f('apiKey', 'Anthropic API key', 'secret', { required: true,
+        hint: 'Stored encrypted. Setup checks model access without a prompt. Chats use API credits, not a Claude subscription.' }),
+      f('agentName', 'Desk name (optional)', 'text', { hint: 'One agent per connection. Add another connection for a different workspace.' }),
+      f('access', 'File access', 'select', { options: ['chat', 'read', 'edit'], default: 'chat',
+        labels: { chat: 'Chat only', read: 'Ask before reading files', edit: 'Ask before reading or editing files' },
+        hint: 'Each approval covers one operation. Shell commands are off.' }),
+      f('folder', 'Project folder (optional)', 'path',
+        { showIf: { access: ['read', 'edit'] }, hint: 'Leave blank for a private workspace, or enter an existing project path on the server. Use a separate connection for each project.' }),
+    ],
+    capabilities: { chat: true, agents: true, sessions: true, models: true, effort: true, stop: true, attachments: true,
+      approvals: true, tools: true, context: true, presence: true, settings: true, rewrite: false },
   },
   {
     id: 'opencode', label: 'OpenCode', arrivesIn: 'WP2.8', transport: 'process', connectionKind: 'host-process',

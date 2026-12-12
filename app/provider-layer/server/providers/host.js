@@ -27,10 +27,11 @@ export function backoffDelay(attempt, base, max) { return Math.min(max, base * 2
 
 export class ProviderHost {
   /**
-   * @param {{ adapters?: string[], bus: import('./bus.js').EventBus, registry?: import('./registry.js').Registry, log?: object,
+   * @param {{ adapters?: string[], providerData?: string, bus: import('./bus.js').EventBus, registry?: import('./registry.js').Registry, log?: object,
    *   backoff?: { base?: number, max?: number, stableMs?: number }, callTimeoutMs?: number, runTimeoutMs?: number, main?: string }} o
    */
-  constructor({ adapters = [], bus, registry = null, log = null, backoff = {}, callTimeoutMs = 15000, runTimeoutMs = 30000, main = MAIN } = {}) {
+  constructor({ adapters = [], providerData = null, bus, registry = null, log = null, backoff = {}, callTimeoutMs = 15000, runTimeoutMs = 30000, main = MAIN } = {}) {
+    this.providerData = providerData;
     this.adapters = adapters; this.bus = bus; this.registry = registry; this.log = log; this.main = main;
     this.backoff = { base: 500, max: 30000, stableMs: 60000, ...backoff };
     this.callTimeoutMs = callTimeoutMs; this.runTimeoutMs = runTimeoutMs;
@@ -69,7 +70,7 @@ export class ProviderHost {
     // the adapter list travels as an argument, so the helper reads no environment at all
     const child = fork(this.main, [JSON.stringify(this.adapters)], {
       execArgv: [], stdio: ['ignore', 'pipe', 'pipe', 'ipc'], serialization: 'json',
-      env: minimalEnv(process.env),
+      env: minimalEnv(process.env, this.providerData ? { VO_PROVIDER_DATA: this.providerData } : {}),
     });
     this.child = child;
     const relay = level => d => { for (const line of String(d).split('\n')) if (line.trim()) this.log?.[level]?.(`[providers] helper: ${line}`); };

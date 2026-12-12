@@ -326,7 +326,9 @@ function sceneCases(rects) {
   for (const rot of [0, 90]) {
     const desk = { id: 'd', type: 'bossDesk', x: PX, y: PY, rotation: rot };
     const sitter = { id: 's', x: PX, y: PY, sit: true, desk: { x: PX, y: PY } };
-    const front = rot === 0 ? { x: PX - 10, y: PY + 12 } : { x: PX - 34, y: PY + 20 };
+    // Anchor the side view to the sitter, not the desk: seated shoes no longer stretch.
+    const st = seatOf('bossDesk', rot);
+    const front = rot === 0 ? { x: PX - 10, y: PY + 12 } : { x: st.x - 7, y: st.y + 14 };
     out.push({ name: `seated boss ${rot} vs tall plant in front`, furniture: [desk, { id: 'f', type: 'tallPlant', x: front.x, y: front.y }], actors: [sitter], P: ['s'], Q: ['f'], expect: 'Q' });
   }
   // Someone beside a sitter, between the desk front and the chair base: behind the sitter (Z-18);

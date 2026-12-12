@@ -70,6 +70,12 @@ const stubServer = http.createServer((req, res) => {
     const p = u.pathname.replace('/api/office-bridge', '');
     if (p === '/agents') return json(res, 200, { agents: stub.agents });
     if (p === '/sessions') return json(res, 200, { sessions: u.searchParams.get('agent') === 'dev-codex' ? [{ key: 'th-old', title: 'Old thread', updatedAt: 1700000000000 }] : [] });
+    if (p === '/history' && u.searchParams.has('limit')) {
+      const end = u.searchParams.get('end');
+      if (end !== null && (end !== '1' || u.searchParams.get('anchor') !== 'first')) return json(res, 400, { error: 'bad page' });
+      return json(res, 200, { authoritative: true, messages: [{ role: 'user', text: end ? 'first' : 'second' }],
+        historyPage: { next: end ? null : { index: 1, key: 'first' } } });
+    }
     if (p === '/history') return json(res, 200, { authoritative: true, messages: [{ role: 'user', text: 'hi', at: 1700000000000 }, { role: 'assistant', text: 'old answer', at: 1700000001000 }], usage: { used: 7, size: 100 } });
     if (p === '/sessions/rename') { stub.renamed.push(body); return json(res, 501, { ok: false, error: 'No office provider renames its chats', code: 'unsupported' }); }
     if (p === '/sessions/delete') { stub.deleted.push(body); return json(res, 200, { ok: true }); }
@@ -272,6 +278,14 @@ try {
     const hist = (await call('GET', `/api/providers/history?agent=${dev.id}&session=${old.id}`)).json;
     assert.deepEqual(hist.messages.map(m => [m.role, m.text, m.ts]), [['user', 'hi', 1700000000000], ['assistant', 'old answer', 1700000001000]]);
     assert.deepEqual(hist.usage, { used: 7, size: 100 });
+    const url = `/api/providers/history?agent=${dev.id}&session=${old.id}&limit=1`;
+    const latest = (await call('GET', url)).json;
+    assert.equal(latest.messages[0].text, 'second');
+    assert.ok(latest.before && !latest.before.includes('first'));
+    const priorPage = (await call('GET', url + '&before=' + latest.before)).json;
+    assert.equal(priorPage.messages[0].text, 'first');
+    assert.equal(priorPage.before, null);
+    assert.equal((await call('GET', url + '&before=invalid')).status, 409);
     assert.equal((await call('POST', '/api/chat-sessions/rename', { agent: dev.id, session: old.id, label: 'Renamed' })).status, 200);
     assert.deepEqual(stub.renamed.at(-1), { agent: 'dev-codex', session: 'th-old', title: 'Renamed' });   // (501 there: named here)
     assert.equal((await call('GET', `/api/chat-sessions?agent=${dev.id}`)).json.sessions.find(s => s.id === old.id).label, 'Renamed');

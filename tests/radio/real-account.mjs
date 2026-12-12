@@ -119,7 +119,8 @@ try {
   check(tag + 'a click on the studio opens Host-Caster', await wait(() => window.VOApps.status().open, null, 10000));
   const f = page.frames().find((x) => x.url().includes('/apps/hostcaster/'));
   await f.locator('text=I have an account').first().click({ timeout: 15000 });
-  await f.locator('button:has-text("Use email and password")').click({ timeout: 15000 });
+  // With no social sign-in configured the same button reads "Sign in with email".
+  await f.getByRole('button', { name: /^(Use email and password|Sign in with email)$/ }).click({ timeout: 15000 });
   await f.locator('text=New here? Create an account').click({ timeout: 10000 });
   await f.locator('input[autocomplete=name]').fill('Lab Listener').catch(() => {});
   await f.locator('input[type=email]').fill(`radio-${MODE}-${Date.now()}@lab.test`);

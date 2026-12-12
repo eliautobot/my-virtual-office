@@ -6,6 +6,7 @@
 // older and newer than the client take it: the client's own coordinator adds fields a 2026.9 gateway refuses) — and
 // translated (./translate.js) into the provider bus's events. Following OpenClaw's guide for clients: after a reconnect every followed session is subscribed again and
 // a run that ended meanwhile is finished from the history; a run whose connection stays down is ended as interrupted.
+import { historyKey } from '../../chat/history-pages.js';
 import fs from 'node:fs/promises';
 import crypto from 'node:crypto';
 import { normalizeSessionProjectionRunId } from '@openclaw/gateway-client';
@@ -426,14 +427,41 @@ export class LinkChat {
     return this.link.request('question.resolve', { id, answers: { answers: a } });
   }
   /** The session's history as the chat window draws it, with its context use, model and progress card. The gateway's is the record. */
-  async history({ agentKey, sessionKey }) {
+  async history({ agentKey, sessionKey, historyPage }) {
     if (!sessionKey || sessionKey === LAZY) return { messages: [], authoritative: true };
-    const [h, card] = await Promise.all([this.link.request('chat.history', { sessionKey, agentId: agentKey, limit: 300 }),
-      this.link.offers('progressCard.get') ? this.link.request('progressCard.get', { sessionKey, agentId: agentKey }).catch(() => null) : null]);
+    const before = historyPage?.before;
+    // Byte limits can end a page well before 'limit'. Use the gateway's position,
+    // not the number of visible rows (tools may collapse into one answer).
+    const paging = historyPage ? { limit: historyPage.limit, maxBytes: 1048576,
+      ...(before?.cursor ? { cursor: before.cursor } : { offset: before?.offset || 0 }) } : { limit: 300 };
+    const [h, card] = await Promise.all([this.link.request('chat.history', { sessionKey, agentId: agentKey, ...paging }),
+      !before && this.link.offers('progressCard.get') ? this.link.request('progressCard.get', { sessionKey, agentId: agentKey }).catch(() => null) : null]);
     const info = h && h.sessionInfo, c = card && card.card;
     // (no total on the row yet, OpenClaw 2026.11 after a session's first turn: the transcript's own usage)
     const u = usageOf(info), usage = u && Number.isFinite(u.used) ? u : (usageFromTranscript(h && h.messages, info) || u);
-    return { messages: historyOf(h && h.messages), authoritative: true, usage, session: info ? sessionOf(info) : null,
+    let rows = Array.isArray(h?.messages) ? h.messages : [];
+    let page;
+    if (historyPage) {
+      const sid = h?.sessionId || before?.sid;
+      const cursor = typeof h?.olderCursor === 'string' && h.olderCursor.length <= 8192 ? h.olderCursor : '';
+      const offset = h?.hasMore && Number.isSafeInteger(h.nextOffset) ? h.nextOffset : 0;
+      const previous = before?.offset || 0;
+      if (before && (h?.windowReset || !Array.isArray(h?.messages) || (before.sid && sid !== before.sid) ||
+          (cursor && cursor === before.cursor) || (!cursor && offset && offset <= previous))) {
+        return { messages: [], authoritative: true, historyPage: { reset: true } };
+      }
+      // Offset-only gateways count backwards from a moving tail. A new reply
+      // can cause overlap: trim at the prior exclusive boundary, by native id.
+      const rawId = m => m?.__openclaw?.id || (m?.timestamp && historyKey({ role: m.role, ts: m.timestamp, text: m.content }));
+      if (before?.first) {
+        const overlap = rows.findIndex(m => rawId(m) === before.first);
+        if (overlap >= 0) rows = rows.slice(0, overlap);
+      }
+      const first = rawId(rows[0]) || before?.first;
+      const next = cursor ? { cursor, sid, first } : offset ? { offset, sid, first } : null;
+      page = { next };
+    }
+    return { messages: historyOf(rows), ...(page ? { historyPage: page } : {}), authoritative: true, usage, session: info ? sessionOf(info) : null,
       running: !!(h && h.inFlightRun), ...(c ? { plan: cardOf(c) } : {}),
       planCan: { refresh: this.link.offers('progressCard.refresh'), dismiss: this.link.offers('progressCard.put') } };
   }

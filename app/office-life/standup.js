@@ -447,7 +447,8 @@
         titleRect = null;
         var h = H();
         if (!cur || !h || (h.editMode && h.editMode())) return;
-        var ph = phaseAt(sNow());
+        // The speaker card and the agent's pose must use the same tick at handoff.
+        var ph = cur.displayPhase || phaseAt(sNow());
         var view = h.view ? h.view() : { w: 1e9, h: 1e9 };
         var m = (h.ctlMetrics && h.ctlMetrics()) || { h: 22, gap: 3 };
         var fade = life.reducedMotion() ? 1 : Math.min(1, (ph.since || 0) / FADE_MS);
@@ -499,6 +500,7 @@
         if (!cur) return;
         var ph = phaseAt(sNow());
         if (ph.phase === 'over') { finish('over'); return; }
+        cur.displayPhase = ph;
         var sig = ph.phase + ':' + ph.idx;
         if (sig !== lastSig) {
             lastSig = sig;

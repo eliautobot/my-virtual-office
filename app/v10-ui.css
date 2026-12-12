@@ -228,7 +228,7 @@ html[data-ui-preset="cyberpunk"] { --vo-window-shadow: var(--vo-window-highlight
 }
 .vo-life-bracket-row.is-live { border-color: var(--vo-info); background: var(--vo-info-soft); }
 .vo-life-bracket-row.is-won { border-color: var(--vo-accent); background: var(--vo-accent-soft); }
-.vo-life-bracket-round { color: var(--vo-accent); font: var(--vo-pixel-sm)/1.4 var(--vo-font-pixel); text-transform: uppercase; }
+.vo-life-bracket-round { color: var(--vo-accent); font: var(--vo-pixel-sm)/1.4 var(--vo-font-pixel); font-weight: var(--vo-display-weight, 400); text-transform: uppercase; }
 .vo-life-bracket-players { display: flex; flex-wrap: wrap; align-items: center; gap: var(--vo-space-2); min-width: 0; color: var(--vo-text-1); font-size: var(--vo-text-md); }
 .vo-life-bracket-vs { color: var(--vo-text-3); font-size: var(--vo-text-xs); }
 .vo-life-player { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }

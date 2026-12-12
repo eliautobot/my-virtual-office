@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#070b13">
     <title>Setup - My Virtual Office</title>
-    <script>try{document.documentElement.dataset.uiTheme=localStorage.getItem('vo-ui-theme')==='light'?'light':'dark';var p=localStorage.getItem('vo-ui-preset')||'classic';document.documentElement.dataset.uiPreset=/^(classic|retro|cyberpunk|gameboy|custom)$/.test(p)?p:'classic'}catch(e){document.documentElement.dataset.uiTheme='dark';document.documentElement.dataset.uiPreset='classic'}</script>
+    <script>try{document.documentElement.dataset.uiTheme=localStorage.getItem('vo-ui-theme')==='light'?'light':'dark';var p=localStorage.getItem('vo-ui-preset')||'classic';document.documentElement.dataset.uiPreset=/^(classic|midnight|cozy|nord|retro|cyberpunk|gameboy|custom)$/.test(p)?p:'classic'}catch(e){document.documentElement.dataset.uiTheme='dark';document.documentElement.dataset.uiPreset='classic'}</script>
     <script src="vo-auth.js"></script>
     <link rel="stylesheet" href="ui-tokens.css?v=20261101-v08">
     <style>
@@ -61,7 +61,7 @@
         }
         button:hover { filter: brightness(1.08); }
         /* Pixel icons (the sprite is the first thing in the body). */
-        .vo-icon { width: 14px; height: 14px; margin-right: 6px; fill: currentColor; shape-rendering: crispEdges; vertical-align: -2px; flex: none; }
+        .vo-icon { width: 14px; height: 14px; margin-right: 6px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -2px; flex: none; }
         h1 .vo-icon { width: 16px; height: 16px; color: var(--vo-accent, #f5c84c); vertical-align: -1px; }
         button:disabled { opacity: .55; cursor: progress; }
         button.secondary { border-color: var(--vo-border-strong, #5b6f8c); background: var(--vo-surface-3, #1b2638); color: var(--vo-text-1, #f3f6fb); }
@@ -114,23 +114,23 @@
 </head>
 <body class="setup-page">
     <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
-      <symbol id="i-office" viewBox="0 0 10 10"><path d="M0 0h10v1h-10zM0 1h1v1h-1zM3 1h1v1h-1zM6 1h1v1h-1zM9 1h1v1h-1zM0 2h1v1h-1zM3 2h1v1h-1zM6 2h1v1h-1zM9 2h1v1h-1zM0 3h10v1h-10zM0 4h1v1h-1zM3 4h1v1h-1zM6 4h1v1h-1zM9 4h1v1h-1zM0 5h1v1h-1zM3 5h1v1h-1zM6 5h1v1h-1zM9 5h1v1h-1zM0 6h10v1h-10zM0 7h1v1h-1zM4 7h2v1h-2zM9 7h1v1h-1zM0 8h1v1h-1zM4 8h2v1h-2zM9 8h1v1h-1zM0 9h10v1h-10z"/></symbol>
-      <symbol id="i-key" viewBox="0 0 10 10"><path d="M2 0h4v1h-4zM1 1h1v1h-1zM6 1h1v1h-1zM1 2h1v1h-1zM3 2h2v1h-2zM6 2h1v1h-1zM1 3h1v1h-1zM6 3h1v1h-1zM2 4h4v1h-4zM3 5h1v1h-1zM3 6h3v1h-3zM3 7h1v1h-1zM3 8h3v1h-3z"/></symbol>
-      <symbol id="i-lock" viewBox="0 0 10 10"><path d="M3 0h4v1h-4zM2 1h1v1h-1zM7 1h1v1h-1zM2 2h1v1h-1zM7 2h1v1h-1zM1 3h8v1h-8zM1 4h8v1h-8zM1 5h3v1h-3zM6 5h3v1h-3zM1 6h3v1h-3zM6 6h3v1h-3zM1 7h8v1h-8zM1 8h8v1h-8z"/></symbol>
-      <symbol id="i-play" viewBox="0 0 10 10"><path d="M2 1h1v8h-1zM3 2h2v6h-2zM5 3h2v4h-2zM7 4h1v2h-1z"/></symbol>
-      <symbol id="i-check" viewBox="0 0 10 10"><path d="M9 1h1v1h-1zM8 2h2v1h-2zM7 3h2v1h-2zM0 4h1v1h-1zM6 4h2v1h-2zM0 5h2v1h-2zM5 5h2v1h-2zM1 6h2v1h-2zM4 6h2v1h-2zM2 7h3v1h-3zM3 8h1v1h-1z"/></symbol>
-      <symbol id="i-close" viewBox="0 0 10 10"><path d="M1 1h1v1h-1zM8 1h1v1h-1zM2 2h1v1h-1zM7 2h1v1h-1zM3 3h1v1h-1zM6 3h1v1h-1zM4 4h2v1h-2zM4 5h2v1h-2zM3 6h1v1h-1zM6 6h1v1h-1zM2 7h1v1h-1zM7 7h1v1h-1zM1 8h1v1h-1zM8 8h1v1h-1z"/></symbol>
-      <symbol id="i-warn" viewBox="0 0 10 10"><path d="M4 0h2v1h-2zM4 1h2v1h-2zM3 2h4v1h-4zM3 3h1v1h-1zM6 3h1v1h-1zM4 3h2v3h-2zM2 4h1v2h-1zM7 4h1v2h-1zM1 6h1v2h-1zM8 6h1v2h-1zM4 7h2v1h-2zM0 8h1v1h-1zM9 8h1v1h-1zM0 9h10v1h-10z"/></symbol>
-      <symbol id="i-agents" viewBox="0 0 10 10"><path d="M1 1h2v1h-2zM7 1h2v1h-2zM0 2h4v1h-4zM6 2h4v1h-4zM0 3h4v1h-4zM6 3h4v1h-4zM1 4h2v1h-2zM7 4h2v1h-2zM0 6h4v1h-4zM6 6h4v1h-4zM0 7h4v1h-4zM6 7h4v1h-4zM0 8h4v1h-4zM6 8h4v1h-4z"/></symbol>
-      <symbol id="i-chat" viewBox="0 0 10 10"><path d="M1 1h8v1h-8zM0 2h1v1h-1zM9 2h1v1h-1zM0 3h1v1h-1zM2 3h2v1h-2zM5 3h2v1h-2zM9 3h1v1h-1zM0 4h1v1h-1zM9 4h1v1h-1zM0 5h1v1h-1zM9 5h1v1h-1zM1 6h3v1h-3zM5 6h4v1h-4zM3 7h1v1h-1zM5 7h1v1h-1zM3 8h2v1h-2z"/></symbol>
-      <symbol id="i-code" viewBox="0 0 10 10"><path d="M3 2h1v1h-1zM2 3h1v1h-1zM1 4h1v2h-1zM2 6h1v1h-1zM3 7h1v1h-1zM6 2h1v1h-1zM7 3h1v1h-1zM8 4h1v2h-1zM7 6h1v1h-1zM6 7h1v1h-1z"/></symbol>
-      <symbol id="i-edit" viewBox="0 0 10 10"><path d="M7 0h2v1h-2zM6 1h4v1h-4zM5 2h5v1h-5zM4 3h5v1h-5zM3 4h5v1h-5zM2 5h5v1h-5zM1 6h5v1h-5zM1 7h4v1h-4zM0 8h2v1h-2zM0 9h1v1h-1z"/></symbol>
-      <symbol id="i-folder" viewBox="0 0 10 10"><path d="M0 1h4v1h-4zM0 2h10v1h-10zM0 3h1v6h-1zM9 3h1v6h-1zM1 4h8v1h-8zM0 9h10v1h-10z"/></symbol>
-      <symbol id="i-gear" viewBox="0 0 24 24"><path fill-rule="evenodd" shape-rendering="geometricPrecision" d="M9.57 4.06 L10.06 0.97 L13.94 0.97 L14.43 4.06 L15.90 4.67 L18.42 2.83 L21.17 5.58 L19.33 8.10 L19.94 9.57 L23.03 10.06 L23.03 13.94 L19.94 14.43 L19.33 15.90 L21.17 18.42 L18.42 21.17 L15.90 19.33 L14.43 19.94 L13.94 23.03 L10.06 23.03 L9.57 19.94 L8.10 19.33 L5.58 21.17 L2.83 18.42 L4.67 15.90 L4.06 14.43 L0.97 13.94 L0.97 10.06 L4.06 9.57 L4.67 8.10 L2.83 5.58 L5.58 2.83 L8.10 4.67Z M15.6 12A3.6 3.6 0 1 0 8.4 12A3.6 3.6 0 1 0 15.6 12Z"/></symbol>
-      <symbol id="i-help" viewBox="0 0 10 10"><path d="M2 0h4v1h-4zM1 1h2v1h-2zM5 1h2v1h-2zM5 2h2v1h-2zM4 3h2v1h-2zM3 4h2v1h-2zM3 5h2v1h-2zM3 7h2v1h-2zM3 8h2v1h-2z"/></symbol>
-      <symbol id="i-plug" viewBox="0 0 10 10"><path d="M2 0h1v1h-1zM5 0h1v1h-1zM2 1h1v1h-1zM5 1h1v1h-1zM1 2h6v1h-6zM1 3h6v1h-6zM1 4h6v1h-6zM2 5h4v1h-4zM3 6h2v1h-2zM3 7h2v1h-2zM3 8h2v1h-2z"/></symbol>
-      <symbol id="i-pulse" viewBox="0 0 10 10"><path d="M3 2h1v1h-1zM3 3h1v1h-1zM0 4h1v1h-1zM2 4h1v1h-1zM4 4h1v1h-1zM8 4h2v1h-2zM1 5h1v1h-1zM4 5h1v1h-1zM7 5h1v1h-1zM4 6h1v1h-1zM6 6h1v1h-1zM5 7h1v1h-1z"/></symbol>
-      <symbol id="i-search" viewBox="0 0 10 10"><path d="M2 0h4v1h-4zM1 1h1v1h-1zM6 1h1v1h-1zM0 2h1v3h-1zM7 2h1v3h-1zM1 5h1v1h-1zM6 5h1v1h-1zM2 6h4v1h-4zM6 6h2v1h-2zM7 7h2v1h-2zM8 8h2v2h-2z"/></symbol>
+      <symbol id="i-office" viewBox="0 0 24 24"><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2M10 6h4M10 10h4M10 14h4M10 18h4"/></symbol>
+      <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.2-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+      <symbol id="i-warn" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4M12 17h.01"/></symbol>
+      <symbol id="i-agents" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+      <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+      <symbol id="i-code" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></symbol>
+      <symbol id="i-edit" viewBox="0 0 24 24"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></symbol>
+      <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+      <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
+      <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5"/><path d="M9 8V2M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z"/></symbol>
+      <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
     </svg>
     <main class="setup-card">
         <h1><svg class="vo-icon" aria-hidden="true" focusable="false"><use href="#i-office"/></svg> MY VIRTUAL OFFICE</h1>

@@ -75,6 +75,35 @@ def static_file(path: str):
     return None
 
 
+# v0.17 perf: one content token for the layer's client files (js + css). /api/office/provider-layer hands it to the
+# office, which imports /pl/js/vo-mount.mjs?v=<token>; a module asked for with the current token is sent with its own
+# relative imports tokened too and may be kept by the browser for good (the token changes whenever any file does), so
+# the ~28 chat modules stop costing a chain of round trips on every visit. Without the token: as before (no-cache).
+_TOKEN_CACHE = {"at": 0.0, "token": ""}
+_IMPORT_RE = re.compile(r"""((?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(['"]))(\.{1,2}/[^'"?#]+?\.m?js)(\2)""")
+
+
+def asset_token():
+    now = time.time()
+    if now - _TOKEN_CACHE["at"] < 5 and _TOKEN_CACHE["token"]:
+        return _TOKEN_CACHE["token"]
+    h = hashlib.sha1()
+    for sub in (("client", "js"), ("client", "css")):
+        root = os.path.join(LAYER_DIR, *sub)
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames.sort()
+            for name in sorted(filenames):
+                if os.path.splitext(name)[1].lower() not in _STATIC_TYPES:
+                    continue
+                try:
+                    st = os.stat(os.path.join(dirpath, name))
+                except OSError:
+                    continue
+                h.update(f"{os.path.relpath(os.path.join(dirpath, name), LAYER_DIR)}|{st.st_mtime_ns}|{st.st_size};".encode())
+    _TOKEN_CACHE.update(at=now, token=h.hexdigest()[:12])
+    return _TOKEN_CACHE["token"]
+
+
 def parse_node_version(text):
     m = re.match(r"^\s*v?(\d+)\.(\d+)\.(\d+)", str(text or ""))
     return tuple(int(x) for x in m.groups()) if m else None
@@ -432,10 +461,20 @@ class ProviderLayer:
     def serve_static(self, handler, full):
         with open(full, "rb") as f:
             body = f.read()
-        ctype = _STATIC_TYPES.get(os.path.splitext(full)[1].lower()) or mimetypes.guess_type(full)[0] or "application/octet-stream"
+        ext = os.path.splitext(full)[1].lower()
+        ctype = _STATIC_TYPES.get(ext) or mimetypes.guess_type(full)[0] or "application/octet-stream"
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(handler.path).query)
+        token = asset_token()
+        keep = bool(token) and (query.get("v") or [""])[0] == token
+        if keep and ext in {".js", ".mjs"}:
+            try:
+                text = body.decode("utf-8")
+                body = _IMPORT_RE.sub(lambda m: f"{m.group(1)}{m.group(3)}?v={token}{m.group(4)}", text).encode("utf-8")
+            except UnicodeDecodeError:
+                keep = False
         handler.send_response(200)
         handler.send_header("Content-Type", ctype)
-        handler.send_header("Cache-Control", "no-cache")
+        handler.send_header("Cache-Control", "public, max-age=31536000, immutable" if keep else "no-cache")
         handler.end_headers()
         if handler.command != "HEAD":
             handler.wfile.write(body)

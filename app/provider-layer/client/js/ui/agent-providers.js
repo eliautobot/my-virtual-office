@@ -111,7 +111,7 @@ export async function open(target = null) {
   if (!W) {
     const el = (document.getElementById('ui') || document.body).appendChild(h(`<div class="modal-back ap-back"><div class="ap panel" role="dialog" aria-modal="true" aria-label="Agent Providers" tabindex="-1">
       <div class="ap-head"><span class="ap-mark" aria-hidden="true">🧩</span><div class="ap-id"><span class="ap-kicker">Agent Providers</span><h2>Your agent platforms</h2>
-        <div class="ap-sub">Every agent provider in one place: connect OpenClaw, Hermes or Codex, and set up the ones built into the office. Their agents join the chat window.</div></div>
+        <div class="ap-sub">Connect OpenClaw, Hermes, Codex or Claude Code. Manage existing desks and built-in providers here.</div></div>
         <span class="spacer"></span><button type="button" class="btn icon ap-x" title="Close (Esc)" aria-label="Close">✕</button></div>
       <div class="ap-main"><nav class="ap-side" aria-label="Providers"></nav><section class="ap-pane" aria-live="polite"></section>
         <button type="button" class="ap-more l" tabindex="-1" aria-hidden="true" title="More providers">‹</button><button type="button" class="ap-more r" tabindex="-1" aria-hidden="true" title="More providers">›</button></div></div></div>`));
@@ -176,8 +176,8 @@ function loadOffice() {
   }
   return officeLoading;
 }
-/** Providers built into the office: those of its own that the layer does not connect (Claude Code, OpenCode...). */
-const builtins = () => (D.office || []).filter(q => q && q.id && !D.kinds.some(k => k.id === q.id));
+/** Keep the earlier Claude Code desk settings reachable alongside the new, independent connections. */
+const builtins = () => (D.office || []).filter(q => q && q.id && (q.id === 'claude-code' || !D.kinds.some(k => k.id === q.id)));
 const officeCtx = () => ({ toast: (m, kind = '') => app.toast?.(m, kind, kind === 'bad' ? 6000 : 3000), confirm: confirmChange });
 function keepOffice(p) {
   if (!D.office) return;
@@ -192,7 +192,7 @@ function paintOffice(pane) {
   const page = pane.firstElementChild;
   const head = p => {
     const hl = healthOf(p), off = p.values && p.values.enabled === false;
-    page.querySelector('h3').textContent = p.name || p.id;
+    page.querySelector('h3').textContent = (p.name || p.id) + (id === 'claude-code' ? ' (legacy)' : '');
     page.querySelector('.ap-pill').className = `ap-pill ${off ? 'off' : hl.cls}`;
     page.querySelector('.ap-pill').innerHTML = `<i></i>${esc(off ? 'Switched off' : hl.word)}`;
     const card = page.querySelector('.ap-office-card');
@@ -218,6 +218,7 @@ function paintOffice(pane) {
 /** (VO) Under a connection of OpenClaw or Hermes: the office's settings for all of that kind's connections (its home
  *  folder, timeouts, session following), folded; drawn when opened (onToggle) and kept open as the page redraws. */
 function officeFoldHtml(kind) {
+  if (kind === 'claude-code') return '';   // the earlier provider does not configure an SDK connection
   const k = D.kinds.find(x => x.id === kind);
   if (!auth.can('connections.manage') || !(D.office || []).some(q => q.id === kind)) return '';
   return `<details class="ap-office-fold" data-kind="${esc(kind)}"><summary>Office settings for every ${esc(k ? k.label : kind)} connection</summary>
@@ -363,7 +364,7 @@ function paintSide() {
       const hl = healthOf(q), off = q.values && q.values.enabled === false;
       return `<button type="button" class="ap-prov ap-builtin-row${W.view === 'office' && W.office === q.id ? ' on' : ''}" data-builtin="${esc(q.id)}">
       <i class="ap-dot ${off ? 'off' : hl.cls}" aria-hidden="true"></i><span class="ap-pl"><b>${esc(q.name || q.id)}</b>
-      <small>Built in · ${esc(off ? 'Switched off' : hl.word)}</small></span></button>`;
+      <small>${q.id === 'claude-code' ? 'Legacy CLI' : 'Built in'} · ${esc(off ? 'Switched off' : hl.word)}</small></span></button>`;
     }).join('')}</div>` : ''}
     ${addable.length ? `<button type="button" class="btn ap-add${W.view === 'add' ? ' on' : ''}">➕ Add provider</button>` : ''}
     ${!D.providers.length && !addable.length ? '<p class="hint">No agent providers are shared with you yet.</p>' : ''}`;
@@ -426,13 +427,13 @@ function providerHtml(p) {
   const cfg = mgr && p.config ? p.config : null;
   return `<div class="ap-ph"><div><span class="ap-kicker">${esc(k.label)}</span><h3>${esc(p.label)}</h3>
       <span class="ap-pill ${STATE[s].cls}"><i></i>${esc(p.enabled ? (s === 'connected' && st.version ? `Connected · ${k.label} ${st.version}` : STATE[s].word) : 'Switched off')}</span>
-      ${p.scope === 'installation' ? '<span class="tag">Shared</span>' : '<span class="tag">Only you</span>'}</div>
+      ${k.managerRuns ? '<span class="tag">Manager only</span>' : p.scope === 'installation' ? '<span class="tag">Shared</span>' : '<span class="tag">Only you</span>'}</div>
     ${mgr ? `<div class="ap-acts"><button type="button" class="btn small ap-reconnect"${p.enabled ? '' : ' disabled'}>↻ Reconnect</button><button type="button" class="btn small ap-edit">Edit</button>
       <button type="button" class="btn small ap-toggle">${p.enabled ? 'Switch off' : 'Switch on'}</button><button type="button" class="btn small danger ap-remove">Remove</button></div>` : ''}</div>
     ${card}
     <h4 class="ap-h">Agents</h4>${agents}
     ${mgr && s === 'connected' && p.capabilities?.agents ? '<div class="row"><button type="button" class="btn small ap-sync">List its agents again</button></div>' : ''}
-    ${cfg ? `<h4 class="ap-h">Connection</h4>${cfg.mode && labelOf(k, 'mode', cfg.mode) !== cfg.mode ? `<div class="kv2"><span>Where</span><b>${esc(labelOf(k, 'mode', cfg.mode))}</b></div>` : ''}<div class="kv2"><span>Address</span><b class="mono">${esc(addressOf(cfg))}</b></div>
+    ${cfg ? `<h4 class="ap-h">Connection</h4>${cfg.mode && labelOf(k, 'mode', cfg.mode) !== cfg.mode ? `<div class="kv2"><span>Where</span><b>${esc(labelOf(k, 'mode', cfg.mode))}</b></div>` : ''}<div class="kv2"><span>${k.id === 'claude-code' ? 'Workspace' : 'Address'}</span><b class="mono">${esc(k.id === 'claude-code' ? (!cfg.access || cfg.access === 'chat' || !cfg.folder ? 'Private workspace' : cfg.folder) : addressOf(cfg))}</b></div>
       <div class="kv2"><span>Access</span><b>${esc(labelOf(k, 'access', cfg.access) || '')}</b></div>
       <div class="kv2"><span>Signs in</span><b>${esc(signsIn(k, p, cfg))}</b></div>` : ''}
     ${mgr ? '' : '<p class="hint">Shared with you to chat with its agents. Its owner manages the connection.</p>'}
@@ -448,6 +449,7 @@ function addressOf(cfg) {
   return cfg.home || (cfg.mode === 'local' ? 'Codex\'s own home here (CODEX_HOME, else ~/.codex)' : cfg.url || '');
 }
 function signsIn(k, p, cfg) {
+  if (k.id === 'claude-code') return 'Anthropic API key';
   if (k.pairs) return p.paired ? 'As a paired device, with its own key' : 'With the gateway\'s token, to pair';
   if (!(k.fields || []).some(f => f.key === 'auth')) return cfg.mode === 'ssh' ? 'With an SSH key, the computer\'s host key checked' : cfg.mode === 'websocket' ? 'With the app server\'s capability token' : cfg.mode === 'local' ? 'As this computer\'s user' : '';
   const how = labelOf(k, 'auth', cfg.auth) || '';
@@ -467,12 +469,13 @@ function paintForm(pane) {
     <div class="ap-ph"><div><span class="ap-kicker">${edit ? 'Edit' : 'Add provider'}</span><h3>${edit ? esc(edit.label) : 'Connect an agent platform'}</h3></div></div>
     ${edit ? '' : `<div class="ap-kinds" role="radiogroup" aria-label="Provider">${kinds.map(x => `<button type="button" class="ap-kind${x.id === k.id ? ' on' : ''}" role="radio" aria-checked="${x.id === k.id}" data-kind="${esc(x.id)}">
       <b>${esc(x.label)}</b></button>`).join('')}</div>`}
+    ${k.setup ? `<div class="ap-card wait" role="status"><h4>Set up ${esc(k.label)}</h4><p>${esc(k.setup)}</p></div>` : ''}
     <label>Name<input class="input ap-label" maxlength="60" placeholder="${esc(k.label)}" value="${esc(edit ? edit.label : '')}"></label>
-    ${!edit && admin ? `<label>For<select class="input ap-scope"><option value="installation">This installation (shared with whom you choose)</option><option value="account">Only me</option></select>
+    ${k.managerRuns ? '<input type="hidden" class="ap-scope" value="installation"><small class="hint">Only the connection manager can send messages from this desk.</small>' : !edit && admin ? `<label>For<select class="input ap-scope"><option value="installation">This installation (shared with whom you choose)</option><option value="account">Only me</option></select>
       <small class="hint">A provider on this machine or your local network must be the installation's.</small></label>` : ''}
-    <div class="ap-fields">${k.fields.map(f => fieldHtml(f, edit)).join('')}</div>
+    <div class="ap-fields${k.managerRuns ? ' ap-managed-fields' : ''}">${k.setup && !edit ? '' : k.fields.map(f => fieldHtml(f, edit)).join('')}</div>
     <div class="err hidden" role="alert"></div>
-    <div class="row end">${edit || D.providers.length ? '<button type="button" class="btn ap-cancel">Cancel</button>' : ''}<button class="btn primary" type="submit">${edit ? 'Save' : `Connect ${esc(k.label)}`}</button></div>
+    <div class="row end">${edit || D.providers.length ? '<button type="button" class="btn ap-cancel">Cancel</button>' : ''}<button class="btn primary" type="submit"${k.setup && !edit ? ' disabled' : ''}>${edit ? 'Save' : `Connect ${esc(k.label)}`}</button></div>
   </form>`;
   showFields(pane);
 }
@@ -602,7 +605,7 @@ async function onSubmit(e) {
   const form = e.target.closest('.ap-form');
   if (!form) return;
   e.preventDefault();
-  if (W.busy) return;
+  if (W.busy || form.querySelector('[type=submit]')?.disabled) return;
   const { config, secrets } = formValues(form);
   const label = form.querySelector('.ap-label').value.trim();
   const submit = form.querySelector('[type=submit]');

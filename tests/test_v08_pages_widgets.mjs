@@ -30,6 +30,9 @@ async function openSystemCard(page) {
       const grab = document.querySelector('[data-vo-sheet-grab]');
       for (let i = 0; i < 2 && grab && !document.body.classList.contains('vo-sheet-full') && document.body.className.includes('vo-sheet-'); i++) grab.click();
     });
+    // The dashboard opens on Agents. A System card only polls while Widgets is visible.
+    await page.locator('[data-vo-view="widgets"]').evaluate((el) => el.click());
+    await page.locator('#vo-widgets').waitFor({ state: 'visible' });
     if ((await head.getAttribute('aria-expanded')) !== 'true') await head.evaluate((el) => el.click());
     return true;
   }

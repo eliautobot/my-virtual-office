@@ -128,7 +128,7 @@ body.ui-standalone {
 .ui-standalone :where(.header h1, .models-header h1) {
   margin: 0;
   color: var(--page-accent);
-  font-family: var(--vo-font-pixel);
+  font-family: var(--vo-font-pixel); font-weight: var(--vo-display-weight, 400);
   font-size: 14px;
   line-height: 1.45;
 }
@@ -299,7 +299,7 @@ body.ui-standalone {
 .cron-page .modal h2 {
   margin: 0 0 20px;
   color: var(--page-accent);
-  font-family: var(--vo-font-pixel);
+  font-family: var(--vo-font-pixel); font-weight: var(--vo-display-weight, 400);
   font-size: 12px;
 }
 

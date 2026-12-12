@@ -24,7 +24,7 @@
     background: #0d0d1e;
     border-bottom: 1px solid #2a2a4e;
     color: #ffd700;
-    font-family: var(--vo-font-pixel);
+    font-family: var(--vo-font-pixel); font-weight: var(--vo-display-weight, 400);
     font-size: var(--vo-pixel-sm);
     flex-shrink: 0;
 }
@@ -44,7 +44,7 @@
     background: rgba(0,0,0,0.2);
 }
 .mm-section-title {
-    font-family: var(--vo-font-pixel);
+    font-family: var(--vo-font-pixel); font-weight: var(--vo-display-weight, 400);
     font-size: var(--vo-pixel-sm);
     color: #ffd700;
     margin-bottom: 8px;
@@ -98,7 +98,7 @@
 .mm-help b { color: #ccc; }
 .mm-save-all {
     margin-top: 8px;
-    font-family: var(--vo-font-pixel);
+    font-family: var(--vo-font-pixel); font-weight: var(--vo-display-weight, 400);
     font-size: var(--vo-pixel-sm);
     padding: 10px;
 }
@@ -335,7 +335,7 @@ html, body {
     color: #ffd700;
     font-size: var(--vo-pixel-md);
     margin: 0 0 8px 0;
-    font-family: var(--vo-font-pixel);
+    font-family: var(--vo-font-pixel); font-weight: var(--vo-display-weight, 400);
 }
 .agent-workspace-list {
     display: flex;
@@ -435,7 +435,7 @@ html, body {
     margin-bottom: 8px;
     color: #ffd700;
     font-size: var(--vo-pixel-md);
-    font-family: var(--vo-font-pixel);
+    font-family: var(--vo-font-pixel); font-weight: var(--vo-display-weight, 400);
 }
 .agent-workspace-panel-heading button {
     border: 1px solid #3a3a5e;
@@ -562,7 +562,7 @@ html, body {
     cursor: pointer;
     list-style: none;
     font-size: var(--vo-pixel-sm);
-    font-family: var(--vo-font-pixel);
+    font-family: var(--vo-font-pixel); font-weight: var(--vo-display-weight, 400);
     user-select: none;
 }
 .agent-workspace-skill-section > summary::-webkit-details-marker { display: none; }
@@ -1343,7 +1343,7 @@ button:active { transform: translateY(3px); box-shadow: none; }
 .pc-value {
     font-size: var(--vo-pixel-sm);
     color: #fff;
-    font-family: var(--vo-font-pixel);
+    font-family: var(--vo-font-pixel); font-weight: var(--vo-display-weight, 400);
     font-weight: bold;
 }
 .pc-bar-track {
@@ -2030,7 +2030,7 @@ button:active { transform: translateY(3px); box-shadow: none; }
     border-radius: 12px 12px 0 0;
     font-size: var(--vo-pixel-sm);
     color: var(--gold);
-    font-family: var(--vo-font-pixel);
+    font-family: var(--vo-font-pixel); font-weight: var(--vo-display-weight, 400);
     overflow: hidden;
 }
 /* Agent selector dropdown */
@@ -2038,7 +2038,7 @@ button:active { transform: translateY(3px); box-shadow: none; }
     background: rgba(0,0,0,0.5);
     border: 1px solid var(--ui-border);
     color: var(--gold);
-    font-family: var(--vo-font-pixel);
+    font-family: var(--vo-font-pixel); font-weight: var(--vo-display-weight, 400);
     font-size: var(--vo-pixel-sm);
     padding: 4px 8px;
     border-radius: 6px;
@@ -2206,7 +2206,7 @@ button:active { transform: translateY(3px); box-shadow: none; }
     justify-content: center;
     cursor: pointer;
     transition: background 0.15s, border-color 0.15s, color 0.15s;
-    font-family: var(--vo-font-pixel);
+    font-family: var(--vo-font-pixel); font-weight: var(--vo-display-weight, 400);
 }
 
 .chat-slot-tab:hover {
@@ -2652,7 +2652,7 @@ button:active { transform: translateY(3px); box-shadow: none; }
     flex-shrink: 0;
 }
 .chat-sessions-title {
-    font-family: var(--vo-font-pixel);
+    font-family: var(--vo-font-pixel); font-weight: var(--vo-display-weight, 400);
     font-size: var(--vo-pixel-sm);
     color: #ffd700;
     white-space: nowrap;
@@ -4297,7 +4297,7 @@ button:active { transform: translateY(3px); box-shadow: none; }
   background: #0d0d1e;
   border-bottom: 1px solid #2a2a4e;
   color: #ffd600;
-  font-family: var(--vo-font-pixel);
+  font-family: var(--vo-font-pixel); font-weight: var(--vo-display-weight, 400);
   font-size: var(--vo-pixel-sm);
   flex-shrink: 0;
   letter-spacing: 0.5px;
@@ -4334,7 +4334,7 @@ button:active { transform: translateY(3px); box-shadow: none; }
   padding: 7px 12px;
   background: #12122a;
   color: #ffd600;
-  font-family: var(--vo-font-pixel);
+  font-family: var(--vo-font-pixel); font-weight: var(--vo-display-weight, 400);
   font-size: var(--vo-pixel-sm);
   cursor: pointer;
   user-select: none;
@@ -4465,7 +4465,7 @@ button:active { transform: translateY(3px); box-shadow: none; }
 }
 .agent-panel-title {
   color: #ffd600;
-  font-family: var(--vo-font-pixel);
+  font-family: var(--vo-font-pixel); font-weight: var(--vo-display-weight, 400);
   font-size: var(--vo-pixel-sm);
   letter-spacing: 0.5px;
 }

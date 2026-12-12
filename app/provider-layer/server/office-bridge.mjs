@@ -95,6 +95,7 @@ export class OfficeBridge {
         const parts = []; let size = 0;
         res.on('data', d => { size += d.length; if (size <= 8 * 1048576) parts.push(d); });
         res.on('end', () => {
+          if (size > 8 * 1048576) return reject(new OfficeBridgeError(502, 'provider_error', 'The office response was too large'));
           let json = null;
           try { json = JSON.parse(Buffer.concat(parts).toString('utf8') || 'null'); } catch { json = null; }
           if (res.statusCode >= 200 && res.statusCode < 300) return resolve(json || {});
@@ -126,10 +127,12 @@ export class OfficeBridge {
           .map(s => ({ key: str(s.key, 300), title: str(s.title, 120), updatedAt: Number(s.updatedAt) || undefined })) };
       }
       case 'history': {
-        const r = await this.request('GET', '/history', { query: { agent, session: p.sessionKey } });
+        const page = p.historyPage;
+        const r = await this.request('GET', '/history', { query: { agent, session: p.sessionKey,
+          limit: page?.limit, end: page?.before?.index, anchor: page?.before?.key } });
         const messages = (Array.isArray(r.messages) ? r.messages : []).filter(m => m && typeof m === 'object' && typeof m.role === 'string')
           .map(m => ({ ...m, ts: Number(m.ts ?? m.at) || undefined }));
-        return { messages, ...(r.authoritative ? { authoritative: true } : {}), ...(r.usage && typeof r.usage === 'object' ? { usage: r.usage } : {}),
+        return { messages, ...(r.historyPage ? { historyPage: r.historyPage } : {}), ...(r.authoritative ? { authoritative: true } : {}), ...(r.usage && typeof r.usage === 'object' ? { usage: r.usage } : {}),
           ...(r.session && typeof r.session === 'object' ? { session: r.session } : {}), ...(r.running ? { running: true } : {}) };
       }
       case 'patchSession': await this.request('POST', '/sessions/rename', { body: { agent, session: p.sessionKey, title: str(p.label, 120) } }); return {};

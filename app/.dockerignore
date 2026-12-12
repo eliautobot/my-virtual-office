@@ -8,3 +8,4 @@ vo-config.*.json
 *.pyc
 .DS_Store
 provider-layer/node_modules/
+provider-layer/server/providers/claude-code/node_modules/

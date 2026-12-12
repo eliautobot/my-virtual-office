@@ -44,7 +44,7 @@ html[data-ui-preset] :where(
   .theme-current-name
 ) {
   color: var(--theme-accent) !important;
-  font-family: var(--vo-font-pixel) !important;
+  font-family: var(--vo-font-pixel) !important; font-weight: var(--vo-display-weight, 400) !important;
 }
 
 html[data-ui-preset] :where(
@@ -295,7 +295,7 @@ html[data-ui-preset] .ui-standalone :where(
   .job-name
 ) {
   color: var(--theme-accent) !important;
-  font-family: var(--vo-font-pixel) !important;
+  font-family: var(--vo-font-pixel) !important; font-weight: var(--vo-display-weight, 400) !important;
 }
 
 /* Sub-headings and inline code sit inside sentences: never the pixel font (DS-13). */
@@ -1081,11 +1081,22 @@ html[data-ui-preset] .ui-standalone :where(
 .theme-card-preview-cyberpunk { color:#00f5ff; background:#15102c; border-color:#00f5ff; border-radius:3px; box-shadow:0 0 14px rgba(0,245,255,.4); }
 .theme-card-preview-gameboy { color:#0f380f; background:#9bbc0f; border-color:#306230; border-radius:2px; box-shadow:3px 3px 0 #306230; }
 .theme-card-preview-custom { color:#f472b6; background:linear-gradient(135deg,#18102d,#0f2530); }
+.theme-card-preview-classic { background: radial-gradient(120% 90% at 0% 0%, #1b2a44, #0d1422 60%); }
+.theme-card-preview-midnight { color:#a78bfa; background: radial-gradient(120% 90% at 100% 0%, #2a1f4a, #101018 62%); border-color: rgba(167,139,250,.35); border-radius:14px; }
+.theme-card-preview-cozy { color:#f4b860; background: radial-gradient(120% 100% at 0% 100%, #4a2e18, #1a1410 64%); border-color: rgba(244,184,96,.35); border-radius:16px; }
+.theme-card-preview-nord { color:#88c0d0; background: linear-gradient(160deg, #2e3440, #242933); border-color: rgba(136,192,208,.35); border-radius:12px; }
 
+/* v0.17: the preset's icon (a line icon from the sprite) */
 .theme-card-mini-window {
-  font-size: 24px;
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
   line-height: 1;
 }
+.theme-card-mini-window .vo-icon { width: 20px; height: 20px; }
 
 .theme-card-swatches {
   display: flex;
@@ -1267,7 +1278,7 @@ html[data-ui-preset] .ui-standalone :where(
   color: var(--ui-accent);
   border-bottom: 1px solid var(--ui-border-soft);
   background: var(--ui-bg-3);
-  font-family: var(--vo-font-pixel);
+  font-family: var(--vo-font-pixel); font-weight: var(--vo-display-weight, 400);
   font-size: var(--vo-pixel-sm);
 }
 

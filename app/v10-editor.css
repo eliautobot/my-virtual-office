@@ -223,7 +223,7 @@ body.vo-editor-dragging-item, body.vo-editor-dragging-item * { cursor: grabbing 
   cursor: pointer;
 }
 .furniture-floating-toolbar .ftb-btn[hidden] { display: none; }
-.furniture-floating-toolbar .ftb-btn .vo-icon { width: 16px; height: 16px; fill: currentColor; }
+.furniture-floating-toolbar .ftb-btn .vo-icon { width: 16px; height: 16px; }
 .furniture-floating-toolbar .ftb-btn:hover { background: var(--vo-surface-3); }
 .furniture-floating-toolbar .ftb-btn:focus-visible { outline: 2px solid var(--vo-focus); outline-offset: -2px; }
 .furniture-floating-toolbar .ftb-btn.delete-btn:hover { background: var(--vo-danger-soft); color: var(--vo-danger); }
@@ -253,7 +253,7 @@ body.vo-editor-dragging-item, body.vo-editor-dragging-item * { cursor: grabbing 
   background: var(--vo-surface-0);
   color: var(--vo-text-2);
 }
-.vo-ed-snap > .vo-icon { width: 14px; height: 14px; margin-right: 4px; fill: currentColor; }
+.vo-ed-snap > .vo-icon { width: 14px; height: 14px; margin-right: 4px; }
 .ui-edit-toolbar .vo-ed-snap-opt {
   min-height: 0;
   height: calc(var(--vo-control-h) - 8px);
@@ -299,7 +299,7 @@ body.vo-editor-dragging-item, body.vo-editor-dragging-item * { cursor: grabbing 
 .vo-editor-status.is-bad .vo-es-why { color: var(--vo-danger); font-weight: var(--vo-weight-medium); }
 .vo-editor-status .vo-es-actions { display: flex; gap: 6px; margin-left: auto; padding-left: var(--vo-space-2); }
 .vo-editor-status .vo-es-actions .vo-btn { white-space: nowrap; }
-.vo-editor-status .vo-es-actions .vo-icon { width: 14px; height: 14px; margin-right: 4px; fill: currentColor; }
+.vo-editor-status .vo-es-actions .vo-icon { width: 14px; height: 14px; margin-right: 4px; }
 
 /* ---------- shortcut card (OE-17) ---------- */
 .vo-editor-keys {
@@ -488,7 +488,7 @@ body.vo-editor-dragging-item, body.vo-editor-dragging-item * { cursor: grabbing 
 .layout-card .layout-preview.is-empty { display: none; }
 .layout-card .layout-icon-btn { display: inline-grid; place-items: center; }
 .layout-card .layout-icon-btn .vo-icon,
-.layout-upload-btn .vo-icon { width: 14px; height: 14px; fill: currentColor; }
+.layout-upload-btn .vo-icon { width: 14px; height: 14px; }
 .layout-upload-btn .vo-icon { margin-right: 6px; vertical-align: -2px; }
 
 /* ---------- pick lists next to the item toolbar (desk owner, sign branch) ---------- */
@@ -530,7 +530,7 @@ body.vo-editor-dragging-item, body.vo-editor-dragging-item * { cursor: grabbing 
 .vo-ed-menu-item.is-muted .vo-ed-menu-text { color: var(--vo-text-2); }
 .vo-ed-menu-item .vo-ed-menu-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vo-ed-menu-item .vo-ed-menu-note { color: var(--vo-text-3); font-size: var(--vo-text-xs); }
-.vo-ed-menu-item .vo-icon { width: 12px; height: 12px; fill: var(--vo-accent); }
+.vo-ed-menu-item .vo-icon { width: 12px; height: 12px; color: var(--vo-accent); }
 .vo-ed-menu-dot { width: 10px; height: 10px; flex: 0 0 10px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .3); }
 @media (pointer: coarse) { .vo-ed-menu-item { min-height: 44px; } }
 

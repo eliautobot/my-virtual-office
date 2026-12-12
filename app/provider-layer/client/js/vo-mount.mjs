@@ -25,7 +25,7 @@ import { mountProviderBrowser } from './ui/provider-browser.js';
 
 // (the kinds the layer connects natively — an office row of one is the layer's agent; SCREEN_KINDS: those whose own
 // computer has a screen or a browser the Agent PC shows)
-const KINDS = new Set(['openclaw', 'hermes', 'codex']);
+const KINDS = new Set(['openclaw', 'hermes', 'codex', 'claude-code']);
 const SCREEN_KINDS = new Set(['openclaw', 'hermes']);
 const PLACE_KEY = 'mvw.chat.place';   // (chat-window.js GEO_KEY)
 const STYLES = ['/pl/css/chat.css', '/pl/css/agent-providers.css', '/pl/css/pl-office.css', '/pl/css/pl-voice.css'];   // (pl-voice: uV-voice)
@@ -36,7 +36,7 @@ let mounted = null;
 function styles() {
   return Promise.all(STYLES.map(href => new Promise(done => {
     if (document.querySelector(`link[data-pl-css="${href}"]`)) return done();
-    const l = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: `${href}?v=20261113-unify` });
+    const l = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: `${href}?v=20261212-ui18` });
     l.dataset.plCss = href;
     l.onload = l.onerror = () => done();
     document.head.appendChild(l);
@@ -136,7 +136,10 @@ function layerAgent(needle) {
   // 3. the office row's provider and its id there (never a Hermes row of VO's own path: a Hermes API-server agent,
   //    whose connection is not the layer's pl-<id>, is the office's own agent even when a layer profile has the same
   //    name; it is a layer agent only as kind `office`, found above)
-  if (row && kindOfRow(row) === 'hermes' && !String(row.providerConnectionId || '').startsWith('pl-')) return null;
+  if (row && ['hermes', 'claude-code'].includes(kindOfRow(row)) && !String(row.providerConnectionId || '').startsWith('pl-')) return null;
+  // 'main' is not a global identity: never route a legacy desk or a second workspace to the first one.
+  if (row && kindOfRow(row) === 'claude-code') return list.find(x => kindOf(x) === 'claude-code'
+    && 'pl-' + x.provider.connectionId === row.providerConnectionId && nativeOf(x) === row.providerAgentId) || null;
   if (row && KINDS.has(kindOfRow(row))) {
     const kind = String(row.providerKind).toLowerCase(), native = String(row.providerAgentId || row.agentId || '');
     const same = list.filter(x => kindOf(x) === kind && nativeOf(x) === native);

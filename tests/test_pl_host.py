@@ -242,6 +242,16 @@ class LayerThroughOfficeTests(unittest.TestCase):
                                 {"X-CSRF-Token": csrf})
         self.assertEqual((s, out["code"]), (403, "reauth_required"))
 
+    def test_claude_is_an_agent_provider_without_a_login(self):
+        status, result, _ = self.request("GET", "/api/agent-providers")
+        self.assertEqual(status, 200)
+        kinds = {k["id"]: k for k in result["kinds"]}
+        self.assertTrue({"openclaw", "hermes", "codex", "claude-code"}.issubset(kinds))
+        claude = kinds["claude-code"]
+        self.assertTrue(claude["addable"] and claude["live"])
+        self.assertEqual(claude["menu"], "claude-code")
+        self.assertFalse(any(p["kind"] == "claude-code" for p in result["providers"]))
+
     def test_me_through_the_office(self):
         s, me, _ = self.request("GET", "/api/pl/me")
         self.assertEqual(s, 200, me)

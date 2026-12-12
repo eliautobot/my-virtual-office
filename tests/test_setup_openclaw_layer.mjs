@@ -61,7 +61,11 @@ const OC_AGENTS = [{ id: 'main', name: 'Main', provider: 'openclaw', role: 'main
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.mjs': 'application/javascript',
   '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 const LIST_PAGE = `<!doctype html><html><head><link rel="stylesheet" href="/ui-modern.css"></head><body>
-<div class="vo-card" data-vo-card="agents" data-open="true"><div class="vo-card-head">Agents</div><ul id="vo-agent-list"></ul></div>
+<button type="button" data-vo-status="offline" hidden></button>
+<div id="vo-card-agents-body">
+  <input id="vo-find-agent" type="search"><button type="button" class="vo-find-clear">Clear</button>
+  <ul class="vo-agent-list" id="vo-agent-list"></ul>
+</div>
 <script>window.agents = [];</script><script src="/ui-modern.js"></script></body></html>`;
 
 function makeRoute(state) {
@@ -211,7 +215,7 @@ try {
     ['waiting for approval', [PAIRING], /OpenClaw is waiting for approval: approve this office in OpenClaw once/, true],
     ['offline', [OFFLINE], /OpenClaw is offline: The gateway is not answering\. Open Agent Providers/, true],
     ['connected', [CONNECTED], /^No agents yet\. Agents appear here when your providers report them\.$/, false],
-    ['no provider', [], /No agents yet\. Connect an agent provider \(OpenClaw, Hermes, Claude Code, Codex or another\)/, true],
+    ['no provider', [], /No agents yet\. Connect an agent provider to get started\./, true],
   ]) {
     const state = newState({ providers });
     const { context, page } = await openPage(state, '/t-list.html');

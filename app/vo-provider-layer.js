@@ -1,4 +1,4 @@
-/* OpenClaw, Hermes and Codex in the copied chat window and the Agent Providers window (the provider layer).
+/* Native providers in the copied chat window and the Agent Providers window (the provider layer).
  * The office asks the server whether it runs the copied provider layer; only then it loads /pl/js/vo-mount.mjs
  * (the copied modules, their styles and window.voPL). While the layer is not running nothing else is fetched.
  * window.voPLReady resolves window.voPL, or null when the layer could not start.
@@ -14,13 +14,15 @@
       if (!s || !s.enabled) return null;
       if (s.nodeOk === false) {
         // no Node.js (or too old): the layer's providers are off, every other provider works; say how to fix it, once
-        const text = 'OpenClaw, Hermes and Codex are off: ' + (s.message || 'Node.js is missing.');
+        const text = 'Native agent providers are off: ' + (s.message || 'Node.js is missing.');
         console.warn('[provider layer]', text);
         if (window.VOUI && typeof window.VOUI.toast === 'function') window.VOUI.toast(text, { kind: 'warning', duration: 12000 });
         return null;
       }
       if (!s.running && s.message) console.warn('[provider layer]', s.message);
-      return import('/pl/js/vo-mount.mjs').then(m => m.mount({ page: 'office' }));
+      // (v0.17: with the layer's content token the browser keeps the chat modules until they change)
+      const tok = s.assetToken && /^[a-f0-9]{6,40}$/.test(s.assetToken) ? '?v=' + s.assetToken : '';
+      return import('/pl/js/vo-mount.mjs' + tok).then(m => m.mount({ page: 'office' }));
     })
     .catch(e => { console.warn('[provider layer] not loaded:', e && e.message ? e.message : e); return null; });
 

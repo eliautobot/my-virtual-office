@@ -10,6 +10,7 @@
 // - Hermes' requests to the client in a session with a run of ours (approvals, its clarify questions, masked prompts)
 //   become that run's approvals and questions; the person's answer is the response to that request (or, if the socket
 //   that brought it is gone, Hermes' approval.respond / request.answer).
+import { pageMessages } from '../../chat/history-pages.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { RunTranslator, approvalOf, questionsOf, answerFor, DECISION_TO_CHOICE, historyOf, modelsOf, sessionOf, commandsOf, parseModelRef, stepsOf } from './translate.js';
@@ -397,7 +398,7 @@ export class LinkChat {
   }
   /** The session's history as the chat window draws it (Hermes' stored messages: its record), with its context use, model
    *  and the agent's todo list. */
-  async history({ agentKey, sessionKey }) {
+  async history({ agentKey, sessionKey, historyPage }) {
     if (!sessionKey || sessionKey === LAZY) return { messages: [], authoritative: true };
     const profile = String(agentKey || '');
     let id = this.renamed.get(sessionKey) || sessionKey;
@@ -431,7 +432,7 @@ export class LinkChat {
     }
     const used = this.usage.get(sessionKey) || null;
     const todo = this.todos.get(sessionKey);
-    return { messages: historyOf(rows, { visible }), authoritative: true, ...(used ? { usage: used } : {}),
+    return { ...pageMessages(historyOf(rows, { visible }), historyPage), authoritative: true, ...(used ? { usage: used } : {}),
       session: s ? { model: s.model ? String(s.model) : null, effort: null } : null, running,
       ...(todo && todo.steps.length ? { plan: { steps: todo.steps, markdown: '', ...(Number.isInteger(todo.revision) ? { revision: todo.revision } : {}) } } : {}),
       planCan: { refresh: false, dismiss: false } };

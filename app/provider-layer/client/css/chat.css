@@ -151,6 +151,8 @@
 .cw-wins-n:empty { display: none; }
 
 .cw-scroll { overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scroll-behavior: auto; min-width: 0; }
+.cw-earlier:not([hidden]) { display: block; margin: 12px auto 0; min-height: 32px; }
+.cw-earlier[hidden] { display: none; }
 .cw-thread { max-width: var(--cw-col); margin: 0 auto; padding: 18px 18px 26px; display: flex; flex-direction: column; gap: 18px; }
 .cw-main:has(.cw-rail:not([hidden])) .cw-thread { padding-right: 32px; }
 .cw-msg { position: relative; min-width: 0; }

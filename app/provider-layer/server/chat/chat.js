@@ -6,6 +6,7 @@
 //   is reported and never retried (A9); a provider-helper restart interrupts in-flight runs and never replays them (C120).
 // - History is the provider's export merged with the local transcript mirror.
 import crypto from 'node:crypto';
+import { pageMessages, historyKey, continuation } from './history-pages.js';
 import { isExtKey } from '../agents.js';
 import { LAZY_KEY } from './sessions.js';
 import { mergeHistory } from './transcript.js';
@@ -267,6 +268,8 @@ export class Chat {
     // anything else answers one message at a time. Writing again or editing waits for the answer either way.)
     const busy = [...this.runs.values()].some(r => r.sessionId === s.id && !r.done && !r.uncertain);
     const m = this.registry.manifest(c.kind);
+    // A personal paid runtime must not turn a desk share, a visitor, or an agent token into an API-key grant.
+    if (m?.managerRuns && (talk || this.connections.level(P, c) !== 'manage')) throw new ChatError(403, 'forbidden', 'Only the connection manager can run this agent');
     if (busy && (!m || !m.capabilities?.queue || regenerate || (editFrom !== null && editFrom !== undefined) || (rewind !== null && rewind !== undefined))) throw new ChatError(409, 'busy', 'This session is still answering; stop it or wait');
     // (rewind: the provider's own record, rewound to before one of the person's messages — its row there — and this message
     // sent from that point: an edit, a checkpoint restored, an answer written again, as Hermes Desktop does them)
@@ -856,21 +859,44 @@ export class Chat {
   }
 
   // ---------------------------------------------------------------- reading
-  async history(P, agentId, sessionId) {
+  async history(P, agentId, sessionId, options = null) {
     const { a, s } = this.need(P, agentId, sessionId);
     if (!s) throw new ChatError(400, 'bad_request', 'Which session?');
     // (an answer of this person's still being written in this chat — begun before this page was opened, or in another
     // tab: the page follows it from here, the events route giving what it missed)
     const liveRun = [...this.runs].find(([, r]) => r.sessionId === s.id && r.accountId === P.account.id && !r.done && !r.uncertain);
     const live = liveRun ? { live: liveRun[0] } : {};
-    const mirror = this.transcripts.read(P.account.id, a.id, s.id);
-    let provider = [], out = null;
-    if (s.key !== LAZY_KEY) {
-      try { out = await this.call(this.linkOf(a), 'history', { agentKey: a.nativeId || a.key, sessionKey: s.key }); provider = Array.isArray(out && out.messages) ? out.messages : []; } catch { /* the mirror still shows */ }
+    const ids = [P.account.id, a.id, s.id];
+    const scope = JSON.stringify([this.transcripts.w, ...ids, a.connectionId, a.nativeId || a.key, s.key]);
+    const prev = options?.before && this.historyCursors?.get(options.before);
+    const stale = () => { throw new ChatError(409, 'history_changed', 'This history changed. Reload the conversation to continue.'); };
+    if (options?.before && prev?.scope !== scope) stale();
+    const page = options ? { limit: Math.min(500, Math.max(1, options.limit || 400)), before: prev?.next || null } : null;
+    function check(source) { if (prev && source !== prev.source) stale(); }
+    const finish = (source, result) => {
+      check(source);
+      if (!page) return { messages: result.messages };
+      if (result.historyPage?.reset) stale();
+      const messages = result.messages.map(m => m.historyKey ? m : { ...m, historyKey: historyKey(m) });
+      return { messages, before: continuation(this, scope, source, result.historyPage?.next), historySource: source };
+    };
+    let out = null, unavailable = false;
+    if (s.key !== LAZY_KEY && prev?.source !== 'mirror') {
+      try {
+        out = await this.call(this.linkOf(a), 'history', { agentKey: a.nativeId || a.key, sessionKey: s.key,
+          ...(page ? { historyPage: prev?.source === 'merged' ? { ...page, before: null } : page } : {}) });
+      } catch (e) {
+        // Never splice a mirror or a new tail into an older-page request on provider failure.
+        if (prev) throw e;
+        unavailable = true;
+      }
     }
+    const provider = Array.isArray(out?.messages) ? out.messages : [];
     // a provider whose history is the record (Agent Providers: OpenClaw keeps every turn, its steps and reasoning): its
     // messages, with only this installation's own notes after them (a message that could not be sent)
     if (out && out.authoritative) {
+      const result = out.historyPage ? out : pageMessages(provider, page);
+      const mirror = this.transcripts.extras ? this.transcripts.extras(...ids) : this.transcripts.read(...ids);
       const last = provider.reduce((t, m) => Math.max(t, Number(m.ts) || 0), 0);
       // (the files a person sent are this installation's — the provider keeps its own copies apart: each of the person's
       // messages gets back the files it went with, matched in order by its words)
@@ -884,11 +910,18 @@ export class Chat {
       };
       // (the media of its answers: signed addresses for this agent and session)
       const withMedia = m => (m.meta && m.meta.media ? { ...m, meta: { ...m.meta, media: this.media ? this.media.view(a.id, s.id, m.meta.media) : undefined } } : m);
-      return { messages: [...provider.map(m => ({ ...withMedia(withFiles(m)), source: 'provider' })), ...mirror.filter(m => m.role === 'system' && m.ts > last && /^(failed|uncertain)$/.test(m.status || ''))],
+      const rows = result.messages.map(m => ({ ...withMedia(withFiles(m)), source: 'provider' }));
+      if (!prev) rows.push(...mirror.filter(m => m.role === 'system' && m.ts > last && /^(failed|uncertain)$/.test(m.status || '')));
+      return { ...finish('provider', { messages: rows, historyPage: result.historyPage }),
         ...(out.usage ? { usage: out.usage } : {}), ...(out.session ? { session: { model: out.session.model, effort: out.session.effort } } : {}), ...(out.running ? { running: true } : {}),
         ...(out.plan ? { plan: out.plan } : {}), ...(out.planCan ? { planCan: { refresh: !!out.planCan.refresh, dismiss: !!out.planCan.dismiss } } : {}), ...live };
     }
-    return { messages: mergeHistory(provider, mirror), ...live };
+    if (page && !provider.length && this.transcripts.page) {
+      check('mirror');
+      return { ...finish('mirror', this.transcripts.page(...ids, page)), ...(unavailable ? { unavailable: true } : {}), ...live };
+    }
+    const rows = mergeHistory(provider, this.transcripts.read(...ids));
+    return { ...finish(provider.length ? 'merged' : 'mirror', pageMessages(rows, page)), ...live };
   }
   /**
    * One of a provider answer's media, for whoever may read its session: the file here ({ file, mime, size }), fetched
@@ -921,6 +954,7 @@ export class Chat {
       return manage ? { ok: false, reason: 'no_brain', message: `${a.name} has no chat brain yet. Connect one and you can talk to it here.`, fix: 'brain' }
         : { ok: false, reason: 'no_brain', message: `${a.name} can't chat right now.` };
     }
+    if (m.managerRuns && this.connections.level(P, c) !== 'manage') return { ok: false, reason: 'forbidden', message: 'Only the connection manager can use this desk.' };
     const block = this.chatBlock ? this.chatBlock(P, a, c) : null;   // (the Mind: switched off, the owner's plan, a limit)
     if (block) return { ok: false, ...block, ...(manage && block.fix ? {} : { fix: undefined }) };
     return { ok: true, kind: c.kind, caps: this.capsOf(a, c, m), manage };

@@ -36,7 +36,7 @@ import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from http.cookies import SimpleCookie
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from pathlib import Path
 import gateway_presence
 import vo_access
@@ -71,7 +71,7 @@ except Exception:
     yaml = None
 
 GATEWAY_PROTOCOL_VERSION = 4
-VO_VERSION = "0.16.1"
+VO_VERSION = "0.17.0"
 
 
 def _pl_layer_chat(agent):
@@ -5834,10 +5834,15 @@ def _agent_permissions_set(body, access):
     return _agent_permissions_view(kind, agent_key, access)
 
 
+def _legacy_claude_desk(row):
+    # The API-key desk is a native provider-layer agent, not a profile of the earlier CLI integration.
+    return row.get("providerKind") == "claude-code" and not str(row.get("providerConnectionId") or "").startswith("pl-")
+
+
 def _get_claude_code_agent(agent_id_or_key=None):
     needle = str(agent_id_or_key or "")
     for a in get_roster():
-        if a.get("providerKind") == "claude-code" and (not needle or needle in (a.get("id"), a.get("statusKey"), a.get("providerAgentId"), a.get("profile"))):
+        if _legacy_claude_desk(a) and (not needle or needle in (a.get("id"), a.get("statusKey"), a.get("providerAgentId"), a.get("profile"))):
             return a
     return None
 
@@ -5846,7 +5851,7 @@ def _is_claude_code_agent(agent_id_or_key):
     needle = str(agent_id_or_key or "")
     for a in get_roster():
         if needle in (a.get("id"), a.get("statusKey"), a.get("providerAgentId"), a.get("profile")):
-            return a.get("providerKind") == "claude-code"
+            return _legacy_claude_desk(a)
     return needle.startswith("claude-code:") or needle.startswith("claude-code-")
 
 
@@ -5881,6 +5886,14 @@ def _load_claude_code_history(profile="main"):
         return messages if isinstance(messages, list) else []
     except (FileNotFoundError, json.JSONDecodeError, OSError):
         return []
+
+
+# UI history retention, not the number of turns sent to a model or the floor.
+CHAT_SESSION_HISTORY_LIMIT = 10_000
+
+
+def _panel_history_page(rows, params):
+    return office_chat_bridge.history_page(rows, {k: v[-1] for k, v in params.items() if v})
 
 
 def _load_claude_code_session_history(profile="main", session_id=""):
@@ -6381,12 +6394,44 @@ def _load_hermes_session_history(profile="default", session_id=""):
     return _load_chat_session_mirror("hermes", profile, requested)
 
 
+def _hermes_panel_transcript(client, session_id):
+    """Hermes REST caps each page at 500. Only UI hydration follows the pages."""
+    first = client.session_messages(session_id, limit=500, order="oldest")
+    if not isinstance(first, dict) or not isinstance(first.get("data"), list) or first.get("ok") is False:
+        return first
+    rows = list(first["data"])
+    total = _int_or(first.get("total") or first.get("total_count"), 0)
+    offset = len(rows)
+    if total > CHAT_SESSION_HISTORY_LIMIT:
+        offset = total - CHAT_SESSION_HISTORY_LIMIT
+        rows = []
+    previous = first["data"]
+    while total > offset or (not total and len(previous) == 500):
+        # Even when the API omits the count, retain the newest messages, not
+        # the first 10k. Refuse a runaway remote stream instead of replacing
+        # the local history with a truncated prefix.
+        if not total and offset > 100_000:
+            raise RuntimeError("Hermes history did not return a final page")
+        page = client.session_messages(session_id, limit=500, offset=offset, order="oldest")
+        if page.get("ok") is False:
+            return page
+        batch = page.get("data")
+        if not batch or not isinstance(batch, list) or batch == previous:
+            break  # an old server ignoring offsets must not repeat the first page
+        rows.extend(batch)
+        if len(rows) > CHAT_SESSION_HISTORY_LIMIT:
+            del rows[:-CHAT_SESSION_HISTORY_LIMIT]
+        offset += len(batch)
+        previous = batch
+    return {**first, "data": rows[-CHAT_SESSION_HISTORY_LIMIT:]}
+
+
 def _fetch_hermes_native_session_history(client, session_id, agent):
     """Hydrate one completed run from Hermes' authoritative Sessions API."""
     requested = str(session_id or "").strip()
     if not requested or not callable(getattr(client, "session_messages", None)):
         return []
-    result = client.session_messages(requested, limit=500, offset=0, order="oldest")
+    result = _hermes_panel_transcript(client, requested)
     rows = result.get("data") if isinstance(result, dict) else None
     if not isinstance(rows, list):
         return []
@@ -6400,7 +6445,7 @@ def _save_hermes_state_unlocked(profile, state):
     data = dict(state) if isinstance(state, dict) else {}
     data["profile"] = profile
     messages = data.get("messages")
-    data["messages"] = messages[-500:] if isinstance(messages, list) else []
+    data["messages"] = messages[-CHAT_SESSION_HISTORY_LIMIT:] if isinstance(messages, list) else []
     data["sessionId"] = str(data.get("sessionId") or data.get("session_id") or "")
     data.pop("session_id", None)
     data["updatedAt"] = int(time.time() * 1000)
@@ -6473,7 +6518,7 @@ def _update_hermes_session_history(profile, session_id, updater):
             current = _load_chat_session_mirror("hermes", profile, session_id)
         updated = updater(list(current))
         updated = updated if isinstance(updated, list) else current
-        updated = _save_chat_session_mirror("hermes", profile, session_id, updated) if session_id else updated[-500:]
+        updated = _save_chat_session_mirror("hermes", profile, session_id, updated) if session_id else updated[-CHAT_SESSION_HISTORY_LIMIT:]
         if str(state.get("sessionId") or "") == session_id:
             state["messages"] = updated
             _save_hermes_state_unlocked(profile, state)
@@ -9554,7 +9599,7 @@ def _provider_session_messages(payload, provider_kind, session_id, agent_name="A
         if tools:
             message["tools"] = tools
         messages.append(message)
-    return messages[-500:]
+    return messages[-CHAT_SESSION_HISTORY_LIMIT:]
 
 
 def _chat_sessions_list_registered_provider(agent_ref, limit=40):
@@ -9864,14 +9909,14 @@ def handle_chat_session_switch(agent_id, session_id, body=None):
                 return outcome if isinstance(outcome, dict) else {"ok": False, "error": "Invalid Hermes response"}, 502
             session = outcome.get("session") if isinstance(outcome.get("session"), dict) else {}
             messages = _hermes_session_to_chat_messages({**session, "id": session.get("id") or session_id}, agent_ref)
-            _save_hermes_state(profile, {"messages": messages[-500:], "sessionId": session_id})
+            _save_hermes_state(profile, {"messages": messages[-CHAT_SESSION_HISTORY_LIMIT:], "sessionId": session_id})
             messages = _activate_provider_session(kind, profile, session_id, messages, source="manual-switch")
             return {"ok": True, "providerKind": kind, "profile": profile, "sessionId": session_id, "sessionKey": f"hermes:{profile}:{session_id}", "messages": messages}, 200
         try:
             client = _hermes_api_client_for_profile(agent_ref.get("record") or profile)
             metadata = client.get_session(session_id)
             if callable(getattr(client, "session_messages", None)):
-                transcript = client.session_messages(session_id, limit=500, order="oldest")
+                transcript = _hermes_panel_transcript(client, session_id)
             else:
                 transcript = client.get_session_messages(session_id)
             if transcript.get("ok") is False:
@@ -9889,7 +9934,7 @@ def handle_chat_session_switch(agent_id, session_id, body=None):
         if not path:
             return {"ok": False, "error": "Claude Code session not found"}, 404
         messages = _claude_code_jsonl_to_chat_messages(path, agent_ref)
-        _save_claude_code_state(profile, {"messages": messages[-500:], "sessionId": session_id})
+        _save_claude_code_state(profile, {"messages": messages[-CHAT_SESSION_HISTORY_LIMIT:], "sessionId": session_id})
         messages = _activate_provider_session(kind, profile, session_id, messages, source="manual-switch")
         return {"ok": True, "providerKind": kind, "sessionId": session_id, "messages": messages, "resumeCommand": f"claude --resume {session_id}"}, 200
     if kind == "openclaw":
@@ -10044,7 +10089,7 @@ def _hermes_session_to_chat_messages(session, agent_ref):
         for tool_index, tool in enumerate(tools):
             if tool.get("id"):
                 tool_locations[str(tool["id"])] = (entry_index, tool_index)
-    return messages[-500:]
+    return messages[-CHAT_SESSION_HISTORY_LIMIT:]
 
 
 def _claude_code_jsonl_to_chat_messages(path, agent_ref):
@@ -10082,7 +10127,7 @@ def _claude_code_jsonl_to_chat_messages(path, agent_ref):
                 })
     except OSError:
         pass
-    return messages[-500:]
+    return messages[-CHAT_SESSION_HISTORY_LIMIT:]
 
 
 # ─── AGENT PLATFORM COMMUNICATION LAYER ─────────────────────────
@@ -16344,13 +16389,13 @@ def _chat_session_messages_with_id(messages, session_id):
         if session_id and not row.get("sessionId"):
             row["sessionId"] = session_id
         output.append(row)
-    return output[-500:]
+    return output[-CHAT_SESSION_HISTORY_LIMIT:]
 
 
 def _save_chat_session_mirror(provider_kind, profile, session_id, messages):
     session_id = str(session_id or "").strip()
     if not session_id:
-        return list(messages or [])[-500:]
+        return list(messages or [])[-CHAT_SESSION_HISTORY_LIMIT:]
     normalized = _chat_session_messages_with_id(messages, session_id)
     payload = {
         "schemaVersion": CHAT_SESSION_MIRROR_SCHEMA_VERSION,
@@ -16442,15 +16487,14 @@ def _chat_session_message_fingerprint(message):
 
 def _merge_chat_session_messages(mirrored, native, session_id):
     output = _chat_session_messages_with_id(mirrored, session_id)
-    seen = {_chat_session_message_fingerprint(item) for item in output}
+    seen = Counter(_chat_session_message_fingerprint(item) for item in output)
     for item in _chat_session_messages_with_id(native, session_id):
         fingerprint = _chat_session_message_fingerprint(item)
-        if fingerprint and fingerprint in seen:
+        if fingerprint and seen[fingerprint]:
+            seen[fingerprint] -= 1
             continue
-        if fingerprint:
-            seen.add(fingerprint)
         output.append(item)
-    return output[-500:]
+    return output[-CHAT_SESSION_HISTORY_LIMIT:]
 
 
 def _provider_chat_history_path(provider_kind, profile):
@@ -16470,7 +16514,7 @@ def _load_provider_history(provider_kind, profile):
 
 
 def _save_provider_history(provider_kind, profile, messages):
-    normalized = list(messages or [])[-500:]
+    normalized = list(messages or [])[-CHAT_SESSION_HISTORY_LIMIT:]
     with PROVIDER_HISTORY_LOCK:
         active_id = str(_load_provider_active_session(provider_kind, profile).get("sessionId") or "")
         if active_id:
@@ -16489,7 +16533,7 @@ def _load_provider_session_history(provider_kind, profile, session_id):
 
 def _save_provider_session_history(provider_kind, profile, session_id, messages):
     session_id = str(session_id or "")
-    normalized = _save_chat_session_mirror(provider_kind, profile, session_id, messages) if session_id else list(messages or [])[-500:]
+    normalized = _save_chat_session_mirror(provider_kind, profile, session_id, messages) if session_id else list(messages or [])[-CHAT_SESSION_HISTORY_LIMIT:]
     active = _load_provider_active_session(provider_kind, profile)
     if str(active.get("sessionId") or "") == session_id:
         with PROVIDER_HISTORY_LOCK:
@@ -19333,8 +19377,14 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
             return self._send_json(answer)
         elif request_path == "/api/office/provider-layer":
             # OpenClaw and Hermes from the copied layer: on or off, running, and what is missing (Node.js) if anything
-            return self._send_json(PROVIDER_LAYER.status() if PROVIDER_LAYER is not None else {
-                "enabled": False, "running": False, "message": ""})
+            if PROVIDER_LAYER is None:
+                return self._send_json({"enabled": False, "running": False, "message": ""})
+            answer = dict(PROVIDER_LAYER.status())
+            try:
+                answer["assetToken"] = provider_layer_proxy.asset_token()   # (v0.17: the chat modules cache by content)
+            except Exception:
+                pass
+            return self._send_json(answer)
         elif request_path == "/api/version/updates":
             refresh = (query_params.get("refresh") or [""])[0] in {"1", "true"}
             enabled = (VO_CONFIG.get("features") or {}).get("updateCheck", True) is not False
@@ -19730,6 +19780,7 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
                     provider_kind,
                     profile,
                     session_id=requested_session_id,
+                    max_messages=CHAT_SESSION_HISTORY_LIMIT if query_params.get("limit") else 500,
                 )
                 active_session_id = str(_load_provider_active_session(provider_kind, profile).get("sessionId") or "")
                 response_session_id = requested_session_id or active_session_id
@@ -19741,7 +19792,7 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
                     "activeSessionId": active_session_id,
                     "requestedSessionId": requested_session_id,
                     "sessionKey": f"{provider_kind}:{profile}:{response_session_id}" if response_session_id else f"{provider_kind}:{profile}",
-                    "messages": provider_messages,
+                    **_panel_history_page(provider_messages, query_params),
                 }
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -19764,7 +19815,7 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
                 "activeSessionId": active_session_id,
                 "requestedSessionId": requested_session_id,
                 "sessionKey": f"hermes:{profile}:{response_session_id}" if response_session_id else f"hermes:{profile}",
-                "messages": _load_hermes_session_history(profile, requested_session_id),
+                **_panel_history_page(_load_hermes_session_history(profile, requested_session_id), qs),
             }).encode())
         elif request_path == "/api/claude-code/history" or self.path.startswith("/api/claude-code/history?"):
             qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -19781,7 +19832,7 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(json.dumps({
                 "ok": True,
-                "messages": _load_claude_code_session_history(profile, requested_session_id),
+                **_panel_history_page(_load_claude_code_session_history(profile, requested_session_id), qs),
                 "sessionId": response_session_id,
                 "activeSessionId": active_session_id,
                 "requestedSessionId": requested_session_id,

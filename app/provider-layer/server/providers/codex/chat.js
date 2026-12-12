@@ -11,6 +11,7 @@
 //   approval and question cards; the first client to answer wins — when another one answers first (serverRequest/resolved),
 //   the card closes here. A turn in a chat a page watches that isn't ours (another client's) is shown as it goes, its
 //   cards too: the person may answer from here as from Codex's own app.
+import { pageMessages } from '../../chat/history-pages.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -515,7 +516,7 @@ export class CodexChat {
     return { ok: true };
   }
   /** The thread's record as the chat window draws it, with its context use, model, thinking level, plan and settings. */
-  async history({ sessionKey }) {
+  async history({ sessionKey, historyPage }) {
     if (!sessionKey || sessionKey === LAZY) return { messages: [], authoritative: true };
     const r = await this.link.request('thread/read', { threadId: sessionKey, includeTurns: true }, { timeoutMs: 60000 });
     const t = r && r.thread;
@@ -523,13 +524,13 @@ export class CodexChat {
     const info = this.threadInfo.get(sessionKey) || {};
     this.threadInfo.set(sessionKey, { ...info, projectId: t.projectId ?? info.projectId ?? null, cwd: str(t.cwd) || info.cwd || null, model: str(t.model) || info.model || null, effort: str(t.reasoningEffort) || info.effort || null });
     const turns = Array.isArray(t.turns) ? t.turns : [];
-    const messages = historyOf(turns).slice(-600);
+    const messages = historyOf(turns);
     if (!this.plans.has(sessionKey)) await this.goalOf(sessionKey);
     const used = this.usage.get(sessionKey) || null;
     const plan = this.plans.get(sessionKey);
     const running = !!(t.status && t.status.type === 'active') || [...this.runs.values()].some(x => x.threadId === sessionKey && !x.ended);
     const now = this.threadInfo.get(sessionKey) || {};
-    return { messages, authoritative: true, ...(used ? { usage: used } : {}), session: { model: now.model || null, effort: now.effort || null, permissions: now.permissions || null, mode: now.mode || null }, running,
+    return { ...pageMessages(historyPage ? messages : messages.slice(-600), historyPage), authoritative: true, ...(used ? { usage: used } : {}), session: { model: now.model || null, effort: now.effort || null, permissions: now.permissions || null, mode: now.mode || null }, running,
       ...(plan && plan.steps.length ? { plan: { steps: plan.steps, markdown: plan.explanation || '' } } : {}), planCan: { refresh: false, dismiss: false } };
   }
   /** A thread's goal, read from Codex when the chat is opened (its progress card, as Codex's app shows it). */

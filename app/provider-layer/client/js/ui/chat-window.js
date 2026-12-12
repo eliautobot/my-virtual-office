@@ -102,7 +102,7 @@ function spotFor(w, h, availW, availH, others) {
 }
 const store ={ get: (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } } };
 /** A chat's messages, asked for now (pick starts it with the rest). */
-const historyOf = (agentId, sessionId) => getJSON(`/api/providers/history?agent=${agentId}&session=${sessionId}`);
+const historyOf = (agentId, sessionId, before = null) => getJSON(`/api/providers/history?agent=${agentId}&session=${sessionId}&limit=${before ? 160 : 500}${before ? '&before=' + encodeURIComponent(before) : ''}`);
 const AV = /\.(mp4|m4v|mov|webm|mkv|avi|3gp|mp3|m4a|wav|ogg|oga|opus|flac|aac)$/i;
 const isAvFile = file => /^(video|audio)\//.test(file.type || '') || AV.test(file.name || '');
 const mb = n => `${Math.round(n / 1048576 * 10) / 10} MB`;
@@ -350,6 +350,7 @@ export function create(a, mgr, o = {}) {
     const tok = ++W.token;
     const other = W.agentId !== id;
     W.obs = null; W.helperAt = 0; stopWatching();
+    resetHistory();
     W.agentId = id; W.perm = null; W.runOpts = null; W.session = null; W.messages = []; W.models = null; W.subs = new Map(); W.pending = { model: null, effort: null, mode: null }; W.newIn = project; W.usage = null; W.prov = null; W.plan = null;
     W.want = sessionId;   // (the chat it is opening: the other windows know it is taken before it has loaded)
     if (other) W.limits = null;
@@ -404,6 +405,7 @@ export function create(a, mgr, o = {}) {
     const back = W.back; W.back = null;
     if (back?.draft && !$w('.cw-in').value) { $w('.cw-in').value = back.draft; grow(); paintSend(); }
     if (back?.dock) W.dock.toggle(true, back.dock, { quiet: true });
+    toBottom();   // Composer and draft height are now known.
     if (!touch() && mgr.isFront(me) && !W.min) W.el.querySelector('.cw-in').focus();   // (a window behind the others doesn't take the keys)
     loadModels(tok);
     loadLimits(tok);
@@ -411,18 +413,114 @@ export function create(a, mgr, o = {}) {
     mgr.changed(me);
   }
 
-  async function loadHistory(tok = W.token, started = null) {
-    if (!W.session) { W.messages = []; W.dock?.sync(); view()?.loaded?.(cctx()); return; }
+  function resetHistory() {
+    W.history = null;
+    W.stick = true;
+    W.historySeq = (W.historySeq || 0) + 1;
+  }
+
+  function earlierButton() {
+    const b = $w('.cw-earlier'), h = W.history;
+    b.hidden = !W.can?.ok || !h?.before;
+    b.disabled = !!h?.loading;
+    b.textContent = h?.loading ? 'Loading earlier messages…' : h?.stale ? 'History changed · Reload chat'
+      : h?.failed ? 'Couldn’t load earlier messages · Retry' : 'Load earlier messages';
+  }
+
+  function historyRows(j, h) {
+    const rows = (j.messages || []).filter(m => ['user', 'assistant', 'system'].includes(m.role));
+    // Local ids stay positive for editing. Provider-only ids are unique across
+    // all pages, so message actions keep targeting the right text.
+    for (const m of rows) if (m.id == null) m.id = --h.pid;
+    return rows;
+  }
+
+  async function earlier(manual = false) {
+    const h = W?.history;
+    if (!h?.before || h.loading || (!manual && (h.failed || h.stale))) return;
+    if (h.stale) {
+      if (W.run || W.obs) return app.toast?.('Wait for the current reply to finish before reloading.');
+      h.loading = true; earlierButton();
+      await loadHistory();
+      h.loading = false;
+      if (W) paintThread();
+      return;
+    }
+    h.loading = true; h.failed = false;
+    earlierButton();
+    const current = () => W?.history === h && W.token === h.token && W.session?.id === h.sid;
     try {
-      const j = await (started || historyOf(W.agentId, W.session.id));
-      if (!W || tok !== W.token) return;
-      W.messages = (j.messages || []).filter(m => m.role === 'user' || m.role === 'assistant' || m.role === 'system');
-      // (a provider's own messages carry no id of this installation's: each gets one for this page — below zero, never a
-      // transcript id — so its actions, copy and read aloud find it)
-      let pid = 0;
-      for (const m of W.messages) if (m.id === undefined || m.id === null) m.id = -(++pid);
-      // (a provider view's own lines among them — Hermes: what its commands said, kept for the page's life)
-      if (view()?.withNotes) W.messages = view().withNotes(W.session.id, W.messages);
+      // Some gateway pages contain only hidden/tool rows. Follow a few such
+      // boundaries, then leave the button available rather than spinning.
+      for (let n = 0; n < 4; n++) {
+        const j = await historyOf(W.agentId, h.sid, h.before);
+        if (!current()) return;
+        if (j.before === h.before || j.historySource !== h.source) { h.stale = true; return; }
+        const rows = historyRows(j, h);
+        if (!rows.length && j.before) { h.before = j.before; continue; }
+        const T = $w('.cw-thread'), scroll = $w('.cw-scroll'), rec = agentRec(W.agentId);
+        const anchor = T.querySelector('.cw-msg');
+        const y = anchor?.getBoundingClientRect().top;
+        if (rows.length) {
+          const html = rows.map(m => msgHtml(m, rec, false)).join('');
+          T.querySelector('.cw-hello')?.remove();
+          T.insertAdjacentHTML('afterbegin', html);
+          for (const m of W.messages) if (Number.isInteger(m.meta?.note?.at)) m.meta.note.at += rows.length;
+          W.messages = rows.concat(W.messages);
+          h.expanded = true;
+          syncRail(T);
+        }
+        h.before = j.before;
+        earlierButton();
+        // Measure the same message, including the disappearing button and any
+        // native scroll anchoring. Do not rebuild a live answer or the composer.
+        if (anchor) {
+          const scale = scroll.getBoundingClientRect().height / scroll.offsetHeight || 1;
+          scroll.scrollTop += (anchor.getBoundingClientRect().top - y) / scale;
+        }
+        else if (rows.length) scroll.scrollTop = scroll.scrollHeight;
+        h.top = scroll.scrollTop;
+        return;
+      }
+    } catch (e) {
+      h.stale = e.code === 'history_changed' || e.status === 409;
+      h.failed = !h.stale;
+    } finally {
+      h.loading = false;
+      if (current()) earlierButton();
+    }
+  }
+
+  async function loadHistory(tok = W.token, started = null) {
+    if (!W.session) { resetHistory(); W.messages = []; W.dock?.sync(); view()?.loaded?.(cctx()); return; }
+    const sid = W.session.id, seq = W.historySeq = (W.historySeq || 0) + 1;
+    const current = () => W && tok === W.token && W.session?.id === sid && seq === W.historySeq;
+    try {
+      const j = await (started || historyOf(W.agentId, sid));
+      if (!current()) return;
+      const old = W.history;
+      if (j.unavailable && old?.sid === sid && old.source === 'provider' && W.messages.length) {
+        app.toast?.('Couldn’t refresh the chat. Keeping the messages you already loaded.', 'bad');
+        return;
+      }
+      let h = { token: tok, sid, source: j.historySource, before: j.before, pid: old?.pid || 0, top: $w('.cw-scroll').scrollTop };
+      let rows = historyRows(j, h);
+      // Finishing a run refreshes the latest page. Preserve the already-read
+      // prefix and its cursor on overlap; never concatenate unrelated windows.
+      if (old?.stale) W.stick = true;
+      if (!old?.stale && old?.sid === sid && old.source === h.source && (old.expanded || old.loading || !W.stick) && j.before && rows.length) {
+        const plain = W.messages.filter(m => !m.meta?.note);
+        const at = plain.findIndex(m => m.historyKey && m.historyKey === rows[0].historyKey);
+        if (at >= 0) {
+          rows = plain.slice(0, at).concat(rows);
+          // Retain an older request already in flight for this same boundary.
+          old.pid = h.pid; old.top = h.top;
+          if (at > 0) old.expanded = true;
+          h = old;
+        }
+      }
+      W.history = h;
+      W.messages = view()?.withNotes ? view().withNotes(sid, rows) : rows;
       W.usage = j.usage || null; W.prov = j.session || null;   // (a provider's: the context meter, the session's own model and thinking)
       W.plan = j.plan && ((j.plan.steps && j.plan.steps.length) || j.plan.markdown) ? j.plan : null;   // (… and its progress card)
       W.planCan = j.planCan || {};
@@ -433,7 +531,11 @@ export function create(a, mgr, o = {}) {
       // (the office keeps no notification list to mark read: GET/POST /api/notifications is My Virtual World's)
       view()?.loaded?.(cctx());   // (a provider view's own reading for the chat — Hermes: its commands)
       await apprStatus();
-    } catch (e) { if (W && tok === W.token) W.messages = [{ role: 'system', text: e.message }]; }
+    } catch (e) {
+      if (!current()) return;
+      if (W.messages.length) app.toast?.(e.message, 'bad');
+      else W.messages = [{ role: 'system', text: e.message }];
+    }
   }
   /** Where the approvals in this chat stand (pending ones are asked again: they may have been answered elsewhere). */
   async function apprStatus(all = false) {
@@ -506,7 +608,7 @@ export function create(a, mgr, o = {}) {
             <button type="button" class="btn icon cw-max" title="Full screen" aria-label="Full screen" aria-pressed="false"></button>
             <button type="button" class="btn icon cw-x" title="Close (Esc)" aria-label="Close">✕</button></div>
         </header>
-        <div class="cw-scroll"><div class="cw-thread" role="log" aria-live="polite" aria-relevant="additions"></div></div>
+        <div class="cw-scroll"><button type="button" class="cw-earlier btn small" hidden aria-live="polite"></button><div class="cw-thread" role="log" aria-live="polite" aria-relevant="additions"></div></div>
         <button type="button" class="cw-down hidden" title="Go to the latest" aria-label="Go to the latest">⬇</button>
         <div class="cw-blocked hidden" role="status"></div>
         <footer class="cw-foot">
@@ -645,7 +747,20 @@ export function create(a, mgr, o = {}) {
     $('.cw-card').addEventListener('click', onCardClick);   // (the task progress card: open, fold, refresh)
     $('.cw-thread').addEventListener('error', mediaFailed, true);   // (a medium that couldn't be fetched: its card)
     const scroll = $('.cw-scroll');
-    scroll.addEventListener('scroll', () => { if (!W) return; W.stick = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80; $('.cw-down').classList.toggle('hidden', W.stick); cardOnScroll(scroll); });   // (a glide may end after it closed)
+    $('.cw-earlier').onclick = () => earlier(true);
+    scroll.addEventListener('wheel', e => { if (scroll.scrollTop <= 1 && e.deltaY < 0) earlier(); }, { passive: true });
+    scroll.addEventListener('scroll', () => {
+      if (!W) return;
+      W.stick = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80;
+      $('.cw-down').classList.toggle('hidden', W.stick);
+      cardOnScroll(scroll);
+      const h = W.history;
+      if (h) {
+        const up = scroll.scrollTop < h.top - 0.5;
+        h.top = scroll.scrollTop;
+        if (up && h.top < 180 && !W.stick) earlier();
+      }
+    });   // (a glide may end after it closed)
     // (VO: a scroll the person makes — wheel, touch, keys, the scrollbar — as opposed to the conversation laying itself out)
     for (const t of ['wheel', 'touchmove', 'keydown', 'pointerdown']) scroll.addEventListener(t, () => { if (W) W.userScrollAt = Date.now(); }, { passive: true });
     $('.cw-down').onclick = () => { W.stick = true; toBottom(true); };
@@ -1035,6 +1150,7 @@ export function create(a, mgr, o = {}) {
   function newChat({ project = null } = {}) {
     if (W?.can?.caps?.sessions === false) return;   // (VO: one conversation, no new chats)
     if (!W || !W.agentId) return;
+    resetHistory();
     W.session = null; W.messages = []; W.newIn = project; W.pending.mode = null; abandonRun();
     W.obs = null; W.helperAt = 0; W.plan = null; W.usage = null; W.prov = null; stopWatching();
     head(); paintSide(); paintThread(); paintComposer();
@@ -1225,14 +1341,26 @@ export function create(a, mgr, o = {}) {
     if (!(await sure(`Delete “${s.label}”?`, 'Its messages are gone for good.'))) return;
     try {
       await post('/api/chat-sessions/delete', { agent: s.agentId, session: s.id });
-      if (W.session?.id === s.id) { W.session = null; W.messages = []; paintThread(); }
+      if (W.session?.id === s.id) { resetHistory(); W.session = null; W.messages = []; paintThread(); }
       await refreshList(); head();
     } catch (e) { app.toast?.(e.message, 'bad'); }
   }
   /** The chat as Markdown: who said what, when, and the files sent — downloaded to this device. */
   async function exportChat(s) {
-    let msgs = W.session?.id === s.id ? W.messages : null;
-    if (!msgs) { try { msgs = (await getJSON(`/api/providers/history?agent=${s.agentId}&session=${s.id}`)).messages || []; } catch (e) { return app.toast?.(e.message, 'bad'); } }
+    let msgs = W.session?.id === s.id && !W.history?.before ? W.messages : null;
+    if (!msgs) {
+      const pages = [];
+      try {
+        let cursor = null;
+        do {
+          const j = await historyOf(s.agentId, s.id, cursor);
+          if (cursor && cursor === j.before) throw new Error('Could not read the entire history');
+          pages.push(j.messages || []);
+          cursor = j.before;
+        } while (cursor);
+      } catch (e) { return app.toast?.(e.message, 'bad'); }
+      msgs = pages.reverse().flat();
+    }
     const rec = agentRec(s.agentId), me = auth.account?.displayName || 'You', when = t => (t ? new Date(t).toLocaleString() : '');
     const out = [`# ${s.label}`, '', `A chat with ${rec?.name || 'an agent'} · exported ${new Date().toLocaleString()}`, ''];
     for (const m of msgs) {
@@ -1586,9 +1714,11 @@ export function create(a, mgr, o = {}) {
     if (!W) return;
     const T = $w('.cw-thread'), rec = agentRec(W.agentId);
     paintCard();
+    earlierButton();
     if (!W.can?.ok || (!W.messages.length && !W.run)) W.rail.set([]);
     if (!W.can?.ok) { T.innerHTML = ''; return; }
     if (!W.messages.length && !W.run && !W.obs) {
+      if (W.history?.before) { T.innerHTML = ''; return; }
       T.innerHTML = `<div class="cw-hello"><div class="cw-hello-av" data-avatar>${esc(rec?.emoji || '🤖')}</div>
         <h2>How can I help${auth.account?.displayName ? `, ${esc(auth.account.displayName.split(' ')[0])}` : ''}?</h2>
         <p class="dim">${esc(rec?.name || 'Your agent')} ${rec?.provider ? `works through ${esc(rec.provider.label)}: its steps, the tools it uses and what it asks you show here as it works.` : curMode() === 'work' ? 'is at work for you: it knows its job, what you told it and the real date and time, and reads the files you attach.' : 'reads what you write and the files you attach, and can do things for you in the city.'}</p>
@@ -1601,7 +1731,11 @@ export function create(a, mgr, o = {}) {
     const live = T.querySelector('.cw-msg.live');
     if (live) updateLive(live, W.run || W.obs);
     tabShot();
+    syncRail(T);
     toBottom();
+    if (W.history) W.history.top = $w('.cw-scroll').scrollTop;
+  }
+  function syncRail(T) {
     const mine = W.messages.filter(m => m.role === 'user');
     W.rail.set([...T.querySelectorAll('.cw-msg.user')].map((el, k) => ({ el, text: mine[k]?.text || (mine[k]?.meta?.attachments || []).map(f => f.name).join(', ') })));
   }

@@ -28,7 +28,11 @@ export function addProviderRoutes(router, d) {
   // (d.connections.addable: the same rule create() keeps), and the helper's state.
   // (a credential the server keeps for a connection itself — system: a device key — is never a field of a form)
   // (My Virtual Office: an internal kind — the office's own providers — is never listed: nobody adds or picks it)
-  const pageKind = (P, k) => ({ ...k, fields: k.fields.filter(f => !f.system), addable: d.connections.addable(P, k) });
+  // Optional runtimes: let the administrator know before they enter a secret. This does not load the SDK.
+  const pageKind = (P, k) => ({ ...k,
+    ...(k.id === 'claude-code' && !fs.existsSync(new URL('./providers/claude-code/node_modules/@anthropic-ai/claude-agent-sdk/package.json', import.meta.url))
+      ? { setup: 'This server needs the optional Claude Code runtime. Build the office image with VO_WITH_CLAUDE_CODE=1 or, for a source install, run npm ci --ignore-scripts in app/provider-layer/server/providers/claude-code. Then reopen Agent Providers.' } : {}),
+    fields: k.fields.filter(f => !f.system), addable: d.connections.addable(P, k) });
   router.add({ method: 'GET', path: '/api/providers', cap: 'connections.use', handler: ({ P }) => ok({
     kinds: d.registry.list().filter(k => k.implemented && !k.internal).map(k => pageKind(P, k)), host: d.host.status() }) });
   router.add({ method: 'GET', path: '/api/connections', cap: 'connections.use', handler: ({ P }) => ok({ connections: d.connections.visible(P).map(c => d.connections.view(P, c)) }) });
@@ -157,7 +161,8 @@ export function addProviderRoutes(router, d) {
   router.add({ method: 'GET', path: '/api/providers/commands', cap: 'chat.use', handler: ({ P, url }) => chatCall(() => d.chat.commands(P, need(qnum(url, 'agent'), 'agent'), qnum(url, 'session'))) });
   // approvals waiting on visitors' runs of the agents this account owns (C129)
   router.add({ method: 'GET', path: '/api/providers/approvals', cap: 'chat.use', handler: ({ P }) => chatCall(() => d.chat.pendingApprovals(P)) });
-  router.add({ method: 'GET', path: '/api/providers/history', cap: 'chat.use', handler: ({ P, url }) => chatCall(() => d.chat.history(P, need(qnum(url, 'agent'), 'agent'), need(qnum(url, 'session'), 'session'))) });
+  router.add({ method: 'GET', path: '/api/providers/history', cap: 'chat.use', handler: ({ P, url }) => chatCall(() => d.chat.history(P, need(qnum(url, 'agent'), 'agent'), need(qnum(url, 'session'), 'session'),
+    url.searchParams.has('limit') || url.searchParams.has('before') ? { limit: qnum(url, 'limit'), before: url.searchParams.get('before') } : null)) });
   router.add({ method: 'GET', path: '/api/providers/models', cap: 'chat.use', handler: ({ P, url }) => chatCall(() => d.chat.models(P, need(qnum(url, 'agent'), 'agent'))) });
   router.add({ method: 'GET', path: '/api/providers/task', cap: 'chat.use', handler: ({ P, url }) => chatCall(() => d.chat.taskProgress(P, need(qnum(url, 'agent'), 'agent'), qnum(url, 'session'))) });
   // references: shared by everyone who may use the agent; whoever manages the agent changes them (C53)

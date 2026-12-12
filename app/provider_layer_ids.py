@@ -180,7 +180,7 @@ class OfficeIds:
                     or not r.get("connectionEnabled", True):
                 continue
             kind = str(r.get("kind") or "")
-            label = {"openclaw": "OpenClaw", "hermes": "Hermes", "codex": "Codex"}.get(kind, kind or "Agent")
+            label = {"openclaw": "OpenClaw", "hermes": "Hermes", "codex": "Codex", "claude-code": "Claude Code"}.get(kind, kind or "Agent")
             # (its connection's state from the layer's bus; none heard yet: taken as up, so a start never flickers)
             state = str(self.conn_state.get(str(r.get("connectionId"))) or "connected")
             out.append({

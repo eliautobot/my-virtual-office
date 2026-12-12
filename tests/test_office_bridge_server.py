@@ -339,6 +339,42 @@ class BridgeInServerTests(unittest.TestCase):
         self.assertEqual([t for r, t in rows if r == "user"], ["conv: first question", "conv: second question"])
         self.assertEqual([t for r, t in rows if r == "assistant"], ["Agy done.", "Agy done."])
 
+    def test_long_history_all_office_providers(self):
+        data = [{"role": "user" if i % 2 == 0 else "assistant", "text": f"row {i}", "ts": 1700000000000 + i} for i in range(1299)]
+        for agent, kind, profile in (("claude-main", "claude-code", "main"), ("hermes-api", "hermes", "default"),
+                                     ("opencode-main", "opencode", "main"), ("agy-main", "antigravity", "main"),
+                                     ("acme-bot", "acme", "bot")):
+            with self.subTest(agent=agent):
+                save = lambda rows: server._save_chat_session_mirror(kind, profile, "long", rows)
+                save(data)
+                path = f"/api/office-bridge/history?agent={agent}&session=long&limit=400"
+                collected = []
+                more = ""
+                for i in range(4):
+                    status, page = self.call("GET", path + more)
+                    self.assertEqual(status, 200, page.get("error"))
+                    self.assertLessEqual(len(page["messages"]), 400)
+                    collected = [m["text"] for m in page["messages"]] + collected
+                    if not i:
+                        save(data + [{"role": "assistant", "text": "arrived later"}])
+                    cursor = page["historyPage"]["next"]
+                    if not cursor:
+                        break
+                    more = f"&end={cursor['index']}&anchor={cursor['key']}"
+                self.assertIsNone(cursor)
+                self.assertEqual(collected, [m["text"] for m in data])
+                save(data[2:])
+                self.assertTrue(self.call("GET", path + more)[1]["historyPage"]["reset"])
+
+    def test_hermes_paged_hydration_and_retention(self):
+        src = [{"role": "user", "content": str(i)} for i in range(11045)]
+        client = mock.Mock()
+        client.session_messages.side_effect = lambda s, limit, order, offset=0: {"total": len(src), "data": src[offset:offset+limit]}
+        rows = server._hermes_panel_transcript(client, "long")["data"]
+        self.assertEqual(rows, src[-10000:])
+        same = {"role": "user", "text": "repeat"}
+        self.assertEqual(len(server._merge_chat_session_messages([same], [same, same], "s")), 2)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

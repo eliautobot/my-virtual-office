@@ -353,8 +353,18 @@
         // Inside voxels next to a side face take that face's look (colour, normal,
         // AO): a turned slice samples a texel or two inside its edge, which would
         // otherwise show the dark interior as vertical stripes on every side face.
-        var solid = function (x, y, z) { return x >= 0 && y >= 0 && z >= 0 && x < w && y < d && z < h && !!v[x + w * (y + d * z)]; };
-        var side = function (x, y, z) { return !solid(x - 1, y, z) || !solid(x + 1, y, z) || !solid(x, y - 1, z) || !solid(x, y + 1, z); };
+        // v0.17 perf: occupancy and "on a side face" looked up from arrays (were closures with bounds checks per call)
+        var occB = new Uint8Array(n), sideB = new Uint8Array(n);
+        for (i = 0; i < n; i++) occB[i] = v[i] ? 1 : 0;
+        var plane = w * d;
+        for (z = zmin; z <= zmax; z++) for (y = ymin; y <= ymax; y++) for (x = xmin; x <= xmax; x++) {
+            var si = x + w * (y + d * z);
+            if (!occB[si]) continue;
+            sideB[si] = (x === 0 || !occB[si - 1] || x === w - 1 || !occB[si + 1] || y === 0 || !occB[si - w] || y === d - 1 || !occB[si + w]) ? 1 : 0;
+        }
+        var solid = function (x, y, z) { return x >= 0 && y >= 0 && z >= 0 && x < w && y < d && z < h && occB[x + w * (y + d * z)] === 1; };
+        var side = function (x, y, z) { return sideB[x + w * (y + d * z)] === 1; };   // (only asked for solid voxels)
+        void plane;
         var RING = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1],
             [2, 0], [-2, 0], [0, 2], [0, -2], [2, 1], [2, -1], [-2, 1], [-2, -1], [1, 2], [-1, 2], [1, -2], [-1, -2], [2, 2], [2, -2], [-2, 2], [-2, -2]];
         // A display, glass or light face is never copied inward (it would show

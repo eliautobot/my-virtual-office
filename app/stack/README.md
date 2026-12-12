@@ -1,6 +1,6 @@
-# 3D graphics: the sprite-stack renderer (v0.13)
+# Office graphics: Retro and High
 
-The office canvas is drawn as one sprite-stacked pixel diorama. Every object is a
+**3D Retro** draws the office as a sprite-stacked pixel diorama. Every object is a
 voxel model baked into a strip of flat top-down slices (ground slice first), and
 each slice is drawn rotated by the object's turn, squashed for the camera pitch
 and lifted one world px per slice (the sprite-stacking method). A WebGL2 depth
@@ -8,14 +8,23 @@ buffer sorts everything per pixel, a post pass draws one dark outline round each
 finished stack, and the frame is rendered at ~1 px per world px and scaled up
 with nearest filtering.
 
-Graphics setting: Settings > General > Display > Graphics (Auto / 3D / Classic 2D),
-saved per browser in `localStorage['vo-display-prefs'].graphics`. `stack-loader.js`
-is the only file `index.html` loads; it loads the 3D files below only when 3D is
-used (Auto = 3D when WebGL 2 runs on a graphics card, not a software renderer)
-and switches looks in place (`VOStack.activate(on)`, no reload). `?classic=1` /
-`?stack=1` force a look for one visit. Everything in game.js that differs in 3D
-checks `_stackOn()` (= `VOStack.on()`), so with 3D off the classic office runs
-exactly as before.
+Settings > General > Display > Graphics switches looks without reloading. The browser saves
+the choice in `vo-display-prefs.graphics`; `hiDof` controls the zoom-dependent depth of field
+in both High modes. All modes share the same office layout, simulation and customization.
+
+| Choice | Preference | One-visit override |
+| --- | --- | --- |
+| Auto (Retro with hardware WebGL 2, otherwise Classic) | `auto` | |
+| 3D High – Smooth | `3dhi-smooth` | `?smooth=1` |
+| 3D High – Voxel | `3dhi` | `?hi=1` |
+| 3D Retro | `3d` | `?stack=1` |
+| Classic 2D | `2d` | `?classic=1` |
+
+`index.html` loads `stack-loader.js`. It loads the rest of the 3D system on demand.
+`VOGraphics.resolved()` reports 2D or 3D. In 3D, `VOGraphics.style()` distinguishes High
+from Retro, and `VOStack.hiStats().model` identifies the active High model. Smooth uses
+the same item descriptions and animation poses as Voxel. Add a shape to `stack-forms.js`
+when a new asset needs a curved counterpart; unsupported shapes retain their voxel mesh.
 
 Files:
 
@@ -24,6 +33,8 @@ Files:
 | `stack-loader.js` | the Graphics setting (`window.VOGraphics`: pref, set, resolved, describe) and the on-demand loading of the files below |
 | `stack-core.js` | voxel `Model`, the modelling kit (`box`, `rbox`, `cyl`, `cone`, `ellipsoid`, `line`, `carve`, `paint`, `text`, `put`), colours/textures, `bake()` (normals, AO, slice strip), the model registry `VOStack.def` |
 | `stack-gl.js` | the WebGL2 renderer (atlas, instanced slices, floor, shadows, outline post pass, picking) |
+| `stack-hi.js` | **3D High** (v0.17): the same items drawn as real lit 3D. Reads each model's voxels back out of the 3D Retro atlas and greedy-meshes them (per-corner AO; busy surfaces merge by shape and read colour from a 3D texture), then sun shadow map (PCF), sky/bounce/warm fill light, lamp/screen point lights, floor contact shade (top-down height map), bloom, tilt-shift depth of field, ACES tone map, grade, vignette, FXAA. Same camera, ids and picking as 3D Retro |
+| `stack-forms.js` | Loaded only for Smooth. Builds continuous surfaces for furniture, characters, pets and their pose variants. |
 | `stack-scene.js` | camera (turn/pitch, plan view in the editor), projection both ways, office state -> stacks, lighting, picking, the turn / straight-view map buttons, classic-plane -> diorama mapping for overlays (`entityAt`, `classicToCanvas`, `hitBox`, desk monitor anchors) |
 | `stack-overlay.js` | the classic world-space extras (desk items, paper planes, RPS, darts, pong, Office life props and decor) re-anchored onto the diorama as upright billboards; gathering floor decals; the once-a-second layout housekeeping |
 | `stack-legacy.js` | fallback: any piece without a model is rebuilt from its manifest 3D parts + the classic art of each view |

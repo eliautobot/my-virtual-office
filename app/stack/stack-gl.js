@@ -26,6 +26,7 @@
         'uniform vec4 u_proj;\n' +                   // squash, spacing, scale (fbo px per world px), shadow mode
         'uniform vec4 u_view;\n' +                   // fbo w, h, offset x, y (fbo px of the centre)
         'uniform vec2 u_sun;\n' +                    // shadow offset per unit of height (world px)
+        'uniform float u_sub;\n' +                   // sub-slice pass: drop this fraction of a slice (fills lift gaps when zoomed in)
         'out vec3 v_uv;\n' +
         'out vec3 v_world;\n' +
         'flat out vec4 v_obj;\n' +
@@ -35,7 +36,7 @@
         '  vec2 local = a_lo.xy + a_corner * a_uv.zw;\n' +
         '  float c = cos(a_pos.w), s = sin(a_pos.w);\n' +
         '  vec2 w = a_pos.xy + vec2(local.x * c - local.y * s, local.x * s + local.y * c);\n' +
-        '  float z = a_pos.z;\n' +
+        '  float z = a_pos.z - u_sub;\n' +
         '  if (u_proj.w > 0.5) { w += u_sun * z; z = 0.0; }\n' +
         '  vec2 d = w - u_cam.xy;\n' +
         '  vec2 v = vec2(d.x * u_cam.z - d.y * u_cam.w, d.x * u_cam.w + d.y * u_cam.z);\n' +
@@ -117,13 +118,18 @@
         '    float st = v_misc.z;\n' +
         '    vec2 sp = floor(v_world.xy - vec2(0.0, v_misc.w));\n' +
         '    if (st < 0.5) { rgb = base * 0.55 * u_ambient + vec3(0.02, 0.025, 0.04); }\n' +
-        '    else if (st < 1.5) {\n' +             // code on screen: lines scroll
-        '      float row = floor((v_misc.w + floor(u_time * 1.5)) * 1.0);\n' +
-        '      float len = h21(vec2(row, floor(v_obj.x))) * 0.8 + 0.1;\n' +
+        '    else if (st < 1.5) {\n' +             // code on screen: a terminal, whole lines scroll up one at a time
+        // a text line is 2 slices (text + gap) on fixed rows; each line keeps its length and colour as it moves up,
+        // so only one new line appears per tick (no strobing); every desk ticks on its own phase
+        '      float zr = floor(v_misc.w + 0.5);\n' +
+        '      float idn = floor(v_obj.x);\n' +
+        '      float tick = floor(u_time * 0.9 + h21(vec2(idn, 7.0)) * 10.0);\n' +
+        '      float line = floor(zr * 0.5) - tick;\n' +
+        '      float len = h21(vec2(line, idn)) * 0.7 + 0.25;\n' +
         '      float colx = fract(abs(v_world.x + v_world.y) / 26.0);\n' +
-        '      bool on = mod(row, 2.0) < 1.0 && colx < len;\n' +
+        '      bool on = mod(zr, 2.0) < 1.0 && colx < len && h21(vec2(line, idn + 5.0)) > 0.12;\n' +
         '      rgb = vec3(0.10, 0.16, 0.30);\n' +
-        '      if (on) rgb = mix(vec3(0.45, 0.85, 1.0), vec3(0.6, 1.0, 0.6), step(0.6, h21(vec2(row, 3.0))));\n' +
+        '      if (on) rgb = mix(vec3(0.45, 0.85, 1.0), vec3(0.6, 1.0, 0.6), step(0.6, h21(vec2(line, 3.0))));\n' +
         '      glow = true;\n' +
         '    } else if (st < 2.5) { rgb = vec3(0.16, 0.30, 0.55) + 0.05 * sin(u_time + v_world.x * 0.2); glow = true; }\n' +
         '    else { float k = 0.5 + 0.5 * sin(u_time * 0.7 + v_world.x * 0.15 + v_misc.w * 0.2); rgb = mix(vec3(0.95, 0.45, 0.25), vec3(0.25, 0.55, 0.95), k); glow = true; }\n' +
@@ -346,7 +352,7 @@
             }
             slices.push(cx, cy);
         }
-        this.dirty[page] = true;
+        this._dirtyRect(page, spot.x, spot.y, bw, bh);
         var mesh = { layer: page, w: w, d: d, n: n, ox: baked.ox, oy: baked.oy, oz: baked.oz, uv: slices, owner: owner || null, alive: true,
             bx: spot.x, by: spot.y, bw: bw, bh: bh, cols: cols, stamp: this.now };
         this.pages[page].blocks.push(mesh);
@@ -426,14 +432,45 @@
         for (var p = 0; p < this.pages.length; p++) if (this.pages[p].pool === pool) this.clearPage(p);
     };
     Atlas.prototype.touch = function (mesh, stamp) { if (mesh) { this.pages[mesh.layer].stamp = stamp; mesh.stamp = stamp; } };
+    // v0.17 perf: a new pose / model marks only the block it wrote; flush uploads those
+    // rectangles (a whole 1024 x 1024 page was 8 MB to the GPU for every new pose: the 3D stutter).
+    Atlas.prototype._dirtyRect = function (page, x, y, w, h) {
+        var d = this.dirty[page];
+        if (d === true) return;
+        if (!d) d = this.dirty[page] = [];
+        d.push([x, y, w, h]);
+        if (d.length > 24) {          // many small blocks: one box round them
+            var x0 = LAYER, y0 = LAYER, x1 = 0, y1 = 0;
+            d.forEach(function (r) { x0 = Math.min(x0, r[0]); y0 = Math.min(y0, r[1]); x1 = Math.max(x1, r[0] + r[2]); y1 = Math.max(y1, r[1] + r[3]); });
+            this.dirty[page] = [[x0, y0, x1 - x0, y1 - y0]];
+        }
+    };
     Atlas.prototype.flush = function () {
         var gl = this.gl, self = this;
         Object.keys(this.dirty).forEach(function (k) {
-            var l = +k;
-            gl.bindTexture(gl.TEXTURE_2D_ARRAY, self.texC);
-            gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, l, LAYER, LAYER, 1, gl.RGBA, gl.UNSIGNED_BYTE, self.cpuC[l]);
-            gl.bindTexture(gl.TEXTURE_2D_ARRAY, self.texA);
-            gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, l, LAYER, LAYER, 1, gl.RGBA, gl.UNSIGNED_BYTE, self.cpuA[l]);
+            var l = +k, d = self.dirty[k];
+            var rects = d === true ? [[0, 0, LAYER, LAYER]] : d;
+            [[self.texC, self.cpuC[l]], [self.texA, self.cpuA[l]]].forEach(function (pair) {
+                gl.bindTexture(gl.TEXTURE_2D_ARRAY, pair[0]);
+                rects.forEach(function (r) {
+                    var x = Math.max(0, r[0] | 0), y = Math.max(0, r[1] | 0);
+                    var w = Math.min(LAYER - x, r[2] | 0), h = Math.min(LAYER - y, r[3] | 0);
+                    if (w <= 0 || h <= 0) return;
+                    if (w === LAYER && x === 0) {   // whole rows: upload straight from the page
+                        gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, y, l, LAYER, h, 1, gl.RGBA, gl.UNSIGNED_BYTE, pair[1].subarray(y * LAYER * 4, (y + h) * LAYER * 4));
+                        return;
+                    }
+                    // the block's rows copied tight (no unpack row length / skip settings: some drivers mishandle them)
+                    var need = w * h * 4;
+                    if (!self._stage || self._stage.length < need) self._stage = new Uint8Array(Math.max(need, 256 * 256 * 4));
+                    var st = self._stage.subarray(0, need), src = pair[1];
+                    for (var row = 0; row < h; row++) {
+                        var o = ((y + row) * LAYER + x) * 4;
+                        st.set(src.subarray(o, o + w * 4), row * w * 4);
+                    }
+                    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, x, y, l, w, h, 1, gl.RGBA, gl.UNSIGNED_BYTE, st);
+                });
+            });
         });
         this.dirty = {};
     };
@@ -510,12 +547,16 @@
     R.setFloor = function (canvasOrNull, key) {
         if (key && key === this.floorKey) return;
         this.floorKey = key || null;
+        // kept for the 3D High renderer (stack-hi.js), which draws the same floor art
+        this.floorSrc = canvasOrNull || null; this.floorVer = (this.floorVer || 0) + 1;
         if (!canvasOrNull) { this.hasFloor = false; return; }
         var gl = this.gl;
         gl.bindTexture(gl.TEXTURE_2D, this.floorTex);
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvasOrNull);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        // crisp when magnified; mipmapped when the office is zoomed far out (no moire on the tiles)
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -523,6 +564,7 @@
     };
     R.setDecals = function (canvasOrNull) {
         var gl = this.gl;
+        this.decalSrc = canvasOrNull || null; this.decalVer = (this.decalVer || 0) + 1;
         if (!canvasOrNull) { this.hasDecals = false; return; }
         gl.bindTexture(gl.TEXTURE_2D, this.decalTex);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvasOrNull);
@@ -628,6 +670,18 @@
         gl.uniform1f(ps.u.u_time, env.time); gl.uniform1f(ps.u.u_night, env.night);
         gl.uniform1i(ps.u.u_nLights, nL); gl.uniform4fv(ps.u.u_lights, LP); gl.uniform4fv(ps.u.u_lightCol, LC);
         gl.bindVertexArray(this.vaoSlice);
+        // Sub-slice passes: one slice is one world px tall, but when an fbo px is
+        // smaller than a world px a slice lifts by more than one fbo px and the
+        // stack shows see-through stripes. Each extra pass redraws every slice a
+        // fraction lower, so the column between two slices is always filled.
+        var step = Math.abs(cam.spacing * cam.scale), passes = Math.max(1, Math.min(4, Math.ceil(step - 0.02)));
+        var drawPasses = function (n) {
+            for (var j = 0; j < passes; j++) {
+                gl.uniform1f(ps.u.u_sub, j / passes);
+                gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
+            }
+            gl.uniform1f(ps.u.u_sub, 0);
+        };
 
         // 2. shadows: every stack's slices pushed along the sun onto the floor,
         //    each floor pixel darkened once (stencil 1 -> 2)
@@ -639,7 +693,7 @@
             gl.stencilFunc(gl.EQUAL, 1, 0xff);
             gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
             gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-            gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, Math.min(shadowFrom, this.count));
+            drawPasses(Math.min(shadowFrom, this.count));
         }
         // 3. stacks, depth tested
         gl.disable(gl.STENCIL_TEST);
@@ -648,7 +702,7 @@
         gl.depthFunc(gl.LEQUAL);
         gl.uniform4f(ps.u.u_proj, cam.squash, cam.spacing, cam.scale, 0);
         gl.uniform1i(ps.u.u_shadowPass, 0);
-        if (this.count) gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.count);
+        if (this.count) drawPasses(this.count);
         gl.disable(gl.DEPTH_TEST);
 
         // 4. post: outlines + glow, to the canvas

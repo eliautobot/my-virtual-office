@@ -879,13 +879,13 @@ class Bridge:
             })
         return {"ok": True, "sessions": rows, "activeKey": payload.get("activeSessionId") or None}
 
-    def history(self, ref, session):
+    def history(self, ref, session, query=None):
         running = self.running_for(ref["officeId"], session)
         if not session:
             return {"ok": True, "messages": [], "authoritative": True, "running": running}
         raw = self.ops.history(ref, session) or {}
-        messages = [m for m in (to_layer_message(x) for x in raw.get("messages") or []) if m]
-        out = {"ok": True, "messages": messages, "authoritative": True, "running": running}
+        out = {"ok": True, "authoritative": True, "running": running}
+        out.update(history_page(raw.get("messages") or [], query, to_layer_message))
         used, size, _, _ = _usage_numbers(raw)
         if used or size:
             out["usage"] = {"used": used or None, "size": size or None}
@@ -929,7 +929,7 @@ class Bridge:
         if method == "GET" and route == "sessions":
             return self.sessions(self.agent(query.get("agent")), manage)
         if method == "GET" and route == "history":
-            return self.history(self.agent(query.get("agent")), str(query.get("session") or ""))
+            return self.history(self.agent(query.get("agent")), str(query.get("session") or ""), query)
         if method == "GET" and route == "runs":
             return {"ok": True, **self.run(query.get("run")).view()}
         if method != "POST":
@@ -1131,6 +1131,44 @@ def person_text(text):
     return match.group(1).strip(), [n for n in names if n]
 
 
+def history_page(rows, query, translate=None):
+    """Read backwards from an exclusive anchor, not a moving distance from the tail.
+
+    The copied window and the classic fallback use the same boundaries. Convert
+    only this page and leave headroom below the loopback bridge's 8 MiB ceiling.
+    """
+    if not query or not query.get("limit"):
+        return {"messages": [m for m in map(translate, rows) if m] if translate else rows[-500:]}
+    reset = {"messages": [], "historyPage": {"reset": True}}
+    try:
+        limit = min(500, max(1, int(query["limit"])))
+        end = int(query.get("end", len(rows)))
+    except (ValueError, TypeError):
+        return reset
+
+    def anchor(i):
+        row = rows[i]
+        key = [i, row.get("role"), row.get("text"), row.get("runId")]
+        return hashlib.sha256(json.dumps(key, ensure_ascii=False).encode()).hexdigest()[:24]
+
+    if "end" in query and (not 0 <= end < len(rows) or anchor(end) != query.get("anchor")):
+        return reset
+    messages = []
+    size = 0
+    start = end
+    while start and len(messages) < limit:
+        row = rows[start - 1]
+        msg = translate(row) if translate else row
+        if msg:
+            size += len(json.dumps(msg).encode())
+            if messages and size > 5 * 1024 * 1024:
+                break
+            messages.append({**msg, "historyKey": anchor(start - 1)})
+        start -= 1
+    messages.reverse()
+    return {"messages": messages, "historyPage": {"next": {"index": start, "key": anchor(start)} if start else None}}
+
+
 def to_layer_message(message):
     """One office history message ({role, text, ts|epochMs, tools, thinking, attachments, error}) in the layer's shape
     ({role, text, ts, status?, meta: {steps, thinking, files}})."""
@@ -1295,7 +1333,7 @@ class ServerOps:
             return {"messages": self._f("_load_claude_code_session_history")(profile, session)}
         if provider == "hermes" and ref["transport"] == "api":
             return {"messages": self._f("_load_hermes_session_history")(profile, session)}
-        return {"messages": self._f("get_provider_agent_messages")(provider, profile, session_id=session)}
+        return {"messages": self._f("get_provider_agent_messages")(provider, profile, max_messages=self._f("CHAT_SESSION_HISTORY_LIMIT"), session_id=session)}
 
     def attachment_roots(self):
         layer = self.layer() if callable(self.layer) else self.layer

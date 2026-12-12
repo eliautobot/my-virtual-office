@@ -5,6 +5,12 @@ WORKDIR /pl
 COPY provider-layer/package.json provider-layer/package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
 
+# Opt in to the platform-specific Claude Code CLI and SDK; keep them out of the base image by default.
+ARG VO_WITH_CLAUDE_CODE=0
+WORKDIR /claude
+COPY provider-layer/server/providers/claude-code/package*.json ./
+RUN mkdir -p node_modules && if [ "$VO_WITH_CLAUDE_CODE" = "1" ]; then npm ci --ignore-scripts --omit=dev --no-audit --no-fund; fi
+
 FROM python:3.12-slim
 
 WORKDIR /app
@@ -26,6 +32,7 @@ COPY . .
 COPY --from=pl /usr/local/bin/node /usr/local/bin/node
 COPY --from=pl /usr/local/LICENSE /usr/share/doc/nodejs/LICENSE
 COPY --from=pl /pl/node_modules /app/provider-layer/node_modules
+COPY --from=pl /claude/node_modules /app/provider-layer/server/providers/claude-code/node_modules
 RUN node --version
 
 # Create data directory

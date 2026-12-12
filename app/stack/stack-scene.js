@@ -73,6 +73,7 @@
         var was = !!(st.renderer && st.active);
         if (on) { if (!st.renderer) start(); st.active = !!st.renderer; }
         else st.active = false;
+        if (st.hi && (!st.active || !highModel())) st.hi.cancelSwitch();
         var now = !!(st.renderer && st.active);
         mark();
         if (was !== now) {
@@ -249,17 +250,44 @@
     };
 
     // ---------- meshes ----------
+    // v0.17 perf: baking a model (voxels -> normals, AO, slices) costs 1-20 ms; the first frame used to bake
+    // every model of the office at once (a ~1 s freeze). Now each frame bakes up to BAKE_MS of new models and
+    // leaves the rest for the next frames (callers already skip a missing mesh; people keep their last part).
+    // While the office opens, S.prewarm() runs this behind the "Loading the office" screen.
+    var BAKE_MS = 12;
+    var bake = { frame: -1, used: 0, deferred: 0, lastDeferred: 0 };
     function meshFor(key, build, pool) {
         var m = st.meshes[key];
         // in use this frame: a full pose space never drops it before it is drawn
         if (m && m.alive) { st.renderer.atlas.touch(m, st.renderer.stamp); return m; }
+        if (m && m.failed && st.frame - (m.at || 0) < 120) return null;   // (a model that failed retries every ~2 s, not every frame)
+        if (bake.frame !== st.frame) { bake.lastDeferred = bake.deferred; bake.frame = st.frame; bake.used = 0; bake.deferred = 0; }
+        if (bake.used >= BAKE_MS) { bake.deferred++; return null; }
+        var t0 = performance.now();
         var model = null;
         try { model = build(); } catch (e) { console.warn('[stack] model failed', key, e); }
         m = model ? st.renderer.upload(model, pool || 'static', key) : null;
-        st.meshes[key] = m || { alive: false, failed: true };
+        if (m && model.form) m.form = model.form;
+        st.meshes[key] = m || { alive: false, failed: true, at: st.frame };
+        bake.used += performance.now() - t0;
         return m;
     }
     S.mesh = meshFor;
+    // Models still waiting to be baked (as of the last full frame).
+    S.bakePending = function () { return bake.frame === st.frame ? Math.max(bake.deferred, 0) : bake.lastDeferred; };
+    // Bake the office's models a frame at a time without drawing (game.js, while "Loading the office" shows).
+    // true while some are still waiting.
+    S.prewarm = function (now) {
+        if (!S.on()) return false;
+        st.frame++;
+        st.ids = [];
+        var list;
+        try { floorUpdate(); list = S.collect(now, S.lightEnv(now)); } catch (e) { return false; }
+        if (bake.deferred > 0) return true;
+        // Warm only the selected style before revealing the office.
+        var hi = beginHigh();
+        return !!(hi && !hi.prepare(list));
+    };
 
     // ---------- the office state -> stacks ----------
     var ID = { furniture: 1, wall: 20000, slab: 30000, agent: 100000, pet: 150000, extra: 160000, host: 170000, chair: 200000 };
@@ -292,6 +320,28 @@
     };
 
     // How a piece stands in the world: anchor, height base, turn.
+    // Old plans may put the centre of the pot exactly on the axis of
+    // a partition. Give it just enough clearance without editing the plan.
+    function clearPlanter(item,p) {
+        var tall = item.type === 'tallPlant', reach = tall ? 8.1 : 7.6;
+        var c = Math.cos(p.turn), s = Math.sin(p.turn), v = tall ? 39 : 13;
+        var x = 9*c-v*s, y = 9*s+v*c;
+        var walls = officeConfig.walls && officeConfig.walls.interior || [];
+        for (var i=0; i<walls.length; i++) {
+            var w = walls[i], vert = w.x1 === w.x2;
+            if (!vert && w.y1*40 <= wallFace()) continue;
+            var a = (vert?w.y1:w.x1)*40, b = (vert?w.y2:w.x2)*40;
+            var along = vert ? p.y+y : p.x+x;
+            if (along < Math.min(a,b) || along > Math.max(a,b)) continue;
+            var dist = vert ? p.x+x-w.x1*40 : p.y+y-w.y1*40;
+            var gap = reach + (vert?5:3);
+            if (Math.abs(dist)<gap) {
+                var move = (dist < -0.001 ? -gap : gap)-dist;
+                if (vert) p.x+=move; else p.y+=move;
+            }
+        }
+        return p;
+    }
     function placement(item) {
         var m = defOf(item), rot = (item.rotation || 0) * DEG;
         var mount = m && m.mount ? m.mount : (typeof FURNITURE_MANIFEST !== 'undefined' && FURNITURE_MANIFEST[item.type] || {}).mount;
@@ -310,7 +360,9 @@
             return { x: item.x, y: base + top + un, z: top, turn: rot, surface: true, baseDy: base - item.y, nudge: un };
         }
         var nudge = wallNudge(item);
-        return { x: item.x, y: item.y + nudge, z: 0, turn: rot, nudge: nudge };
+        var p = { x: item.x, y: item.y + nudge, z: 0, turn: rot, nudge: nudge };
+        if ((item.type==='plant'||item.type==='tallPlant') && st.smoothOn) clearPlanter(item,p);
+        return p;
     }
     S.placeOf = placement;
     // A wall piece on the back wall's face: the classic art row r is at height
@@ -439,7 +491,11 @@
         }
         return meshFor(key, function () {
             var d = defOf(item);
-            if (d) return d.build(item, S.ctxFor(item));
+            if (d) {
+                var context = S.ctxFor(item), model = d.build(item, context);
+                if (model) model.form = { type: item.type, variant: item.variant, color: item.color, fabric: item.couchColor, colors: context.colors, state: context.rx && context.rx.state, effect: key.slice(key.lastIndexOf("|")+1) };
+                return model;
+            }
             return S.legacyModel ? S.legacyModel(item) : null;
         }, pool);
     }
@@ -560,10 +616,20 @@
         floorUpdate();
         if (S.houseKeeping) S.houseKeeping(now);
 
-        // fbo: about one pixel per world px, scaled up by a whole k
-        var s = scaleNow(), dpr = DPR || 1, sd = s * dpr;
-        var k = Math.max(1, Math.round(sd));
-        if (sd < 1) k = 1;
+        // 3D High (stack-hi.js): the same items, camera and light, drawn as lit meshes
+        var hi = beginHigh();
+        // fbo: at least one pixel per world px (no voxel is ever skipped, so thin
+        // parts don't blink while zooming/panning), scaled up by a whole k with
+        // nearest filtering. Zoomed far out (under 1 device px per world px) the
+        // frame is supersampled (k < 1) and scaled down smoothly instead.
+        // 3D High draws at device resolution (up to a pixel budget, then scaled up smoothly).
+        var s = scaleNow(), dpr = DPR || 1, sd = s * dpr, k;
+        if (hi) k = Math.max(1, Math.sqrt(canvas.width * canvas.height / HI_MAX_PX));
+        else if (sd >= 1) k = Math.floor(sd + 1e-6);
+        else {
+            var budget = Math.sqrt(8.3e6 / Math.max(1, canvas.width * canvas.height));   // ~4K frame at most
+            k = 1 / Math.max(1, Math.min(2, 1 / sd, budget));
+        }
         var fboScale = sd / k;
         var fw = Math.ceil(canvas.width / k) + 2, fh = Math.ceil(canvas.height / k) + 2;
         var cam = st.cur, C = centre(), cs = Math.cos(cam.yaw), sn = Math.sin(cam.yaw);
@@ -577,23 +643,95 @@
 
         R.begin();
         var env = S.lightEnv(now);
-        // shadow casters first (the shadow pass draws the first N instances)
         var list = S.collect(now, env);
-        var casters = 0;
-        for (var i = 0; i < list.length; i++) { if (list[i].shadow !== false) { R.push(list[i]); } }
-        casters = R.count;
-        for (i = 0; i < list.length; i++) { if (list[i].shadow === false) R.push(list[i]); }
-        if (S.decals) S.decals(R, now);
-        var wh = wallFace();
-        var img = R.render(camU, env, { x: 0, y: wh, w: W, h: H - wh, tx: 0, ty: wh / H, tw: 1, th: (H - wh) / H }, casters);
+        var wh = wallFace(), floorRect = { x: 0, y: wh, w: W, h: H - wh, tx: 0, ty: wh / H, tw: 1, th: (H - wh) / H };
+        var img, i;
+        if (hi) {
+            for (i = 0; i < list.length; i++) hi.push(list[i]);
+            if (S.decals) S.decals(R, now);
+            img = hi.render(camU, env, floorRect, [0, 0, -20, W, H, 320], { dof: hiDof(cam, s, fboScale) });
+            if (hi.nextGPU) {
+                hi.prepare(list);
+                if (typeof _markSceneDirty === 'function') _markSceneDirty();
+            }
+        } else {
+            // shadow casters first (the shadow pass draws the first N instances)
+            var casters = 0;
+            for (i = 0; i < list.length; i++) { if (list[i].shadow !== false) { R.push(list[i]); } }
+            casters = R.count;
+            for (i = 0; i < list.length; i++) { if (list[i].shadow === false) R.push(list[i]); }
+            if (S.decals) S.decals(R, now);
+            img = R.render(camU, env, floorRect, casters);
+        }
 
         g.save();
         g.setTransform(1, 0, 0, 1, 0, 0);
-        g.imageSmoothingEnabled = false;
+        var smooth = k < 1 || (hi && k !== 1);
+        g.imageSmoothingEnabled = smooth;
+        if (smooth) g.imageSmoothingQuality = 'high';
         // fbo pixel X lands on device pixel (X - 1 + frac) * k
         g.drawImage(img, (fx - 1) * k, (fy - 1) * k, fw * k, fh * k);
         g.restore();
     };
+
+    // ---------- 3D High ----------
+    // Same scene, rig and picking IDs. Voxel reads the atlas faces; Smooth
+    // uses the same model identities with a separate geometry cache.
+    var HI_MAX_PX = 4.2e6;   // about 2560 x 1600 device px; bigger screens render a little under and scale up
+    function highModel() {
+        var G = window.VOGraphics;
+        if (G && typeof G.highModel === 'function') return G.highModel();
+        if (G && typeof G.style === 'function') return G.style() === 'high' ? 'voxel' : null;
+        try { return /[?&]hi=1\b/.test(location.search) ? 'voxel' : null; } catch (e) { return null; }
+    }
+    function beginHigh() {
+        var model = highModel(), hi = model && hiRenderer();
+        if (hi) hi.begin(model === 'smooth' && typeof S.highForm === 'function');
+        st.hiOn = !!hi;
+        st.smoothOn = !!(hi && hi.smooth);
+        return hi;
+    }
+    function hiRenderer() {
+        if (!S.HiRenderer || st.hiError) return null;
+        if (!st.hi) {
+            try { st.hi = new S.HiRenderer(st.renderer); }
+            catch (e) { st.hiError = String(e && e.message || e); console.warn('[stack] 3D High could not start, using 3D Retro:', st.hiError); return null; }
+        }
+        return st.hi;
+    }
+    S.hiOn = function () { return !!(S.on() && st.hiOn); };
+    S.smoothOn = function () { return !!(S.hiOn() && st.smoothOn); };
+    S.hiStats = function () {
+        var on = S.hiOn();
+        return Object.assign({ on: on, model: on ? (st.smoothOn ? 'smooth' : 'voxel') : null,
+            switching: !!(st.hi && st.hi.nextGPU), error: st.hiError || null }, st.hi && st.hi.stats);
+    };
+    // The portrait lens uses a fixed world-depth band. On a wide canvas that
+    // band can cover almost the entire view, and zoom often stops at 3x.
+    function hiDof(cam, cssScale, fboScale) {
+        var G = window.VOGraphics, on = !G || typeof G.dof !== 'function' || G.dof();
+        if (!on || inEdit()) return null;
+        var zoom = (typeof camera !== 'undefined' && camera && camera.zoom) || 1;
+        // Ease from the original portrait lens at 1:1 to landscape at 4:3.
+        // Use the office canvas, not the device, so resizing the sidebar works too.
+        var wide = Math.min(1, Math.max(0, (displayW / displayH - 1) * 3));
+        wide = wide * wide * (3 - 2 * wide);
+        var t = Math.min(1, Math.max(0, (zoom - 1.8) / (2.6 - 1.4 * wide)));
+        t = t * t * (3 - 2 * t);
+        if (t < 0.02) return null;
+        var strength = t * (0.75 + 0.25 * t);
+        var range = 220 - t * 60, slope = 0.012 * strength * fboScale;
+        var radius = 4 * strength * Math.max(1, (DPR || 1) * 0.75);
+        // Invert projectW on the floor: centre-to-edge depth at this zoom.
+        // Focus a little above the floor so the centre desk and faces stay crisp.
+        var span = displayH * cam.spacing / (2 * cssScale * cam.squash);
+        var band = span * (0.55 - 0.12 * t);
+        var focus = Math.min(0.16 * span, 16 * (cam.squash + cam.spacing * cam.spacing / cam.squash));
+        // Four CSS pixels at full zoom, even when the High pixel budget downsamples.
+        var edge = 4 * strength * Math.min(2, fboScale / cssScale);
+        return { focus: wide * focus, range: range + wide * (band - range),
+            perDepth: slope + wide * (edge / (span - band) - slope), max: radius + wide * (edge - radius) };
+    }
 
     // Everything to draw this frame, as renderer items.
     S.collect = function (now, env) {
@@ -637,7 +775,7 @@
         var fx = Math.floor(cssX * dpr / k + 1 - st.frac[0]), fy = Math.floor(cssY * dpr / k + 1 - st.frac[1]);
         var key = fx + ',' + fy + ',' + st.frame;
         if (pickMemo.key === key) return pickMemo.val;
-        var id = st.renderer.pick(fx, fy);
+        var id = (st.hiOn && st.hi ? st.hi : st.renderer).pick(fx, fy);
         pickMemo.key = key; pickMemo.val = id ? (st.ids[id] || null) : null;
         return pickMemo.val;
     };

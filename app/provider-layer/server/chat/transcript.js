@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const MAX_ENTRIES = 5000;      // messages kept per session (the oldest go first)
+const MAX_ENTRIES = 10000;      // messages kept per session (the oldest go first)
 export const TEXT_MAX = 100000;
 const META_MAX = 8000;         // bytes of a message's meta
 const id = n => { if (!Number.isInteger(n) || n < 1) throw new Error('bad transcript id'); return n; };
@@ -20,6 +20,8 @@ export class Transcripts {
     this.db = dbs.db; this.w = dbs.worldId; this.now = now; this.log = log; this.appends = 0;
     this.q = {
       read: this.db.prepare('SELECT * FROM (SELECT * FROM chat_messages WHERE world_id = ? AND account_id = ? AND agent_id = ? AND session_id = ? ORDER BY id DESC LIMIT ?) ORDER BY id'),
+      older: this.db.prepare('SELECT * FROM chat_messages WHERE world_id = ? AND account_id = ? AND agent_id = ? AND session_id = ? AND id < ? ORDER BY id DESC LIMIT ?'),
+      extras: this.db.prepare("SELECT * FROM chat_messages WHERE world_id = ? AND account_id = ? AND agent_id = ? AND session_id = ? AND ((role = 'user' AND meta_json LIKE '%attachments%') OR (role = 'system' AND status IN ('failed','uncertain'))) ORDER BY id"),
       ins: this.db.prepare('INSERT INTO chat_messages (world_id, account_id, agent_id, session_id, role, text, run_id, status, meta_json, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'),
       one: this.db.prepare('SELECT * FROM chat_messages WHERE world_id = ? AND account_id = ? AND session_id = ? AND id = ?'),
       upd: this.db.prepare('UPDATE chat_messages SET text = ?, status = ?, meta_json = ? WHERE id = ?'),
@@ -45,6 +47,15 @@ export class Transcripts {
   }
   read(accountId, agentId, sessionId, limit = MAX_ENTRIES) {
     return this.q.read.all(this.w, id(accountId), id(agentId), id(sessionId), Math.max(1, Math.min(MAX_ENTRIES, limit))).map(r => this.view(r));
+  }
+  // Keyset paging for mirror-only chats. No scan or JSON decoding of older turns.
+  page(accountId, agentId, sessionId, { limit, before }) {
+    const rows = this.q.older.all(this.w, id(accountId), id(agentId), id(sessionId), before?.id || Number.MAX_SAFE_INTEGER, limit + 1);
+    const messages = rows.slice(0, limit).reverse().map(r => ({ ...this.view(r), source: 'mirror' }));
+    return { messages, historyPage: { next: rows.length > limit ? { id: messages[0].id } : null } };
+  }
+  extras(accountId, agentId, sessionId) {
+    return this.q.extras.all(this.w, id(accountId), id(agentId), id(sessionId)).map(r => this.view(r));
   }
   get(accountId, sessionId, messageId) {
     const r = this.q.one.get(this.w, id(accountId), id(sessionId), Number(messageId) || 0);
@@ -118,7 +129,12 @@ function safeDir(p) { try { return fs.statSync(p).isDirectory() ? fs.readdirSync
 export function mergeHistory(provider, mirror) {
   const key = m => `${m.role}\u0000${m.text}`;
   const out = (provider || []).filter(m => m && typeof m.text === 'string').map(m => ({ role: m.role === 'user' || m.role === 'assistant' ? m.role : 'system', text: m.text.slice(0, TEXT_MAX), ts: m.ts ?? null, source: 'provider' }));
-  const seen = new Set(out.map(key));
-  for (const m of mirror || []) if (!seen.has(key(m))) { out.push({ ...m, source: 'mirror' }); seen.add(key(m)); }
+  const seen = new Map();
+  for (const m of out) seen.set(key(m), (seen.get(key(m)) || 0) + 1);
+  for (const m of mirror || []) {
+    const k = key(m);
+    if (seen.get(k)) seen.set(k, seen.get(k) - 1);
+    else out.push({ ...m, source: 'mirror' });
+  }
   return out;
 }

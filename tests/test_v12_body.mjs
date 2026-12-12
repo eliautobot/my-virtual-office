@@ -63,22 +63,35 @@ try {
     // 2. Side view: a torso with depth, the badge on the chest, the near arm swinging from the shoulder.
     await section('side view: torso with depth, badge on the chest, arm swinging from the shoulder', async () => {
     const side = await page.evaluate(() => {
-        const look = { skinTone: '#ffcc80', hairStyle: 'bald', heldItem: null, costume: null };
-        const cols = { torso: '#1e88e5', sleeve: darken('#1e88e5', 0.2), badge: '#eceff1' };
+        // The near shoe keeps the chosen colour. The far shoe is shaded.
+        const look = { skinTone: '#ffcc80', hairStyle: 'bald', heldItem: null, costume: null, shoeColor: '#dc6928' };
+        const cols = { torso: '#1e88e5', sleeve: darken('#1e88e5', 0.2), badge: '#eceff1', shoe: look.shoeColor };
         const res = {};
-        for (const f of ['left', 'right']) res[f] = window.__v12(look, { facing: f, pose: 'stand' }, cols);
-        const mid = r => { const xs = r || []; return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null; };
-        const arm = t => { const o = window.__v12(look, { facing: 'right', pose: 'walk', time: t }, cols).sleeve, ys = Object.keys(o.rows).map(Number).sort((a, b) => a - b);
-            return { top: mid(o.rows[ys[0]]), bottom: mid(o.rows[ys[ys.length - 1]]) }; };
-        res.fwd = arm(134); res.back = arm(400);
+        const mid = xs => xs.reduce((a, b) => a + b, 0) / xs.length;
+        const shoeX = shoe => (shoe.x0 + shoe.x1) / 2;
+        for (const facing of ['left', 'right']) {
+            const stand = window.__v12(look, { facing, pose: 'stand' }, cols);
+            res[facing] = { torso: stand.torso, badge: stand.badge, strides: [134, 400].map(time => {
+                const { sleeve, shoe } = window.__v12(look, { facing, pose: 'walk', time }, cols);
+                return {
+                    arm: mid(sleeve.rows[sleeve.y1]) - mid(sleeve.rows[sleeve.y0]),
+                    foot: shoeX(shoe) - shoeX(stand.shoe),
+                    shoesVisible: shoe.n > 0 && stand.shoe.n > 0
+                };
+            }) };
+        }
         return res;
     });
     for (const f of ['left', 'right']) {
         assert.ok(side[f].torso.w >= 15, f + ': the profile torso is at least 15 px deep ' + JSON.stringify(side[f].torso.w));
         assert.ok(side[f].badge.n >= 8, f + ': the badge shows on the chest in profile ' + JSON.stringify(side[f].badge));
+        const strides = side[f].strides;
+        assert.ok(strides[0].foot * strides[1].foot < 0, f + ': both halves of the step are visible');
+        for (const { arm, foot, shoesVisible } of strides) {
+            assert.ok(shoesVisible && Math.abs(arm) >= 3 && arm * foot < 0,
+                `${f}: near arm must swing opposite the near shoe (arm ${arm}, shoe ${foot})`);
+        }
     }
-    const lean = s => s.bottom - s.top;
-    assert.ok(lean(side.fwd) >= 3 && lean(side.back) <= -3, 'walking: the arm swings from the shoulder (hand forward, then back) ' + JSON.stringify([side.fwd, side.back]));
     });
 
     // Pixel diff helper: art pixels that differ between two looks in the same pose and view.

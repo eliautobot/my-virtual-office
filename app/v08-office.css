@@ -205,7 +205,7 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-family: var(--vo-font-pixel, var(--vo-font-ui));
+  font-family: var(--vo-font-pixel, var(--vo-font-ui)); font-weight: var(--vo-display-weight, 400);
   font-size: 11px;
   line-height: 1.5;
   color: color-mix(in srgb, var(--vo-accent) 72%, var(--vo-text-1));

@@ -555,7 +555,7 @@ test('code blocks get a Copy button and links open in a new tab (U5, CH-23)', as
   assert.equal(msgCopy.querySelector('use')?.getAttribute('href'), '#i-copy');
   assert.equal(msgCopy.getAttribute('aria-label'), 'Copy message');
   const html = fs.readFileSync(path.join(app, 'index.html'), 'utf8');
-  assert.match(html, /<symbol id="i-copy" viewBox="0 0 10 10">/, 'the sprite has the copy icon');
+  assert.match(html, /<symbol id="i-copy" viewBox="0 0 24 24">/, 'the sprite has the copy icon');
   const link = msg.querySelector('a[href="https://example.com"]');
   assert.equal(link.getAttribute('target'), '_blank');
   assert.equal(link.getAttribute('rel'), 'noopener noreferrer');
@@ -591,16 +591,38 @@ test('empty conversation shows a friendly empty state with suggestions', async (
   assert.equal(f.requests.filter(r => r.body?.method === 'chat.send').length, 0);
 });
 
+test('classic OpenClaw retrieves the earlier window once and ignores a late page after a switch', async () => {
+  const msg = i => ({ role: 'user', content: 'older ' + i, timestamp: 1700000000000 + i, __openclaw: { id: String(i) } });
+  let release;
+  const f = fixture({ routes: {
+    '/api/openclaw/rpc': ({ body, respond }) => {
+      if (body.method !== 'chat.history') return respond({ ok: true, payload: {} });
+      const cursor = body.params.cursor;
+      if (!cursor) return respond({ ok: true, payload: { messages: [msg(2)], olderCursor: 'prev' } });
+      if (cursor === 'prev') return respond({ ok: true, payload: { messages: [msg(1)], olderCursor: 'first' } });
+      return new Promise(resolve => { release = () => resolve(respond({ ok: true, payload: { messages: [msg(0)] } })); });
+    }
+  } });
+  await f.openChat();
+  await f.w.showOlderMessages();
+  assert.deepEqual(texts(f.w, '.chat-msg.user').map(t => t.match(/older [12]/)?.[0]), ['older 1', 'older 2']);
+  const pending = f.w.showOlderMessages();
+  await until(() => release, 'older page requested');
+  f.w.sessionKey = 'another-chat';
+  release(); await pending;
+  assert.doesNotMatch(f.w.messages.textContent, /older 0/);
+});
+
 test('long history renders a window with "Show older messages" (CH-27)', async () => {
   const f = fixture();
   await f.openChat();
-  const items = Array.from({ length: 260 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', text: 'message ' + i, ts: 1000 + i }));
+  const items = Array.from({ length: 380 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', text: 'message ' + i, ts: 1000 + i }));
   f.w.renderHistoryItems(items);
-  assert.equal(f.w.messages.querySelectorAll('.chat-msg').length, 200);
+  assert.equal(f.w.messages.querySelectorAll('.chat-msg').length, 320);
   const older = f.w.messages.querySelector('.chat-load-older');
   assert.match(older.textContent, /60/);
   older.click();
-  assert.equal(f.w.messages.querySelectorAll('.chat-msg').length, 260);
+  assert.equal(f.w.messages.querySelectorAll('.chat-msg').length, 380);
   assert.equal(f.w.messages.querySelector('.chat-load-older'), null);
   assert.match(f.w.messages.querySelector('.chat-msg').textContent, /message 0/);
 });

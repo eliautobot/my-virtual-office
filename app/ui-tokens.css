@@ -217,6 +217,39 @@ html[data-ui-preset="gameboy"][data-ui-theme="light"] {
   color-scheme:light;
 }
 
+
+/* v0.17 presets: Midnight (graphite + violet), Cozy (espresso + amber, made to sit with 3D High), Nord (arctic blue-grey).
+   Every pair checked AA: text 1-3 on every surface >= 5.4:1, accent and status colours on cards >= 4.5:1. */
+html[data-ui-preset="midnight"][data-ui-theme="dark"] {
+  --vo-surface-0:#09090f; --vo-surface-1:#101018; --vo-surface-2:#171721; --vo-surface-3:#1f1f2b; --vo-border-subtle:#2a2a3b; --vo-border-strong:#6a6a8c; --vo-text-1:#f4f4fb; --vo-text-2:#c9c9da; --vo-text-3:#9a9ab2; --vo-accent:#a78bfa; --vo-accent-ink:#160f2e; --vo-accent-2:#38bdf8; --vo-info:#38bdf8; --vo-success:#4ade80; --vo-warning:#fbbf24; --vo-danger:#fb7185;
+  color-scheme:dark;
+}
+
+html[data-ui-preset="midnight"][data-ui-theme="light"] {
+  --vo-surface-0:#ebebf3; --vo-surface-1:#f6f6fb; --vo-surface-2:#ffffff; --vo-surface-3:#efeff6; --vo-border-subtle:#dadae7; --vo-border-strong:#7a7a98; --vo-text-1:#14141f; --vo-text-2:#33334a; --vo-text-3:#55556e; --vo-accent:#6d28d9; --vo-accent-ink:#ffffff; --vo-accent-2:#0369a1; --vo-info:#0369a1; --vo-success:#15803d; --vo-warning:#a15c00; --vo-danger:#be123c;
+  color-scheme:light;
+}
+
+html[data-ui-preset="cozy"][data-ui-theme="dark"] {
+  --vo-surface-0:#120d0a; --vo-surface-1:#1a1410; --vo-surface-2:#231b15; --vo-surface-3:#2e241c; --vo-border-subtle:#3b2f25; --vo-border-strong:#8f7864; --vo-text-1:#f7efe6; --vo-text-2:#dccbb8; --vo-text-3:#b39c87; --vo-accent:#f4b860; --vo-accent-ink:#1e1408; --vo-accent-2:#ec9474; --vo-info:#93badf; --vo-success:#9fd27e; --vo-warning:#f4c35a; --vo-danger:#f28c7c;
+  color-scheme:dark;
+}
+
+html[data-ui-preset="cozy"][data-ui-theme="light"] {
+  --vo-surface-0:#efe5d8; --vo-surface-1:#faf4ec; --vo-surface-2:#fffcf7; --vo-surface-3:#f4ebe0; --vo-border-subtle:#e0d1bd; --vo-border-strong:#8c7764; --vo-text-1:#2a1d14; --vo-text-2:#4a3728; --vo-text-3:#6b5543; --vo-accent:#924a10; --vo-accent-ink:#ffffff; --vo-accent-2:#a3412a; --vo-info:#2c628c; --vo-success:#3d6922; --vo-warning:#875200; --vo-danger:#b0261e;
+  color-scheme:light;
+}
+
+html[data-ui-preset="nord"][data-ui-theme="dark"] {
+  --vo-surface-0:#1d2129; --vo-surface-1:#242933; --vo-surface-2:#2b303b; --vo-surface-3:#343a47; --vo-border-subtle:#3b4252; --vo-border-strong:#71809b; --vo-text-1:#eceff4; --vo-text-2:#d3d9e4; --vo-text-3:#a9b3c6; --vo-accent:#88c0d0; --vo-accent-ink:#132029; --vo-accent-2:#c09cba; --vo-info:#8fb0d2; --vo-success:#a9c592; --vo-warning:#ebcb8b; --vo-danger:#e7959a;
+  color-scheme:dark;
+}
+
+html[data-ui-preset="nord"][data-ui-theme="light"] {
+  --vo-surface-0:#e3e8ef; --vo-surface-1:#eef1f6; --vo-surface-2:#fafbfc; --vo-surface-3:#e6eaf1; --vo-border-subtle:#cfd6e1; --vo-border-strong:#6b7890; --vo-text-1:#1d232e; --vo-text-2:#38404f; --vo-text-3:#525c70; --vo-accent:#2b6579; --vo-accent-ink:#ffffff; --vo-accent-2:#774c71; --vo-info:#365c88; --vo-success:#3c682a; --vo-warning:#855700; --vo-danger:#a3343c;
+  color-scheme:light;
+}
+
 /* Derived roles (computed from the palette, so Custom themes get them for free). */
 :root, html[data-ui-preset] {
   --vo-accent-soft: color-mix(in srgb, var(--vo-accent) 14%, var(--vo-surface-2));
@@ -234,6 +267,30 @@ html[data-ui-preset="gameboy"][data-ui-theme="light"] {
 html[data-ui-preset="classic"][data-ui-theme="light"] {
   --vo-accent-fill: #f5c84c; --vo-accent-fill-ink: #1a1405;
 }
+
+html[data-ui-preset="cozy"][data-ui-theme="light"] { --vo-accent-fill: #f0b35a; --vo-accent-fill-ink: #2a1d14; }
+html[data-ui-preset="midnight"][data-ui-theme="light"] { --vo-accent-fill: #7c3aed; --vo-accent-fill-ink: #ffffff; }
+
+/* Display type (v0.17). Titles, tabs and big numbers use --vo-font-pixel (the name is historic). The modern presets set
+   it to Inter at a semibold weight, slightly larger; Retro Pixel and Gameboy keep the 8-bit font. */
+:root {
+  --vo-font-pixel: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --vo-display-weight: 650;
+  --vo-pixel-sm: .75rem; --vo-pixel-md: .8125rem; --vo-pixel-lg: 1.0625rem;
+}
+html[data-ui-preset="retro"], html[data-ui-preset="gameboy"] {
+  --vo-font-pixel: "Press Start 2P", ui-monospace, monospace;
+  --vo-display-weight: 400;
+  --vo-pixel-sm: .6875rem; --vo-pixel-md: .75rem; --vo-pixel-lg: 1rem;
+}
+/* Shapes for the new presets: soft, a touch rounder than Classic. */
+html[data-ui-preset="midnight"] { --vo-radius-xs: 6px; --vo-radius-sm: 10px; --vo-radius-md: 14px; --vo-radius-lg: 18px; }
+html[data-ui-preset="cozy"] {
+  --vo-radius-xs: 6px; --vo-radius-sm: 10px; --vo-radius-md: 14px; --vo-radius-lg: 20px;
+  --vo-shadow-2: 0 10px 28px rgba(20,10,0,.38); --vo-shadow-3: 0 26px 70px rgba(20,10,0,.5);
+}
+html[data-ui-preset="cozy"][data-ui-theme="light"] { --vo-shadow-2: 0 10px 28px rgba(80,50,20,.14); --vo-shadow-3: 0 26px 70px rgba(80,50,20,.2); }
+html[data-ui-preset="nord"] { --vo-radius-xs: 4px; --vo-radius-sm: 8px; --vo-radius-md: 12px; --vo-radius-lg: 16px; }
 
 /* Legacy aliases: older rules keep working while files migrate to --vo-*.
    Remove each alias once grep shows no consumer left. */

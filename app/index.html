@@ -18,7 +18,7 @@
         try {
             mode = localStorage.getItem('vo-ui-theme') === 'light' ? 'light' : 'dark';
             preset = localStorage.getItem('vo-ui-preset') || 'classic';
-            if (!/^(classic|retro|cyberpunk|gameboy|custom)$/.test(preset)) preset = 'classic';
+            if (!/^(classic|midnight|cozy|nord|retro|cyberpunk|gameboy|custom)$/.test(preset)) preset = 'classic';
             if (preset === 'custom') {
                 var vars = (JSON.parse(localStorage.getItem('vo-ui-custom-vars') || 'null') || {})[mode] || {};
                 for (var k in vars) {
@@ -44,7 +44,7 @@
     <link rel="stylesheet" href="ui-tokens.css?v=20261101-v08">
     <link rel="stylesheet" href="style.css?v=20261208-v0161b">
     <link rel="stylesheet" href="projects.css?v=20260722-1">
-    <link rel="stylesheet" href="ui-modern.css?v=20261208-v0161">
+    <link rel="stylesheet" href="ui-modern.css?v=20261212-dash2">
     <link rel="stylesheet" href="vo-apps.css?v=20261208-v0161d">
     <link rel="stylesheet" href="vo-window-frame.css?v=20261208-v0161d">
     <link rel="stylesheet" href="ui-themes.css?v=20261207-v0141">
@@ -52,78 +52,79 @@
 </head>
 <body>
     <svg xmlns="http://www.w3.org/2000/svg" class="vo-sprite" aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden">
-      <symbol id="i-agents" viewBox="0 0 10 10"><path d="M1 1h2v1h-2zM7 1h2v1h-2zM0 2h4v1h-4zM6 2h4v1h-4zM0 3h4v1h-4zM6 3h4v1h-4zM1 4h2v1h-2zM7 4h2v1h-2zM0 6h4v1h-4zM6 6h4v1h-4zM0 7h4v1h-4zM6 7h4v1h-4zM0 8h4v1h-4zM6 8h4v1h-4z"/></symbol>
-      <symbol id="i-edit" viewBox="0 0 10 10"><path d="M7 0h2v1h-2zM6 1h4v1h-4zM5 2h5v1h-5zM4 3h5v1h-5zM3 4h5v1h-5zM2 5h5v1h-5zM1 6h5v1h-5zM1 7h4v1h-4zM0 8h2v1h-2zM0 9h1v1h-1z"/></symbol>
-      <symbol id="i-projects" viewBox="0 0 10 10"><path d="M3 0h4v1h-4zM0 1h2v1h-2zM3 1h1v1h-1zM6 1h1v1h-1zM8 1h2v1h-2zM0 2h1v1h-1zM2 2h6v1h-6zM9 2h1v1h-1zM0 3h1v1h-1zM9 3h1v1h-1zM0 4h1v1h-1zM2 4h6v1h-6zM9 4h1v1h-1zM0 5h1v1h-1zM9 5h1v1h-1zM0 6h1v1h-1zM2 6h4v1h-4zM9 6h1v1h-1zM0 7h1v1h-1zM9 7h1v1h-1zM0 8h1v1h-1zM9 8h1v1h-1zM0 9h10v1h-10z"/></symbol>
-      <symbol id="i-chat" viewBox="0 0 10 10"><path d="M1 1h8v1h-8zM0 2h1v1h-1zM9 2h1v1h-1zM0 3h1v1h-1zM2 3h2v1h-2zM5 3h2v1h-2zM9 3h1v1h-1zM0 4h1v1h-1zM9 4h1v1h-1zM0 5h1v1h-1zM9 5h1v1h-1zM1 6h3v1h-3zM5 6h4v1h-4zM3 7h1v1h-1zM5 7h1v1h-1zM3 8h2v1h-2z"/></symbol>
-      <symbol id="i-meetings" viewBox="0 0 10 10"><path d="M8 0h2v1h-2zM8 1h2v1h-2zM4 2h2v1h-2zM8 2h2v1h-2zM4 3h2v1h-2zM8 3h2v1h-2zM0 4h2v1h-2zM4 4h2v1h-2zM8 4h2v1h-2zM0 5h2v1h-2zM4 5h2v1h-2zM8 5h2v1h-2zM0 6h2v1h-2zM4 6h2v1h-2zM8 6h2v1h-2zM0 7h2v1h-2zM4 7h2v1h-2zM8 7h2v1h-2zM0 9h10v1h-10z"/></symbol>
-      <symbol id="i-more" viewBox="0 0 10 10"><path d="M0 4h2v1h-2zM4 4h2v1h-2zM8 4h2v1h-2zM0 5h2v1h-2zM4 5h2v1h-2zM8 5h2v1h-2z"/></symbol>
-      <symbol id="i-gear" viewBox="0 0 24 24"><path fill-rule="evenodd" shape-rendering="geometricPrecision" d="M9.57 4.06 L10.06 0.97 L13.94 0.97 L14.43 4.06 L15.90 4.67 L18.42 2.83 L21.17 5.58 L19.33 8.10 L19.94 9.57 L23.03 10.06 L23.03 13.94 L19.94 14.43 L19.33 15.90 L21.17 18.42 L18.42 21.17 L15.90 19.33 L14.43 19.94 L13.94 23.03 L10.06 23.03 L9.57 19.94 L8.10 19.33 L5.58 21.17 L2.83 18.42 L4.67 15.90 L4.06 14.43 L0.97 13.94 L0.97 10.06 L4.06 9.57 L4.67 8.10 L2.83 5.58 L5.58 2.83 L8.10 4.67Z M15.6 12A3.6 3.6 0 1 0 8.4 12A3.6 3.6 0 1 0 15.6 12Z"/></symbol>
-      <symbol id="i-clock" viewBox="0 0 10 10"><path d="M2 0h6v1h-6zM1 1h1v1h-1zM8 1h1v1h-1zM0 2h1v1h-1zM5 2h1v1h-1zM9 2h1v1h-1zM0 3h1v1h-1zM5 3h1v1h-1zM9 3h1v1h-1zM0 4h1v1h-1zM5 4h3v1h-3zM9 4h1v1h-1zM0 5h1v1h-1zM9 5h1v1h-1zM0 6h1v1h-1zM9 6h1v1h-1zM1 7h1v1h-1zM8 7h1v1h-1zM2 8h6v1h-6z"/></symbol>
-      <symbol id="i-phone" viewBox="0 0 10 10"><path d="M1 0h2v1h-2zM0 1h3v1h-3zM0 2h3v1h-3zM1 3h2v1h-2zM2 4h2v1h-2zM3 5h2v1h-2zM4 6h2v1h-2zM7 6h2v1h-2zM5 7h5v1h-5zM6 8h4v1h-4zM7 9h2v1h-2z"/></symbol>
-      <symbol id="i-globe" viewBox="0 0 10 10"><path d="M2 0h6v1h-6zM1 1h1v1h-1zM4 1h2v1h-2zM8 1h1v1h-1zM0 2h1v1h-1zM3 2h1v1h-1zM6 2h1v1h-1zM9 2h1v1h-1zM0 3h10v1h-10zM0 4h1v1h-1zM3 4h1v1h-1zM6 4h1v1h-1zM9 4h1v1h-1zM0 5h1v1h-1zM3 5h1v1h-1zM6 5h1v1h-1zM9 5h1v1h-1zM0 6h10v1h-10zM0 7h1v1h-1zM3 7h1v1h-1zM6 7h1v1h-1zM9 7h1v1h-1zM1 8h1v1h-1zM4 8h2v1h-2zM8 8h1v1h-1zM2 9h6v1h-6z"/></symbol>
-      <symbol id="i-plus" viewBox="0 0 10 10"><path d="M4 0h2v1h-2zM4 1h2v1h-2zM4 2h2v1h-2zM4 3h2v1h-2zM0 4h10v1h-10zM0 5h10v1h-10zM4 6h2v1h-2zM4 7h2v1h-2zM4 8h2v1h-2zM4 9h2v1h-2z"/></symbol>
-      <symbol id="i-minus" viewBox="0 0 10 10"><path d="M0 4h10v1h-10zM0 5h10v1h-10z"/></symbol>
-      <symbol id="i-target" viewBox="0 0 10 10"><path d="M4 0h2v1h-2zM2 1h6v1h-6zM1 2h1v1h-1zM4 2h2v1h-2zM8 2h1v1h-1zM1 3h1v1h-1zM8 3h1v1h-1zM0 4h3v1h-3zM4 4h2v1h-2zM7 4h3v1h-3zM0 5h3v1h-3zM4 5h2v1h-2zM7 5h3v1h-3zM1 6h1v1h-1zM8 6h1v1h-1zM1 7h1v1h-1zM4 7h2v1h-2zM8 7h1v1h-1zM2 8h6v1h-6zM4 9h2v1h-2z"/></symbol>
-      <symbol id="i-turn-r" viewBox="0 0 10 10"><path d="M2 0h5v1h-5zM1 1h1v1h-1zM6 1h4v1h-4zM0 2h1v1h-1zM7 2h2v1h-2zM0 3h1v3h-1zM9 5h1v2h-1zM1 6h1v2h-1zM8 7h1v1h-1zM2 8h6v1h-6z"/></symbol>
-      <symbol id="i-turn-l" viewBox="0 0 10 10"><path d="M3 0h5v1h-5zM8 1h1v1h-1zM0 1h4v1h-4zM9 2h1v1h-1zM1 2h2v1h-2zM9 3h1v3h-1zM0 5h1v2h-1zM8 6h1v2h-1zM1 7h1v1h-1zM2 8h6v1h-6z"/></symbol>
-      <symbol id="i-cube" viewBox="0 0 10 10"><path d="M4 0h2v1h-2zM2 1h2v1h-2zM6 1h2v1h-2zM0 2h2v1h-2zM8 2h2v1h-2zM0 3h1v4h-1zM9 3h1v4h-1zM2 3h2v1h-2zM6 3h2v1h-2zM4 4h2v1h-2zM4 5h1v4h-1zM1 7h1v1h-1zM8 7h1v1h-1zM2 8h2v1h-2zM6 8h2v1h-2zM5 9h1v1h-1z"/></symbol>
-      <symbol id="i-minimap" viewBox="0 0 10 10"><path d="M0 1h10v1h-10zM0 8h10v1h-10zM0 2h1v6h-1zM9 2h1v6h-1zM2 3h3v3h-3zM6 5h2v2h-2z"/></symbol>
-      <symbol id="i-bubbles" viewBox="0 0 10 10"><path d="M0 0h6v1h-6zM0 1h1v1h-1zM5 1h1v1h-1zM0 2h1v1h-1zM2 2h2v1h-2zM5 2h1v1h-1zM0 3h6v1h-6zM1 4h1v1h-1zM4 4h6v1h-6zM4 5h1v1h-1zM9 5h1v1h-1zM4 6h1v1h-1zM6 6h2v1h-2zM9 6h1v1h-1zM4 7h6v1h-6zM7 8h1v1h-1z"/></symbol>
-      <symbol id="i-lock" viewBox="0 0 10 10"><path d="M3 0h4v1h-4zM2 1h1v1h-1zM7 1h1v1h-1zM2 2h1v1h-1zM7 2h1v1h-1zM1 3h8v1h-8zM1 4h8v1h-8zM1 5h3v1h-3zM6 5h3v1h-3zM1 6h3v1h-3zM6 6h3v1h-3zM1 7h8v1h-8zM1 8h8v1h-8z"/></symbol>
-      <symbol id="i-chev" viewBox="0 0 10 10"><path d="M1 3h1v1h-1zM8 3h1v1h-1zM2 4h1v1h-1zM7 4h1v1h-1zM3 5h1v1h-1zM6 5h1v1h-1zM4 6h2v1h-2z"/></symbol>
-      <symbol id="i-close" viewBox="0 0 10 10"><path d="M1 1h1v1h-1zM8 1h1v1h-1zM2 2h1v1h-1zM7 2h1v1h-1zM3 3h1v1h-1zM6 3h1v1h-1zM4 4h2v1h-2zM4 5h2v1h-2zM3 6h1v1h-1zM6 6h1v1h-1zM2 7h1v1h-1zM7 7h1v1h-1zM1 8h1v1h-1zM8 8h1v1h-1z"/></symbol>
-      <symbol id="i-chip" viewBox="0 0 10 10"><path d="M2 0h1v1h-1zM4 0h1v1h-1zM6 0h1v1h-1zM1 1h7v1h-7zM0 2h2v1h-2zM7 2h2v1h-2zM1 3h1v1h-1zM3 3h3v1h-3zM7 3h1v1h-1zM0 4h2v1h-2zM3 4h3v1h-3zM7 4h2v1h-2zM1 5h1v1h-1zM7 5h1v1h-1zM1 6h7v1h-7zM2 7h1v1h-1zM4 7h1v1h-1zM6 7h1v1h-1z"/></symbol>
-      <symbol id="i-plug" viewBox="0 0 10 10"><path d="M2 0h1v1h-1zM5 0h1v1h-1zM2 1h1v1h-1zM5 1h1v1h-1zM1 2h6v1h-6zM1 3h6v1h-6zM1 4h6v1h-6zM2 5h4v1h-4zM3 6h2v1h-2zM3 7h2v1h-2zM3 8h2v1h-2z"/></symbol>
-      <symbol id="i-book" viewBox="0 0 10 10"><path d="M0 0h10v1h-10zM0 1h1v1h-1zM8 1h2v1h-2zM0 2h1v1h-1zM2 2h4v1h-4zM8 2h2v1h-2zM0 3h1v1h-1zM8 3h2v1h-2zM0 4h1v1h-1zM2 4h3v1h-3zM8 4h2v1h-2zM0 5h1v1h-1zM8 5h2v1h-2zM0 6h1v1h-1zM8 6h2v1h-2zM0 7h10v1h-10zM0 8h1v1h-1zM9 8h1v1h-1zM0 9h10v1h-10z"/></symbol>
-      <symbol id="i-trophy" viewBox="0 0 10 10"><path d="M0 0h10v1h-10zM0 1h1v1h-1zM2 1h6v1h-6zM9 1h1v1h-1zM0 2h1v1h-1zM2 2h6v1h-6zM9 2h1v1h-1zM1 3h1v1h-1zM3 3h4v1h-4zM8 3h1v1h-1zM3 4h4v1h-4zM4 5h2v1h-2zM4 6h2v1h-2zM3 7h4v1h-4zM2 8h6v1h-6z"/></symbol>
-      <symbol id="i-branch" viewBox="0 0 10 10"><path d="M0 0h2v1h-2zM8 0h2v1h-2zM0 1h2v1h-2zM8 1h2v1h-2zM1 2h1v1h-1zM8 2h1v1h-1zM1 3h1v1h-1zM8 3h1v1h-1zM2 4h6v1h-6zM4 5h2v1h-2zM4 6h2v1h-2zM4 7h2v1h-2zM3 8h4v1h-4zM3 9h4v1h-4z"/></symbol>
-      <symbol id="i-pulse" viewBox="0 0 10 10"><path d="M3 2h1v1h-1zM3 3h1v1h-1zM0 4h1v1h-1zM2 4h1v1h-1zM4 4h1v1h-1zM8 4h2v1h-2zM1 5h1v1h-1zM4 5h1v1h-1zM7 5h1v1h-1zM4 6h1v1h-1zM6 6h1v1h-1zM5 7h1v1h-1z"/></symbol>
-      <symbol id="i-log" viewBox="0 0 10 10"><path d="M0 0h10v1h-10zM0 1h1v1h-1zM9 1h1v1h-1zM0 2h1v1h-1zM2 2h6v1h-6zM9 2h1v1h-1zM0 3h1v1h-1zM9 3h1v1h-1zM0 4h1v1h-1zM2 4h4v1h-4zM9 4h1v1h-1zM0 5h1v1h-1zM9 5h1v1h-1zM0 6h1v1h-1zM2 6h6v1h-6zM9 6h1v1h-1zM0 7h1v1h-1zM9 7h1v1h-1zM0 8h10v1h-10z"/></symbol>
-      <symbol id="i-grid" viewBox="0 0 10 10"><path d="M0 0h4v1h-4zM5 0h4v1h-4zM0 1h4v1h-4zM5 1h4v1h-4zM0 2h4v1h-4zM5 2h4v1h-4zM0 3h4v1h-4zM5 3h4v1h-4zM0 5h4v1h-4zM5 5h4v1h-4zM0 6h4v1h-4zM5 6h4v1h-4zM0 7h4v1h-4zM5 7h4v1h-4zM0 8h4v1h-4zM5 8h4v1h-4z"/></symbol>
-      <symbol id="i-help" viewBox="0 0 10 10"><path d="M2 0h4v1h-4zM1 1h2v1h-2zM5 1h2v1h-2zM5 2h2v1h-2zM4 3h2v1h-2zM3 4h2v1h-2zM3 5h2v1h-2zM3 7h2v1h-2zM3 8h2v1h-2z"/></symbol>
-      <symbol id="i-sidebar" viewBox="0 0 10 10"><path d="M0 0h10v1h-10zM0 1h1v1h-1zM6 1h1v1h-1zM9 1h1v1h-1zM0 2h1v1h-1zM6 2h1v1h-1zM9 2h1v1h-1zM0 3h1v1h-1zM6 3h1v1h-1zM9 3h1v1h-1zM0 4h1v1h-1zM6 4h1v1h-1zM9 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM9 5h1v1h-1zM0 6h1v1h-1zM6 6h1v1h-1zM9 6h1v1h-1zM0 7h1v1h-1zM6 7h1v1h-1zM9 7h1v1h-1zM0 8h10v1h-10z"/></symbol>
-      <symbol id="i-palette" viewBox="0 0 10 10"><path d="M2 0h6v1h-6zM1 1h1v1h-1zM8 1h1v1h-1zM0 2h1v1h-1zM2 2h2v1h-2zM6 2h1v1h-1zM9 2h1v1h-1zM0 3h1v1h-1zM2 3h2v1h-2zM9 3h1v1h-1zM0 4h1v1h-1zM6 4h2v1h-2zM9 4h1v1h-1zM0 5h1v1h-1zM6 5h2v1h-2zM9 5h1v1h-1zM0 6h1v1h-1zM3 6h2v1h-2zM9 6h1v1h-1zM1 7h1v1h-1zM3 7h2v1h-2zM7 7h2v1h-2zM2 8h4v1h-4zM7 8h1v1h-1z"/></symbol>
-      <symbol id="i-shield" viewBox="0 0 10 10"><path d="M1 0h8v1h-8zM1 1h1v1h-1zM8 1h1v1h-1zM1 2h1v1h-1zM4 2h2v1h-2zM8 2h1v1h-1zM1 3h1v1h-1zM3 3h4v1h-4zM8 3h1v1h-1zM1 4h1v1h-1zM4 4h2v1h-2zM8 4h1v1h-1zM1 5h1v1h-1zM8 5h1v1h-1zM2 6h1v1h-1zM7 6h1v1h-1zM3 7h1v1h-1zM6 7h1v1h-1zM4 8h2v1h-2z"/></symbol>
-      <symbol id="i-undo" viewBox="0 0 10 10"><path d="M3 0h1v1h-1zM2 1h2v1h-2zM1 2h9v1h-9zM2 3h2v1h-2zM9 3h1v1h-1zM3 4h1v1h-1zM9 4h1v1h-1zM9 5h1v1h-1zM9 6h1v1h-1zM3 7h7v1h-7z"/></symbol>
-      <symbol id="i-save" viewBox="0 0 10 10"><path d="M0 0h9v1h-9zM0 1h1v1h-1zM2 1h1v1h-1zM7 1h1v1h-1zM9 1h1v1h-1zM0 2h1v1h-1zM2 2h1v1h-1zM7 2h1v1h-1zM9 2h1v1h-1zM0 3h1v1h-1zM2 3h6v1h-6zM9 3h1v1h-1zM0 4h1v1h-1zM9 4h1v1h-1zM0 5h1v1h-1zM2 5h6v1h-6zM9 5h1v1h-1zM0 6h1v1h-1zM2 6h1v1h-1zM7 6h1v1h-1zM9 6h1v1h-1zM0 7h1v1h-1zM2 7h1v1h-1zM7 7h1v1h-1zM9 7h1v1h-1zM0 8h10v1h-10z"/></symbol>
-      <symbol id="i-check" viewBox="0 0 10 10"><path d="M9 1h1v1h-1zM8 2h2v1h-2zM7 3h2v1h-2zM0 4h1v1h-1zM6 4h2v1h-2zM0 5h2v1h-2zM5 5h2v1h-2zM1 6h2v1h-2zM4 6h2v1h-2zM2 7h3v1h-3zM3 8h1v1h-1z"/></symbol>
-      <symbol id="i-copy" viewBox="0 0 10 10"><path d="M0 0h7v1h-7zM0 1h1v6h-1zM6 1h1v2h-1zM1 6h2v1h-2zM3 3h7v1h-7zM3 4h1v5h-1zM9 4h1v5h-1zM3 9h7v1h-7z"/></symbol>
-      <symbol id="i-key" viewBox="0 0 10 10"><path d="M2 0h4v1h-4zM1 1h1v1h-1zM6 1h1v1h-1zM1 2h1v1h-1zM3 2h2v1h-2zM6 2h1v1h-1zM1 3h1v1h-1zM6 3h1v1h-1zM2 4h4v1h-4zM3 5h1v1h-1zM3 6h3v1h-3zM3 7h1v1h-1zM3 8h3v1h-3z"/></symbol>
-      <symbol id="i-office" viewBox="0 0 10 10"><path d="M0 0h10v1h-10zM0 1h1v1h-1zM3 1h1v1h-1zM6 1h1v1h-1zM9 1h1v1h-1zM0 2h1v1h-1zM3 2h1v1h-1zM6 2h1v1h-1zM9 2h1v1h-1zM0 3h10v1h-10zM0 4h1v1h-1zM3 4h1v1h-1zM6 4h1v1h-1zM9 4h1v1h-1zM0 5h1v1h-1zM3 5h1v1h-1zM6 5h1v1h-1zM9 5h1v1h-1zM0 6h10v1h-10zM0 7h1v1h-1zM4 7h2v1h-2zM9 7h1v1h-1zM0 8h1v1h-1zM4 8h2v1h-2zM9 8h1v1h-1zM0 9h10v1h-10z"/></symbol>
-      <symbol id="i-chevup" viewBox="0 0 10 10"><path d="M4 2h2v1h-2zM3 3h1v1h-1zM6 3h1v1h-1zM2 4h1v1h-1zM7 4h1v1h-1zM1 5h1v1h-1zM8 5h1v1h-1z"/></symbol>
-      <symbol id="i-monitor" viewBox="0 0 10 10"><path d="M0 0h10v1h-10zM0 1h1v5h-1zM9 1h1v5h-1zM0 6h10v1h-10zM2 2h4v1h-4zM2 4h3v1h-3zM4 7h2v1h-2zM2 8h6v1h-6z"/></symbol>
-      <symbol id="i-window" viewBox="0 0 10 10"><path d="M0 1h8v2h-8zM0 3h1v5h-1zM7 3h1v2h-1zM0 8h4v1h-4zM7 5h1v5h-1zM5 7h5v1h-5z"/></symbol>
-      <symbol id="i-snap-left" viewBox="0 0 10 10"><path d="M0 0h10v1h-10zM0 1h5v8h-5zM9 1h1v8h-1zM0 9h10v1h-10z"/></symbol>
-      <symbol id="i-snap-right" viewBox="0 0 10 10"><path d="M0 0h10v1h-10zM0 1h1v8h-1zM5 1h5v8h-5zM0 9h10v1h-10z"/></symbol>
-      <symbol id="i-maximize" viewBox="0 0 10 10"><path d="M0 0h10v2h-10zM0 2h1v7h-1zM9 2h1v7h-1zM0 9h10v1h-10z"/></symbol>
-      <symbol id="i-restore" viewBox="0 0 10 10"><path d="M3 0h7v1h-7zM3 1h1v2h-1zM9 1h1v6h-1zM7 6h2v1h-2zM0 3h7v2h-7zM0 5h1v4h-1zM6 5h1v4h-1zM0 9h7v1h-7z"/></symbol>
-      <symbol id="i-info" viewBox="0 0 10 10"><path d="M2 0h6v1h-6zM1 1h1v1h-1zM8 1h1v1h-1zM0 2h1v6h-1zM9 2h1v6h-1zM1 8h1v1h-1zM8 8h1v1h-1zM2 9h6v1h-6zM4 2h2v1h-2zM3 4h3v1h-3zM4 5h2v2h-2zM3 7h4v1h-4z"/></symbol>
-      <symbol id="i-list" viewBox="0 0 10 10"><path d="M0 1h2v1h-2zM3 1h7v1h-7zM0 2h2v1h-2zM3 2h7v1h-7zM0 4h2v1h-2zM3 4h7v1h-7zM0 5h2v1h-2zM3 5h7v1h-7zM0 7h2v1h-2zM3 7h7v1h-7zM0 8h2v1h-2zM3 8h7v1h-7z"/></symbol>
-      <symbol id="i-sparkle" viewBox="0 0 10 10"><path d="M4 0h2v1h-2zM4 1h2v1h-2zM3 2h4v1h-4zM1 3h8v1h-8zM1 4h8v1h-8zM3 5h4v1h-4zM4 6h2v1h-2zM4 7h2v1h-2zM8 7h1v1h-1zM7 8h3v1h-3zM8 9h1v1h-1z"/></symbol>
-      <symbol id="i-paper" viewBox="0 0 10 10"><path d="M1 1h9v1h-9zM1 2h1v1h-1zM3 2h5v1h-5zM9 2h1v1h-1zM0 3h2v1h-2zM3 3h5v1h-5zM9 3h1v1h-1zM0 4h2v1h-2zM9 4h1v1h-1zM0 5h2v1h-2zM3 5h2v1h-2zM6 5h2v1h-2zM9 5h1v1h-1zM0 6h2v1h-2zM3 6h2v1h-2zM6 6h2v1h-2zM9 6h1v1h-1zM0 7h2v1h-2zM9 7h1v1h-1zM0 8h10v1h-10z"/></symbol>
-      <symbol id="i-trash" viewBox="0 0 10 10"><path d="M3 0h4v1h-4zM0 1h10v1h-10zM1 2h8v1h-8zM1 3h1v6h-1zM8 3h1v6h-1zM3 4h1v4h-1zM6 4h1v4h-1zM2 9h6v1h-6z"/></symbol>
-      <symbol id="i-stop" viewBox="0 0 10 10"><path d="M2 2h6v6h-6z"/></symbol>
-      <symbol id="i-mic" viewBox="0 0 10 10"><path d="M3 0h4v1h-4zM2 1h6v5h-6zM0 4h1v2h-1zM9 4h1v2h-1zM1 6h1v1h-1zM8 6h1v1h-1zM2 7h6v1h-6zM4 8h2v1h-2zM2 9h6v1h-6z"/></symbol>
-      <symbol id="i-attach" viewBox="0 0 10 10"><path d="M4 0h3v1h-3zM3 1h1v7h-1zM7 1h1v6h-1zM5 3h1v5h-1zM4 8h2v1h-2z"/></symbol>
-      <symbol id="i-menu" viewBox="0 0 10 10"><path d="M1 2h8v1h-8zM1 5h8v1h-8zM1 8h8v1h-8z"/></symbol>
-      <symbol id="i-refresh" viewBox="0 0 10 10"><path d="M3 1h5v1h-5zM2 2h1v1h-1zM1 3h1v4h-1zM2 7h1v1h-1zM3 8h4v1h-4zM7 7h1v1h-1zM8 5h1v2h-1zM6 2h4v1h-4zM7 3h2v1h-2zM8 1h1v1h-1z"/></symbol>
-      <symbol id="i-folder" viewBox="0 0 10 10"><path d="M0 1h4v1h-4zM0 2h10v1h-10zM0 3h1v6h-1zM9 3h1v6h-1zM1 4h8v1h-8zM0 9h10v1h-10z"/></symbol>
-      <symbol id="i-file" viewBox="0 0 10 10"><path d="M1 0h6v1h-6zM1 1h1v8h-1zM1 9h8v1h-8zM8 3h1v6h-1zM6 1h1v2h-1zM7 1h1v1h-1zM7 2h2v1h-2zM3 4h4v1h-4zM3 6h4v1h-4z"/></symbol>
-      <symbol id="i-apply" viewBox="0 0 10 10"><path d="M4 0h2v4h-2zM2 4h6v1h-6zM3 5h4v1h-4zM4 6h2v1h-2zM0 6h1v4h-1zM9 6h1v4h-1zM0 9h10v1h-10z"/></symbol>
-      <symbol id="i-pointer" viewBox="0 0 10 10"><path d="M1 0h1v1h-1zM1 1h2v1h-2zM1 2h3v1h-3zM1 3h4v1h-4zM1 4h5v1h-5zM1 5h6v1h-6zM1 6h3v1h-3zM1 7h1v1h-1zM4 7h1v1h-1zM4 8h2v1h-2z"/></symbol>
-      <symbol id="i-wave" viewBox="0 0 10 10"><path d="M3 0h1v4h-1zM5 0h1v4h-1zM1 1h1v3h-1zM7 1h1v3h-1zM1 4h7v1h-7zM9 4h1v1h-1zM1 5h9v1h-9zM1 6h8v1h-8zM2 7h6v1h-6zM3 8h4v2h-4z"/></symbol>
-      <symbol id="i-warn" viewBox="0 0 10 10"><path d="M4 0h2v1h-2zM4 1h2v1h-2zM3 2h4v1h-4zM3 3h1v1h-1zM6 3h1v1h-1zM4 3h2v3h-2zM2 4h1v2h-1zM7 4h1v2h-1zM1 6h1v2h-1zM8 6h1v2h-1zM4 7h2v1h-2zM0 8h1v1h-1zM9 8h1v1h-1zM0 9h10v1h-10z"/></symbol>
-      <symbol id="i-hourglass" viewBox="0 0 10 10"><path d="M1 0h8v1h-8zM2 1h1v2h-1zM7 1h1v2h-1zM3 2h4v1h-4zM3 3h1v1h-1zM6 3h1v1h-1zM4 4h2v2h-2zM3 6h1v1h-1zM6 6h1v1h-1zM2 7h1v2h-1zM7 7h1v2h-1zM3 7h4v2h-4zM1 9h8v1h-8z"/></symbol>
-      <symbol id="i-link" viewBox="0 0 10 10"><path d="M5 0h4v1h-4zM4 1h1v1h-1zM9 1h1v4h-1zM8 5h1v1h-1zM3 4h1v1h-1zM4 3h1v1h-1zM5 4h1v1h-1zM6 5h1v1h-1zM1 4h4v1h-4zM0 5h1v4h-1zM1 9h4v1h-4zM5 8h1v1h-1zM5 0h1v0h-1z"/></symbol>
-      <symbol id="i-image" viewBox="0 0 10 10"><path d="M0 1h10v1h-10zM0 2h1v7h-1zM9 2h1v7h-1zM0 9h10v1h-10zM6 3h2v2h-2zM1 8h8v1h-8zM2 7h5v1h-5zM3 6h2v1h-2zM7 7h2v1h-2z"/></symbol>
-      <symbol id="i-music" viewBox="0 0 10 10"><path d="M4 0h6v1h-6zM4 1h1v6h-1zM9 1h1v5h-1zM4 2h6v1h-6zM1 6h4v1h-4zM6 5h4v1h-4zM0 7h5v2h-5zM5 6h4v2h-4zM1 9h3v1h-3z"/></symbol>
-      <symbol id="i-film" viewBox="0 0 10 10"><path fill-rule="evenodd" d="M0 1h10v8h-10zM1 2h1v1h-1zM8 2h1v1h-1zM1 4h1v1h-1zM8 4h1v1h-1zM1 6h1v1h-1zM8 6h1v1h-1zM3 3h4v4h-4z"/></symbol>
-      <symbol id="i-code" viewBox="0 0 10 10"><path d="M3 2h1v1h-1zM2 3h1v1h-1zM1 4h1v2h-1zM2 6h1v1h-1zM3 7h1v1h-1zM6 2h1v1h-1zM7 3h1v1h-1zM8 4h1v2h-1zM7 6h1v1h-1zM6 7h1v1h-1z"/></symbol>
-      <symbol id="i-note" viewBox="0 0 10 10"><path d="M1 0h8v1h-8zM1 1h1v9h-1zM8 1h1v9h-1zM1 9h8v1h-8zM3 3h4v1h-4zM3 5h4v1h-4zM3 7h3v1h-3z"/></symbol>
-      <symbol id="i-search" viewBox="0 0 10 10"><path d="M2 0h4v1h-4zM1 1h1v1h-1zM6 1h1v1h-1zM0 2h1v3h-1zM7 2h1v3h-1zM1 5h1v1h-1zM6 5h1v1h-1zM2 6h4v1h-4zM6 6h2v1h-2zM7 7h2v1h-2zM8 8h2v2h-2z"/></symbol>
-      <symbol id="i-play" viewBox="0 0 10 10"><path d="M2 1h1v8h-1zM3 2h2v6h-2zM5 3h2v4h-2zM7 4h1v2h-1z"/></symbol>
-      <symbol id="i-pause" viewBox="0 0 10 10"><path d="M2 1h2v8h-2zM6 1h2v8h-2z"/></symbol>
+      <symbol id="i-agents" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+      <symbol id="i-edit" viewBox="0 0 24 24"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></symbol>
+      <symbol id="i-projects" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4M12 16h4M8 11h.01M8 16h.01"/></symbol>
+      <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+      <symbol id="i-meetings" viewBox="0 0 24 24"><path d="M2 3h20"/><path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"/><path d="m7 21 5-5 5 5"/></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+      <symbol id="i-phone" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+      <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
+      <symbol id="i-turn-r" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></symbol>
+      <symbol id="i-turn-l" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
+      <symbol id="i-cube" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.27 6.96 12 12.01l8.73-5.05M12 22.08V12"/></symbol>
+      <symbol id="i-minimap" viewBox="0 0 24 24"><path d="M3 6v15l6-3 6 3 6-3V3l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/></symbol>
+      <symbol id="i-bubbles" viewBox="0 0 24 24"><path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z"/><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+      <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+      <symbol id="i-chip" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></symbol>
+      <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5"/><path d="M9 8V2M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z"/></symbol>
+      <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></symbol>
+      <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2z"/></symbol>
+      <symbol id="i-branch" viewBox="0 0 24 24"><path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></symbol>
+      <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
+      <symbol id="i-log" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></symbol>
+      <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></symbol>
+      <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
+      <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/></symbol>
+      <symbol id="i-palette" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r="1.2" fill="currentColor" stroke="none"/><circle cx="17.5" cy="10.5" r="1.2" fill="currentColor" stroke="none"/><circle cx="8.5" cy="7.5" r="1.2" fill="currentColor" stroke="none"/><circle cx="6.5" cy="12.5" r="1.2" fill="currentColor" stroke="none"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.55-2.5 5.55-5.55C21.97 6.01 17.46 2 12 2z"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></symbol>
+      <symbol id="i-undo" viewBox="0 0 24 24"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></symbol>
+      <symbol id="i-save" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+      <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/></symbol>
+      <symbol id="i-office" viewBox="0 0 24 24"><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2M10 6h4M10 10h4M10 14h4M10 18h4"/></symbol>
+      <symbol id="i-chevup" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></symbol>
+      <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+      <symbol id="i-window" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 9h20M6 6.5h.01M9 6.5h.01"/></symbol>
+      <symbol id="i-snap-left" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18"/><path d="M5 5h6v14H5z" fill="currentColor" fill-opacity=".35" stroke="none"/></symbol>
+      <symbol id="i-snap-right" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18"/><path d="M13 5h6v14h-6z" fill="currentColor" fill-opacity=".35" stroke="none"/></symbol>
+      <symbol id="i-maximize" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
+      <symbol id="i-restore" viewBox="0 0 24 24"><rect x="3" y="7" width="14" height="14" rx="2"/><path d="M7 7V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-2"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+      <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+      <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/><path d="M5 3v4M19 17v4M3 5h4M17 19h4"/></symbol>
+      <symbol id="i-paper" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/></symbol>
+      <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></symbol>
+      <symbol id="i-attach" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></symbol>
+      <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></symbol>
+      <symbol id="i-apply" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="M22 4 12 14.01l-3-3"/></symbol>
+      <symbol id="i-pointer" viewBox="0 0 24 24"><path d="m3 3 7.07 16.97 2.51-7.39 7.39-2.51L3 3z"/><path d="m13 13 6 6"/></symbol>
+      <symbol id="i-wave" viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-4 0v5"/><path d="M14 10V4a2 2 0 0 0-4 0v2"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></symbol>
+      <symbol id="i-warn" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4M12 17h.01"/></symbol>
+      <symbol id="i-hourglass" viewBox="0 0 24 24"><path d="M5 22h14M5 2h14M17 22v-4.17a2 2 0 0 0-.59-1.42L12 12l-4.41 4.41A2 2 0 0 0 7 17.83V22M7 2v4.17a2 2 0 0 0 .59 1.42L12 12l4.41-4.41A2 2 0 0 0 17 6.17V2"/></symbol>
+      <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
+      <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/></symbol>
+      <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+      <symbol id="i-film" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="2.2"/><path d="M7 2v20M17 2v20M2 12h20M2 7h5M2 17h5M17 17h5M17 7h5"/></symbol>
+      <symbol id="i-code" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></symbol>
+      <symbol id="i-note" viewBox="0 0 24 24"><path d="M15.5 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z"/><path d="M15 3v6h6"/></symbol>
+      <symbol id="i-locate" viewBox="0 0 24 24"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.6"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.2-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1.2" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" rx="1.2" fill="currentColor" stroke="none"/></symbol>
     </svg>
     <a class="vo-skip-link" href="#officeCanvas">Skip to office</a>
     <div class="main-container">
@@ -149,7 +150,7 @@
             </div>
             <nav class="toolbar vo-dock" role="toolbar" aria-label="Office actions">
                 <div class="vo-dock-group vo-dock-primary">
-                    <button type="button" id="btn-agent-settings" class="vo-btn" data-vo-gate="agents" title="Create and customize agents (G)" onclick="toggleAgentPanel()"><svg class="vo-icon" aria-hidden="true"><use href="#i-agents"/></svg><span class="vo-btn-label">Agents</span></button>
+                    <button type="button" id="btn-agent-settings" class="vo-btn" data-vo-gate="agents" title="Create and customize agents (G)" onclick="toggleAgentPanel()"><svg class="vo-icon" aria-hidden="true"><use href="#i-agents"/></svg><span class="vo-btn-label">Agent Studio</span></button>
                     <button type="button" id="btn-edit-office" class="vo-btn" data-vo-gate="edit" title="Edit the office layout and furniture (E)" onclick="toggleEditMode()"><svg class="vo-icon" aria-hidden="true"><use href="#i-edit"/></svg><span class="vo-btn-label">Edit office</span></button>
                     <button type="button" id="btn-projects" class="vo-btn" title="Projects and tasks (P)" onclick="openProjectsManager()"><svg class="vo-icon" aria-hidden="true"><use href="#i-projects"/></svg><span class="vo-btn-label">Projects</span></button>
                     <button type="button" id="btn-meetings" class="vo-btn" title="Meetings" onclick="openMeetingsDashboard()"><svg class="vo-icon" aria-hidden="true"><use href="#i-meetings"/></svg><span class="vo-btn-label">Meetings</span></button>
@@ -202,9 +203,10 @@
         <aside class="sidebar vo-sidebar" id="sidebar" aria-label="Dashboard">
             <button type="button" class="vo-sheet-grab" data-vo-sheet-grab aria-label="Expand dashboard" aria-expanded="false"><span aria-hidden="true"></span></button>
             <div class="vo-sidebar-head">
+                <span class="vo-office-mark" aria-hidden="true"><svg class="vo-icon"><use href="#i-office"/></svg></span>
                 <div class="vo-brand">
-                    <h2 id="brand-title">MY VIRTUAL OFFICE</h2>
-                    <p class="vo-brand-sub"><span class="vo-sheet-title">Dashboard</span><span class="vo-online-sep" aria-hidden="true"> &middot; </span><span data-vo-online>agents online</span></p>
+                    <h2 id="brand-title">My Virtual Office</h2>
+                    <p class="vo-brand-sub"><span class="vo-sheet-title">Dashboard</span><span data-vo-online>Connecting…</span><button type="button" data-vo-status="offline" aria-pressed="false" title="Filter offline agents" hidden></button></p>
                 </div>
                 <div class="vo-peek-stats" aria-hidden="true">
                     <span><i class="vo-dot vo-dot--working"></i><b data-vo-peek="working">0</b></span>
@@ -212,24 +214,31 @@
                     <span><i class="vo-dot vo-dot--meeting"></i><b data-vo-peek="meeting">0</b></span>
                     <span><i class="vo-dot vo-dot--break"></i><b data-vo-peek="break">0</b></span>
                 </div>
-                <button type="button" class="vo-btn vo-btn--icon vo-btn--ghost" data-vo-cards-toggle aria-label="Collapse all widgets" title="Collapse all widgets"><svg class="vo-icon" aria-hidden="true"><use href="#i-grid"/></svg></button>
                 <button type="button" class="vo-btn vo-btn--icon vo-btn--ghost vo-hide-dash" aria-controls="sidebar" aria-label="Hide dashboard" title="Hide dashboard" onclick="document.getElementById('sidebar-edge').click()"><svg class="vo-icon" aria-hidden="true"><use href="#i-sidebar"/></svg></button>
             </div>
-            <div class="vo-sidebar-scroll">
-                <div class="vo-stats" role="group" aria-label="Agent status">
-                    <div class="vo-stat"><strong id="count-working">0</strong><span><i class="vo-dot vo-dot--working"></i>Working</span></div>
-                    <div class="vo-stat"><strong id="count-idle">0</strong><span><i class="vo-dot vo-dot--idle"></i>Idle</span></div>
-                    <div class="vo-stat"><strong id="count-meeting">0</strong><span><i class="vo-dot vo-dot--meeting"></i>Meeting</span></div>
-                    <div class="vo-stat"><strong id="count-break">0</strong><span><i class="vo-dot vo-dot--break"></i>Break</span></div>
+            <div class="vo-dash-views" role="group" aria-label="Dashboard view">
+                <button type="button" data-vo-view="agents" aria-pressed="true" aria-controls="vo-card-agents-body"><svg class="vo-icon" aria-hidden="true"><use href="#i-agents"/></svg>Agents <span data-vo-meta="agents" aria-live="polite"></span></button>
+                <button type="button" data-vo-view="widgets" aria-pressed="false" aria-controls="vo-widgets"><svg class="vo-icon" aria-hidden="true"><use href="#i-grid"/></svg>Widgets</button>
+            </div>
+            <div class="vo-sidebar-scroll" id="vo-card-agents-body">
+                <div class="vo-stats" role="group" aria-label="Filter agents by status">
+                    <button type="button" class="vo-stat" data-vo-status="working" aria-pressed="false" title="Filter: Working"><strong id="count-working">0</strong><span><i class="vo-dot vo-dot--working"></i>Working</span></button>
+                    <button type="button" class="vo-stat" data-vo-status="idle" aria-pressed="false" title="Filter: Idle"><strong id="count-idle">0</strong><span><i class="vo-dot vo-dot--idle"></i>Idle</span></button>
+                    <button type="button" class="vo-stat" data-vo-status="meeting" aria-pressed="false" title="Filter: Meeting"><strong id="count-meeting">0</strong><span><i class="vo-dot vo-dot--meeting"></i>Meeting</span></button>
+                    <button type="button" class="vo-stat" data-vo-status="break" aria-pressed="false" title="Filter: Break"><strong id="count-break">0</strong><span><i class="vo-dot vo-dot--break"></i>Break</span></button>
                 </div>
-
-                <section class="vo-card" data-vo-card="agents" data-open="true">
-                    <button type="button" class="vo-card-head" aria-expanded="true" aria-controls="vo-card-agents-body"><svg class="vo-icon" aria-hidden="true"><use href="#i-agents"/></svg><span class="vo-card-title">Agents</span><span class="vo-card-meta" data-vo-meta="agents"></span><svg class="vo-icon vo-chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
-                    <div class="vo-card-body" id="vo-card-agents-body">
-                        <ul class="vo-agent-list" id="vo-agent-list" aria-label="Agents"><li class="vo-empty">Loading agents...</li></ul>
+                <div class="vo-find-wrap">
+                    <div class="vo-find">
+                        <svg class="vo-icon" aria-hidden="true"><use href="#i-search"/></svg>
+                        <input id="vo-find-agent" type="search" autocomplete="off" spellcheck="false" aria-controls="vo-agent-list" aria-keyshortcuts="/" placeholder="Find an agent…" aria-label="Find by name, branch or provider">
+                        <kbd aria-hidden="true">/</kbd>
+                        <button type="button" class="vo-find-clear" aria-label="Clear search and filters" title="Clear search and filters (Esc)" hidden><svg class="vo-icon" aria-hidden="true"><use href="#i-close"/></svg></button>
                     </div>
-                </section>
-
+                </div>
+                <ul class="vo-agent-list" id="vo-agent-list" aria-label="Agents"><li class="vo-empty">Loading agents...</li></ul>
+            </div>
+            <div class="vo-sidebar-scroll" id="vo-widgets" hidden>
+                <button type="button" class="vo-link" data-vo-cards-toggle>Collapse all</button>
                 <section class="vo-card" data-vo-card="projects" data-open="true">
                     <button type="button" class="vo-card-head" aria-expanded="true" aria-controls="vo-card-projects-body"><svg class="vo-icon" aria-hidden="true"><use href="#i-projects"/></svg><span class="vo-card-title">Projects</span><span class="vo-card-meta" data-vo-meta="projects"></span><svg class="vo-icon vo-chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
                     <div class="vo-card-body" id="vo-card-projects-body">
@@ -321,7 +330,7 @@
             fetch('/vo-config').then(function (r) { return r.json(); }).then(function (d) {
                 var name = (d.office && d.office.name) || 'My Virtual Office';
                 var el = document.getElementById('brand-title');
-                if (el) el.textContent = name.toUpperCase();
+                if (el) el.textContent = name;
                 var top = document.getElementById('vo-topbar-title');
                 if (top) top.textContent = name;
                 document.title = name;
@@ -383,12 +392,15 @@
                 </select>
                 <p class="mm-hint">After dark the windows show the night. Lights on keeps the office bright inside. Dim lights it only with screens, lamps and the moon.</p>
                 <label class="mm-label" for="mm-graphics">Graphics</label>
-                <select id="mm-graphics" class="mm-input">
+                <select id="mm-graphics" class="mm-input" aria-describedby="mm-graphics-help mm-graphics-status">
                     <option value="auto">Auto</option>
-                    <option value="3d">3D (turnable office)</option>
+                    <option value="3dhi">3D High – Voxel</option>
+                    <option value="3dhi-smooth">3D High – Smooth</option>
+                    <option value="3d">3D Retro</option>
                     <option value="2d">Classic 2D</option>
                 </select>
-                <p class="mm-hint">3D draws the office as a pixel-art diorama you can turn (Q / R, or the map buttons). Classic 2D is the original flat look and is lighter on older devices. Auto picks 3D when this browser has graphics hardware. Saved for this browser.</p>
+                <p class="mm-hint" id="mm-graphics-help">Voxel keeps the original blocky models. Smooth uses rounded furniture and characters. Both have warm lighting and soft shadows. Retro keeps the pixel art. Your office and edits stay the same in every style.</p>
+                <label class="mm-check" id="mm-hi-dof-row"><input type="checkbox" id="mm-hi-dof" checked> Depth of field in both 3D High styles</label>
                 <p class="mm-hint" id="mm-graphics-status" role="status" aria-live="polite"></p>
             </div>
             <div class="mm-section" data-category="general">
@@ -440,7 +452,7 @@
             <!-- Connections -->
             <div class="mm-section" data-category="connections">
                 <h3 class="mm-section-title">Agent Providers</h3>
-                <p class="mm-hint">Every provider's connection and settings are in one place: add OpenClaw, Hermes or Codex there, and set up the providers built into the office (Claude Code, OpenCode, Antigravity).</p>
+                <p class="mm-hint">Every provider's connection and settings are in one place: add OpenClaw, Hermes, Codex or Claude Code there. Existing built-in providers stay available.</p>
                 <a href="/?agent-providers=" class="mm-btn mm-btn-primary" data-ap-manage="">Open Agent Providers</a>
             </div>
             <div class="mm-section" data-category="connections">
@@ -454,6 +466,12 @@
                 <p class="mm-hint">Codex on this computer or another one (over SSH or its app server): its agents, chats, approvals and settings, natively, in Agent Providers.</p>
                 <div class="mm-ap-list" id="mm-ap-codex-list" data-ap-kind="codex" role="status" aria-live="polite"><div class="mm-status info">Loading connections…</div></div>
                 <a href="/?agent-providers=codex" class="mm-btn mm-btn-primary" data-ap-manage="codex">Manage in Agent Providers</a>
+            </div>
+            <div class="mm-section" data-category="connections">
+                <h3 class="mm-section-title">Claude Code connections</h3>
+                <p class="mm-hint">Connect a workspace with your Anthropic API key. Older Claude Code desks keep their own settings under Built into the office.</p>
+                <div class="mm-ap-list" id="mm-ap-claude-code-list" data-ap-kind="claude-code" role="status" aria-live="polite"><div class="mm-status info">Loading connections…</div></div>
+                <a href="/?agent-providers=claude-code" class="mm-btn mm-btn-primary" data-ap-manage="claude-code">Manage in Agent Providers</a>
             </div>
             <div class="mm-section" data-category="connections">
                 <h3 class="mm-section-title">Hermes connections</h3>
@@ -542,6 +560,7 @@
                         <dt><kbd>0</kbd></dt><dd>Fit the whole office</dd>
                         <dt>Click an agent</dt><dd>Chat, open its PC, bubble or settings</dd>
                         <dt>Arrow keys, <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></dt><dd>Move around the office</dd>
+                        <dt><kbd>/</kbd></dt><dd>Find an agent by name, branch or provider</dd>
                         <dt><kbd>B</kbd></dt><dd>Expand or minimize all chat bubbles</dd>
                     </dl>
                     <h4>Windows and chat</h4>
@@ -1083,9 +1102,9 @@
     <!-- v0.13 furniture variants (desk / boss desk): read by game.js while it loads -->
     <script src="furniture-variants/desk.js?v=20261113-v13"></script>
     <script src="furniture-variants/boss-desk.js?v=20261113-v13"></script>
-    <!-- Graphics setting (3D sprite-stack diorama or classic 2D): the loader is small and always here;
+    <!-- Graphics setting (Classic 2D, 3D Retro or 3D High): the loader is small and always here;
          it loads the 3D files (stack/*.js, see stack/README.md) only when 3D is used -->
-    <script src="stack/stack-loader.js?v=20261208-v0161"></script>
+    <script src="stack/stack-loader.js?v=20261212-v0170"></script>
     <script src="office-score.js?v=20261207-v0150"></script>
     <script src="office-sound.js?v=20261208-v0161b"></script>
     <script src="office-sound-world.js?v=20261207-v0160"></script>
@@ -1093,7 +1112,7 @@
     <script src="radio/radio-core.js?v=20261208-v0160b"></script>
     <script src="radio/radio-moves.js?v=20261208-v0160b"></script>
     <script src="radio/radio-studio.js?v=20261208-v0160b"></script>
-    <script src="game.js?v=20261208-v0161"></script>
+    <script src="game.js?v=20261212-cc1"></script>
     <!-- Office editor UI (v10-editor.js) and Agent Studio (v10-studio.js + CSS) load on first use (Q-13):
          game.js puts each file where its rel="x-vo-lazy" link is (an unknown rel fetches nothing). -->
     <link rel="x-vo-lazy" data-part="editor" href="v10-editor.js?v=20261103-v10">
@@ -1400,13 +1419,13 @@
     <script src="chat-media.js?v=20261101-hp-d1"></script>
     <script src="chat-sidepanel.js?v=20261207-v0141"></script>
     <script src="chat-windows.js?v=20261102-chat-ux"></script>
-    <script src="chat.js?v=20261208-v0161c"></script>
-    <script src="vo-provider-layer.js?v=20261207-v0141"></script>
+    <script src="chat.js?v=20261212-history1"></script>
+    <script src="vo-provider-layer.js?v=20261212-cc1"></script>
     <script type="module" src="agent-preview-bootstrap.mjs?v=20261208-v0161"></script>
     <script src="sms-panel.js?v=20261208-v0161"></script>
     <script src="pc-monitor.js?v=0"></script>
     <script src="api-usage.js?v=20260610-native-usage"></script>
-    <script src="ui-modern.js?v=20261207-v0150"></script>
+    <script src="ui-modern.js?v=20261212-dash2"></script>
     <script src="vo-apps.js?v=20261208-v0161e"></script>
     <link rel="x-vo-lazy" data-part="studio" href="v10-studio.js?v=20261207-v0160">
     <script src="ui-themes.js?v=20261101-v08"></script>

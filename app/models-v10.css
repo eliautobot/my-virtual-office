@@ -13,7 +13,7 @@
 }
 html:has(.models-page) { background: var(--vo-surface-0); }
 .models-page :is(p, span, div, small, label, li, td, th, summary) { font-family: var(--vo-font-ui); }
-.models-page h1 { margin: 0; color: var(--vo-accent); font: var(--vo-pixel-lg)/1.5 var(--vo-font-pixel); text-transform: uppercase; }
+.models-page h1 { margin: 0; color: var(--vo-accent); font: var(--vo-pixel-lg)/1.5 var(--vo-font-pixel); font-weight: var(--vo-display-weight, 400); text-transform: uppercase; }
 .models-page h2 { margin: var(--vo-space-5) 0 var(--vo-space-2); color: var(--vo-text-1); font: var(--vo-weight-bold) var(--vo-text-lg)/1.3 var(--vo-font-ui); }
 .models-page h3 { margin: var(--vo-space-4) 0 var(--vo-space-2); color: var(--vo-text-2); font: var(--vo-weight-bold) var(--vo-text-sm)/1.3 var(--vo-font-ui); text-transform: none; }
 .models-page .muted, .models-page small { color: var(--vo-text-3); font-size: var(--vo-text-xs); }
@@ -91,7 +91,7 @@ html:has(.models-page) { background: var(--vo-surface-0); }
 .models-page .mvw-confirm-overlay { background: var(--vo-scrim); -webkit-backdrop-filter: blur(var(--vo-scrim-blur)); backdrop-filter: blur(var(--vo-scrim-blur)); }
 .models-page .mvw-confirm-dialog { padding: var(--vo-space-5); border: 1px solid var(--vo-border-strong); border-radius: var(--vo-radius-md); background: var(--vo-surface-1);
   box-shadow: var(--vo-shadow-pixel), var(--vo-shadow-3); }
-.models-page .mvw-confirm-title { color: var(--vo-accent); font: var(--vo-pixel-md)/1.5 var(--vo-font-pixel); text-transform: uppercase; }
+.models-page .mvw-confirm-title { color: var(--vo-accent); font: var(--vo-pixel-md)/1.5 var(--vo-font-pixel); font-weight: var(--vo-display-weight, 400); text-transform: uppercase; }
 .models-page .mvw-confirm-message { font-size: var(--vo-text-md); }
 
 /* Phones: one column, labels above fields, key/value rows stack instead of one word per line. */

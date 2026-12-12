@@ -5,7 +5,7 @@
   var PRESET_KEY = 'vo-ui-preset';
   var CUSTOM_KEY = 'vo-ui-custom-theme';
   var MODE_KEY = 'vo-ui-theme';
-  var validPresets = ['classic', 'retro', 'cyberpunk', 'gameboy', 'custom'];
+  var validPresets = ['classic', 'midnight', 'cozy', 'nord', 'cyberpunk', 'retro', 'gameboy', 'custom'];
   var colorKeys = [
     ['bg0', 'Page background'],
     ['bg1', 'Window background'],
@@ -37,6 +37,18 @@
   // Same values as the palettes in ui-tokens.css (the CSS is the source of truth; this copy
   // only seeds the Custom theme editor). tests/test_v08_design_tokens.py keeps them in sync.
   var palettes = {
+    midnight: {
+      dark: { bg0:'#09090f', bg1:'#101018', bg2:'#171721', bg3:'#1f1f2b', text1:'#f4f4fb', text2:'#c9c9da', text3:'#9a9ab2', accent:'#a78bfa', accent2:'#38bdf8', borderSoft:'#2a2a3b', borderStrong:'#6a6a8c', info:'#38bdf8', success:'#4ade80', warning:'#fbbf24', danger:'#fb7185', accentContrast:'#160f2e' },
+      light: { bg0:'#ebebf3', bg1:'#f6f6fb', bg2:'#ffffff', bg3:'#efeff6', text1:'#14141f', text2:'#33334a', text3:'#55556e', accent:'#6d28d9', accent2:'#0369a1', borderSoft:'#dadae7', borderStrong:'#7a7a98', info:'#0369a1', success:'#15803d', warning:'#a15c00', danger:'#be123c', accentContrast:'#ffffff' }
+    },
+    cozy: {
+      dark: { bg0:'#120d0a', bg1:'#1a1410', bg2:'#231b15', bg3:'#2e241c', text1:'#f7efe6', text2:'#dccbb8', text3:'#b39c87', accent:'#f4b860', accent2:'#ec9474', borderSoft:'#3b2f25', borderStrong:'#8f7864', info:'#93badf', success:'#9fd27e', warning:'#f4c35a', danger:'#f28c7c', accentContrast:'#1e1408' },
+      light: { bg0:'#efe5d8', bg1:'#faf4ec', bg2:'#fffcf7', bg3:'#f4ebe0', text1:'#2a1d14', text2:'#4a3728', text3:'#6b5543', accent:'#924a10', accent2:'#a3412a', borderSoft:'#e0d1bd', borderStrong:'#8c7764', info:'#2c628c', success:'#3d6922', warning:'#875200', danger:'#b0261e', accentContrast:'#ffffff' }
+    },
+    nord: {
+      dark: { bg0:'#1d2129', bg1:'#242933', bg2:'#2b303b', bg3:'#343a47', text1:'#eceff4', text2:'#d3d9e4', text3:'#a9b3c6', accent:'#88c0d0', accent2:'#c09cba', borderSoft:'#3b4252', borderStrong:'#71809b', info:'#8fb0d2', success:'#a9c592', warning:'#ebcb8b', danger:'#e7959a', accentContrast:'#132029' },
+      light: { bg0:'#e3e8ef', bg1:'#eef1f6', bg2:'#fafbfc', bg3:'#e6eaf1', text1:'#1d232e', text2:'#38404f', text3:'#525c70', accent:'#2b6579', accent2:'#774c71', borderSoft:'#cfd6e1', borderStrong:'#6b7890', info:'#365c88', success:'#3c682a', warning:'#855700', danger:'#a3343c', accentContrast:'#ffffff' }
+    },
     classic: {
       dark: {
         bg0:'#070b13', bg1:'#0d1422', bg2:'#131c2c', bg3:'#1b2638',
@@ -103,32 +115,16 @@
     }
   };
 
+  // Cards in the Theme Studio. icon: a name in the icon sprite (index.html <symbol id="i-*">).
   var presetMeta = {
-    classic: {
-      name:'Classic', icon:'✨',
-      description:'The polished Virtual Office style you already know.',
-      swatches:['#f5c84c','#0d1422','#60a5fa']
-    },
-    retro: {
-      name:'Retro Pixel', icon:'👾',
-      description:'Arcade typography, hard edges, and warm 8-bit color.',
-      swatches:['#ffb000','#321b46','#2de2e6']
-    },
-    cyberpunk: {
-      name:'Cyberpunk Neon', icon:'🌃',
-      description:'Electric cyan, hot magenta, dark glass, and neon glow.',
-      swatches:['#00f5ff','#15102c','#ff2bd6']
-    },
-    gameboy: {
-      name:'Gameboy Classic', icon:'🎮',
-      description:'Four-shade gray-green nostalgia with crisp pixel controls.',
-      swatches:['#9bbc0f','#0f380f','#cadc9f']
-    },
-    custom: {
-      name:'Custom Theme', icon:'🎨',
-      description:'Build your own palette, type, corners, shadows, and density.',
-      swatches:['#f472b6','#22d3ee','#a3e635']
-    }
+    classic: { name:'Classic', icon:'sparkle', description:'Deep navy and warm gold. The polished Virtual Office look.', swatches:['#f5c84c','#0d1422','#60a5fa'] },
+    midnight: { name:'Midnight', icon:'monitor', description:'Graphite glass with a soft violet glow. Calm and focused.', swatches:['#a78bfa','#101018','#38bdf8'] },
+    cozy: { name:'Cozy', icon:'office', description:'Espresso, cream and amber. Warm like the 3D High office at dusk.', swatches:['#f4b860','#1a1410','#ec9474'] },
+    nord: { name:'Nord', icon:'globe', description:'Arctic blue-grey with frost accents. Cool, quiet and easy on the eyes.', swatches:['#88c0d0','#242933','#c09cba'] },
+    cyberpunk: { name:'Cyberpunk Neon', icon:'pulse', description:'Electric cyan, hot magenta, dark glass and neon glow.', swatches:['#00f5ff','#15102c','#ff2bd6'] },
+    retro: { name:'Retro Pixel', icon:'grid', description:'Arcade titles, hard pixel edges and warm 8-bit colour.', swatches:['#ffb000','#321b46','#2de2e6'] },
+    gameboy: { name:'Gameboy Classic', icon:'chip', description:'Four-shade grey-green nostalgia with crisp pixel controls.', swatches:['#9bbc0f','#0f380f','#cadc9f'] },
+    custom: { name:'Custom Theme', icon:'palette', description:'Build your own palette, type, corners, shadows and density.', swatches:['#f472b6','#22d3ee','#a3e635'] }
   };
 
   var shapeOptions = {
@@ -138,6 +134,10 @@
     pill:{xs:'8px', sm:'18px', md:'22px', lg:'26px'}
   };
   var fontOptions = {
+    clean:{
+      ui:'"Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
+      display:'"Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif'
+    },
     modern:{
       ui:'"Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
       display:'"Press Start 2P", ui-monospace, monospace'
@@ -174,9 +174,9 @@
   // controls stay in the UI font so labels do not wrap or overflow).
   function baseStyle(name) {
     if (name === 'retro') return {font:'modern', shape:'pixel', shadow:'flat', density:'compact'};
-    if (name === 'cyberpunk') return {font:'modern', shape:'pixel', shadow:'glow', density:'comfortable'};
+    if (name === 'cyberpunk') return {font:'clean', shape:'pixel', shadow:'glow', density:'comfortable'};
     if (name === 'gameboy') return {font:'modern', shape:'pixel', shadow:'flat', density:'compact'};
-    return {font:'modern', shape:'rounded', shadow:'soft', density:'comfortable'};
+    return {font:'clean', shape:'rounded', shadow:'soft', density:'comfortable'};
   }
 
   function customFromBase(base) {
@@ -229,7 +229,8 @@
 
   var customStyleNames = [
     '--vo-font-ui','--vo-font-pixel','--vo-radius-xs','--vo-radius-sm','--vo-radius-md','--vo-radius-lg',
-    '--vo-shadow-1','--vo-shadow-2','--vo-shadow-3','--vo-control-h','--vo-border-w'
+    '--vo-shadow-1','--vo-shadow-2','--vo-shadow-3','--vo-control-h','--vo-border-w',
+    '--vo-display-weight','--vo-pixel-sm','--vo-pixel-md','--vo-pixel-lg'
   ];
 
   function clearCustomProperties() {
@@ -249,6 +250,11 @@
     var shape = shapeOptions[theme.shape];
     vars['--vo-font-ui'] = fonts.ui;
     vars['--vo-font-pixel'] = fonts.display;
+    var pixelTitles = /Press Start/.test(fonts.display);
+    vars['--vo-display-weight'] = pixelTitles ? '400' : '650';
+    vars['--vo-pixel-sm'] = pixelTitles ? '.6875rem' : '.75rem';
+    vars['--vo-pixel-md'] = pixelTitles ? '.75rem' : '.8125rem';
+    vars['--vo-pixel-lg'] = pixelTitles ? '1rem' : '1.0625rem';
     vars['--vo-radius-xs'] = shape.xs;
     vars['--vo-radius-sm'] = shape.sm;
     vars['--vo-radius-md'] = shape.md;
@@ -452,7 +458,7 @@
 
     var hero = element('div', 'theme-studio-hero');
     var heroCopy = element('div');
-    heroCopy.appendChild(element('div', 'mm-section-title', '🎨 Theme Studio'));
+    heroCopy.appendChild(element('div', 'mm-section-title', 'Theme Studio'));
     heroCopy.appendChild(element('p', 'theme-studio-copy', 'Choose a complete interface style, then switch between its dark and light palettes. Your selection follows you across Office, Chat, SMS, Cron, and Models.'));
     hero.appendChild(heroCopy);
     var current = element('div', 'theme-current-pill');
@@ -493,7 +499,9 @@
         dot.style.backgroundColor = color;
         dots.appendChild(dot);
       });
-      preview.appendChild(element('span', 'theme-card-mini-window', meta.icon));
+      var mini = element('span', 'theme-card-mini-window');
+      if (window.VOIcon && window.VOIcon.svg) mini.appendChild(window.VOIcon.svg(meta.icon));
+      preview.appendChild(mini);
       preview.appendChild(dots);
       card.appendChild(preview);
       var copy = element('span', 'theme-card-copy');
@@ -534,10 +542,10 @@
     nameLabel.appendChild(nameInput);
     controls.appendChild(nameLabel);
     controls.appendChild(labeledSelect('Start from', 'base', [
-      ['classic','Classic'],['retro','Retro Pixel'],['cyberpunk','Cyberpunk Neon'],['gameboy','Gameboy Classic']
+      ['classic','Classic'],['midnight','Midnight'],['cozy','Cozy'],['nord','Nord'],['cyberpunk','Cyberpunk Neon'],['retro','Retro Pixel'],['gameboy','Gameboy Classic']
     ]));
     controls.appendChild(labeledSelect('Typography', 'font', [
-      ['modern','Modern + pixel titles'],['pixel','Pixel everywhere'],['mono','Monospace']
+      ['clean','Clean (Inter everywhere)'],['modern','Modern + pixel titles'],['pixel','Pixel everywhere'],['mono','Monospace']
     ]));
     controls.appendChild(labeledSelect('Border shape', 'shape', [
       ['square','Square'],['pixel','Pixel cut'],['rounded','Rounded'],['pill','Extra rounded']
@@ -574,7 +582,7 @@
     var sample = element('div', 'theme-live-preview');
     var sampleTop = element('div', 'theme-preview-title');
     sampleTop.appendChild(element('span', '', 'LIVE PREVIEW'));
-    sampleTop.appendChild(element('span', 'theme-preview-status', '● Online'));
+    sampleTop.appendChild(element('span', 'theme-preview-status', 'Online'));
     sample.appendChild(sampleTop);
     var sampleBody = element('div', 'theme-preview-body');
     sampleBody.appendChild(element('strong', '', 'Your custom interface'));
@@ -591,14 +599,14 @@
     editor.appendChild(sample);
 
     var actions = element('div', 'theme-custom-actions');
-    var reset = element('button', 'theme-reset-button', '↺ Reset from base');
+    var reset = element('button', 'theme-reset-button', 'Reset from base');
     reset.type = 'button';
     reset.addEventListener('click', function () {
       var custom = loadCustom();
       custom = customFromBase(custom.base);
       saveCustom(custom, 'Custom theme reset');
     });
-    var duplicate = element('button', 'theme-apply-button', '🎨 Customize active preset');
+    var duplicate = element('button', 'theme-apply-button', 'Customize active preset');
     duplicate.type = 'button';
     duplicate.addEventListener('click', function () {
       var active = currentPreset();

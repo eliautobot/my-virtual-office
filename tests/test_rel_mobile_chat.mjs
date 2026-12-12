@@ -8,7 +8,7 @@
 //   - the running-tasks row (drawn as chat-dock.js draws it, 2 tasks, a long title) inside the screen, on one line;
 //   - the progress card closed by the person stays closed through a send (and while it runs), the window closed and
 //     opened again and a reload; opened by the person, it is open again after a reload;
-//   - a desktop (1600x1000): the window's sizes as 0.12 (title bar 55 px, 15 px / 24.3 px messages, the card 37 px),
+//   - a desktop (1600x1000): the same window (title bar 55 px, card 37 px) with the more compact 0.17 text,
 //     and a card closed there stays closed through the window opening again and a send.
 // 0.12.1 composer (phone report: the message box's focus outline ran into the + and Send buttons): on a phone, dark
 // and light, the message box focused draws one ring (the composer's border, the accent, 2 px; the box itself none),
@@ -311,7 +311,7 @@ try {
     check('desktop 1600x1000: the composer as 0.12 (box, + 34 px, Send 36 px, the message box\'s own ring, no phone ring)',
       c.boxRad === '22px' && c.boxPad === '8px 8px 6px 12px' && m.attach.w === 34 && m.send.w === 36 && c.attachSvg === 17 && c.sendSvg === 17 && c.focused && c.inOutline === 2 && c.inOff === 2
         && !/0px 0px 0px 1px/.test(c.boxShadow) && c.after.every(a => a === 'none'), JSON.stringify([c.boxRad, c.boxPad, m.attach.w, m.send.w, c.attachSvg, c.sendSvg, c.inOutline, c.inOff, c.boxShadow, c.after]));
-    check('desktop 1600x1000: window, title bar, messages and card as 0.12', m.win.w === 380 && m.win.h === 500 && m.head.h === 55 && m.mdFont === 15 && m.mdLH === 24.3 && m.inFont === 15 && m.card.h === 37,
+    check('desktop 1600x1000: window, title bar and card unchanged, compact desktop text', m.win.w === 380 && m.win.h === 500 && m.head.h === 55 && m.mdFont === 13.5 && Math.abs(m.mdLH - 13.5 * 1.55) < 0.01 && m.inFont === 14 && m.card.h === 37,
       JSON.stringify([m.win.w, m.win.h, m.head.h, m.mdFont, m.mdLH, m.inFont, m.card.h]));
     const closed = await card(p);
     await p.evaluate(W => document.querySelector(`${W} .cw-x, ${W} [aria-label="Close"]`)?.click(), W_); await sleep(800);

@@ -91,10 +91,12 @@ if (browser) {
       check(results, (await page.textContent('#license-status')).includes('<img'), 'license tier shown as text');
 
       await page.evaluate(() => window.VOSetup.showStep(2));
-      await page.fill('#s-codex-model', 'gpt-x');
-      await page.click('[data-action="test-codex"]');
-      await page.waitForSelector('#codex-test-status .status-box.success');
-      check(results, cliTests.length === 1 && saves.length === 0 && cliTests[0].model === 'gpt-x', 'Codex Test sends the form and saves nothing');
+      // Codex now lives in Agent Providers. Follow the wizard action without opening another office.
+      await page.evaluate(() => { window.open = (...args) => { window.__providerLink = args; }; });
+      await page.click('[data-action="open-agent-providers"][data-kind="codex"]');
+      const link = await page.evaluate(() => window.__providerLink);
+      check(results, link && link[0] === '/?agent-providers=codex' && link[1] === '_blank' && link[2] === 'noopener'
+        && cliTests.length === 0 && saves.length === 0, 'Codex opens Agent Providers without testing or saving legacy settings');
       // Rename a Hermes connection; the disabled one stays disabled.
       await page.locator('.hermes-connection').first().locator('.hermes-connection-id').fill('astra-2');
       await page.evaluate(() => window.VOSetup.showStep(3));
@@ -119,12 +121,12 @@ if (browser) {
       await page.evaluate(() => window.VOSetup.showStep(7));
       await shot(page, 'setup-summary-d-dark.png');
       const summary = await page.textContent('#change-summary');
-      check(results, /Codex/.test(summary) && /Hermes/.test(summary) && /SMS/.test(summary) && /Agent browser/.test(summary) && !/Office name/.test(summary), 'summary lists only changed steps');
+      check(results, !/Codex/.test(summary) && /Hermes/.test(summary) && /SMS/.test(summary) && /Agent browser/.test(summary) && !/Office name/.test(summary), 'summary lists only changed steps');
       await page.click('#finish-btn');
       await page.waitForFunction(() => /Saved/.test(document.getElementById('save-status').textContent), null, { timeout: 5000 }).catch(() => {});
       const p = saves[0] || {};
-      check(results, JSON.stringify(Object.keys(p).sort()) === JSON.stringify(['browser', 'codex', 'features', 'hermes', 'sms']), 'only touched sections sent: ' + Object.keys(p).join(','));
-      check(results, p.codex && JSON.stringify(p.codex) === JSON.stringify({ model: 'gpt-x' }), 'Codex: only the changed field ' + JSON.stringify(p.codex));
+      check(results, JSON.stringify(Object.keys(p).sort()) === JSON.stringify(['browser', 'features', 'hermes', 'sms']), 'only touched sections sent: ' + Object.keys(p).join(','));
+      check(results, !('codex' in p) && cliTests.length === 0, 'Codex: legacy configuration is untouched');
       check(results, p.sms && JSON.stringify(p.sms) === JSON.stringify({ twilioAuthToken: 'tok-123' }), 'SMS: typed secret only, nothing blank, no "undefined" ' + JSON.stringify(p.sms));
       const conns = p.hermes && p.hermes.connections;
       check(results, conns && conns.length === 2 && conns[0].id === 'astra-2' && conns[0].originalId === 'astra' && conns[1].enabled === false && !('apiKey' in conns[0]), 'Hermes rows keep enabled state, carry originalId, no blank keys ' + JSON.stringify(conns));

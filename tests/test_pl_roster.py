@@ -52,5 +52,16 @@ class HiddenHermes(unittest.TestCase):
             self.assertEqual(server._pl_hidden_hermes(), set())
 
 
+class ClaudeDesks(unittest.TestCase):
+    def test_native_and_legacy_main_are_different_desks(self):
+        native = {"id": "prov-7-main", "providerKind": "claude-code", "providerConnectionId": "pl-7", "providerAgentId": "main"}
+        legacy = {"id": "claude-code-main", "providerKind": "claude-code", "providerAgentId": "main"}
+        with mock.patch.object(server, "get_roster", return_value=[native, legacy]):
+            self.assertEqual(server._get_claude_code_agent("main"), legacy)
+            self.assertTrue(server._is_claude_code_agent(legacy["id"]))
+            self.assertIsNone(server._get_claude_code_agent(native["id"]))
+            self.assertFalse(server._is_claude_code_agent(native["id"]))
+
+
 if __name__ == "__main__":
     unittest.main()

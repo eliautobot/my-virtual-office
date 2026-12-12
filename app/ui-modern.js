@@ -2187,7 +2187,7 @@
     }
 
     function syncSystemCard(card) {
-        var open = cardOpen(card);
+        var open = cardOpen(card) && !document.getElementById('vo-widgets').hidden;
         var features = (vodConfig && vodConfig.features) || {};
         var apiOn = features.apiUsage !== false;
         var pcOn = !!features.pcMetrics;
@@ -2219,8 +2219,7 @@
             if (body.classList.contains('section-body')) body.style.display = open ? '' : 'none';
         }
         if (card.dataset.voCard === 'system') syncSystemCard(card);
-        if (card.dataset.voCard === 'activity' && open) markActivitySeen();
-        if (card.dataset.voCard === 'agents' && open) renderAgentList();
+        if (card.dataset.voCard === 'activity' && open && !document.getElementById('vo-widgets').hidden) markActivitySeen();
         if (persist !== false) {
             cardState[card.dataset.voCard] = open;
             store(CARD_STATE_KEY, JSON.stringify(cardState));
@@ -2238,6 +2237,7 @@
         var anyOpen = Array.prototype.some.call(document.querySelectorAll('.vo-card[data-vo-card]'), cardOpen);
         button.setAttribute('aria-label', anyOpen ? 'Collapse all widgets' : 'Expand all widgets');
         button.title = anyOpen ? 'Collapse all widgets' : 'Expand all widgets';
+        button.textContent = anyOpen ? 'Collapse all' : 'Expand all';
         button.dataset.state = anyOpen ? 'collapse' : 'expand';
     }
 
@@ -2301,45 +2301,148 @@
         return li;
     }
 
-    var lastAgentSignature = '';
+    // Keep filtering local to this view. Never change the game roster or its order.
+    var rosterStatus = '', rosterQuery = '', lastAgentSignature = '';
+    function showDashView(view) {
+        var widgets = view === 'widgets';
+        var changed = document.getElementById('vo-card-agents-body').hidden !== widgets;
+        document.getElementById('vo-card-agents-body').hidden = widgets;
+        document.getElementById('vo-widgets').hidden = !widgets;
+        document.querySelectorAll('[data-vo-view]').forEach(function (b) {
+            b.setAttribute('aria-pressed', String(b.dataset.voView === view));
+        });
+        if (changed) {
+            syncSystemCard(document.querySelector('[data-vo-card="system"]'));
+        }
+        refreshDashboard();
+    }
+
+    function filterRoster(status, query) {
+        rosterStatus = status;
+        rosterQuery = query.trim().toLowerCase();
+        document.querySelectorAll('[data-vo-status]').forEach(function (b) {
+            b.setAttribute('aria-pressed', String(b.dataset.voStatus === status));
+        });
+        var input = document.getElementById('vo-find-agent');
+        if (input.value !== query) input.value = query;
+        input.placeholder = status ? 'Search ' + status + ' agents…' : 'Find an agent…';
+        document.querySelector('.vo-find-clear').hidden = !status && !query;
+        document.getElementById('vo-card-agents-body').scrollTop = 0;
+        if (document.getElementById('vo-card-agents-body').hidden) showDashView('agents');
+        else renderAgentList();
+    }
+
+    function findAgent() {
+        if (isSheetLayout()) setSheet('full');
+        else if (document.getElementById('sidebar').classList.contains('collapsed')) window.toggleSidebar();
+        filterRoster('', '');
+        document.getElementById('vo-find-agent').focus({preventScroll:true});
+    }
+
+    function initRoster() {
+        var input = document.getElementById('vo-find-agent');
+        document.querySelectorAll('[data-vo-view]').forEach(function (b) {
+            b.addEventListener('click', function () { showDashView(b.dataset.voView); });
+        });
+        document.querySelectorAll('[data-vo-status]').forEach(function (b) {
+            b.addEventListener('click', function () {
+                filterRoster(rosterStatus === b.dataset.voStatus ? '' : b.dataset.voStatus, input.value);
+            });
+        });
+        document.querySelector('.vo-find-clear').addEventListener('click', function () {
+            filterRoster('', ''); input.focus();
+        });
+        input.addEventListener('input', function () { filterRoster(rosterStatus, input.value); });
+        input.addEventListener('focus', function () { if (isSheetLayout() && sheetState !== 'full') setSheet('full'); });
+        input.addEventListener('keydown', function (event) {
+            if (event.isComposing) return;
+            if (event.key === 'Escape') {
+                event.preventDefault(); event.stopPropagation();
+                if (input.value || rosterStatus) filterRoster('', ''); else input.blur();
+            } else if (event.key === 'ArrowDown' || event.key === 'Enter') {
+                var first = document.querySelector('#vo-agent-list .vo-agent-row');
+                if (first) { event.preventDefault(); first.focus(); }
+            }
+        });
+    }
+
     function renderAgentList() {
         var list = document.getElementById('vo-agent-list');
         var agents = window.agents;
         if (!list || !Array.isArray(agents)) return;
-        refreshProviderNote();
-        var rows = agents.map(function (agent) {
-            var status = agentStatusInfo(agent);
-            return { id: agent.id, name: agent.name || agent.id, emoji: agent.emoji || '', provider: providerLabel(agent), dot: status.dot, label: status.label };
+        var visible = !document.getElementById('vo-card-agents-body').hidden;
+        if (visible) refreshProviderNote();
+        var counts = { working:0, idle:0, meeting:0, break:0, offline:0 };
+        var rows = [];
+        agents.forEach(function (a) {
+            var status = agentStatusInfo(a);
+            counts[status.dot]++;
+            if (!visible || (rosterStatus && rosterStatus !== status.dot)) return;
+            var branch = a.branch && a.branch !== 'UNASSIGNED' && window.getBranchDisplayName ? window.getBranchDisplayName(a.branch) : '';
+            var provider = providerLabel(a), name = a.name || a.id;
+            if (rosterQuery && [name, provider, branch, a.role].join(' ').toLowerCase().indexOf(rosterQuery) < 0) return;
+            rows.push({id:a.id, name:name, provider:provider, color:a.color, detail:provider !== 'OpenClaw' ? provider + (branch ? ' · ' + branch : '') : branch || a.role || '', dot:status.dot, label:status.label});
         });
-        var signature = JSON.stringify([rows, providerNote.text, providerNote.none]);
+        function setText(el, val) { if (el && el.textContent !== String(val)) el.textContent = val; }
+        var online = agents.length - counts.offline;
+        setText(document.querySelector('[data-vo-online]'), online + ' online');
+        var off = document.querySelector('[data-vo-status="offline"]');
+        off.hidden = !counts.offline && rosterStatus !== 'offline';
+        setText(off, counts.offline + ' offline');
+        ['working','idle','meeting','break'].forEach(function (k) {
+            setText(document.getElementById('count-' + k), counts[k]);
+            setText(document.querySelector('[data-vo-peek="' + k + '"]'), counts[k]);
+        });
+        setMeta('agents', (visible && (rosterStatus || rosterQuery) ? rows.length + '/' : '') + agents.length);
+        if (!visible) return;
+        var signature = JSON.stringify([rows, providerNote.text, providerNote.none, agents.length, rosterStatus, rosterQuery]);
         if (signature === lastAgentSignature) return;
         lastAgentSignature = signature;
+        var active = list.contains(document.activeElement) ? document.activeElement : null;
+        var restore;
         list.textContent = '';
         if (providerNote.text) list.appendChild(providerNoteRow(providerNote.text));
-        if (!rows.length) {
-            if (!providerNote.text) {
-                list.appendChild(providerNote.none
-                    ? providerNoteRow('No agents yet. Connect an agent provider (OpenClaw, Hermes, Claude Code, Codex or another) and its agents appear here.')
-                    : make('li', 'vo-empty', 'No agents yet. Agents appear here when your providers report them.'));
-            }
-            return;
+        if (!agents.length && !providerNote.text) {
+            list.appendChild(providerNote.none
+                ? providerNoteRow('No agents yet. Connect an agent provider to get started.')
+                : make('li', 'vo-empty', 'No agents yet. Agents appear here when your providers report them.'));
+        } else if (agents.length && !rows.length) {
+            list.appendChild(make('li', 'vo-empty', 'No matching agents.'));
+            var reset = make('button', 'vo-link', 'Show all agents');
+            reset.type = 'button';
+            reset.onclick = findAgent;
+            list.lastChild.appendChild(reset);
         }
         rows.forEach(function (row) {
-            var li = make('li');
+            var li = make('li', 'vo-person');
             var button = make('button', 'vo-row vo-agent-row');
             button.type = 'button';
             button.dataset.agentId = row.id;
-            button.title = 'Chat with ' + row.name;
-            button.setAttribute('aria-label', 'Chat with ' + row.name + ', ' + row.provider + ', ' + row.label);
-            var dot = make('i', 'vo-dot vo-dot--' + row.dot);
-            dot.setAttribute('aria-hidden', 'true');
-            button.appendChild(dot);
-            button.appendChild(make('span', 'vo-name', row.name));
-            button.appendChild(make('span', 'vo-tag', row.provider));
-            button.appendChild(make('span', 'vo-right', row.label));
-            li.appendChild(button);
+            button.title = 'Chat with ' + row.name + ' · ' + row.provider + (row.detail ? ' · ' + row.detail : '');
+            button.setAttribute('aria-label', button.title + ', ' + row.label);
+            var initials = String(row.name).trim().split(/\s+/).slice(0,2).map(function (s) { return Array.from(s)[0]; }).join('').toUpperCase();
+            var avatar = make('span', 'vo-monogram', initials);
+            if (/^#[a-f0-9]{6}$/i.test(row.color)) avatar.style.setProperty('--agent-tint', row.color);
+            avatar.setAttribute('aria-hidden', 'true');
+            avatar.appendChild(make('i', 'vo-dot vo-dot--' + row.dot));
+            var label = make('span', 'vo-identity');
+            label.appendChild(make('span', 'vo-name', row.name));
+            if (row.detail) label.appendChild(make('span', 'vo-context', row.detail));
+            var status = make('span', 'vo-right', row.dot);
+            status.dataset.state = row.dot;
+            button.append(avatar, label, status);
+            var locate = make('button', 'vo-locate');
+            locate.type = 'button';
+            locate.dataset.locate = row.id;
+            locate.title = 'Show ' + row.name + ' in the office';
+            locate.setAttribute('aria-label', locate.title);
+            locate.appendChild(icon('locate'));
+            li.append(button,locate);
             list.appendChild(li);
+            if (active && active.dataset.agentId === button.dataset.agentId) restore = button;
+            if (active && active.dataset.locate === locate.dataset.locate) restore = locate;
         });
+        if (active) (restore || document.getElementById('vo-find-agent')).focus({preventScroll:true});
     }
 
     function setMeta(name, text) {
@@ -2349,18 +2452,7 @@
 
     function refreshDashboard() {
         if (document.hidden) return;
-        var agents = Array.isArray(window.agents) ? window.agents : [];
-        var online = agents.filter(function (agent) { return agentStatusInfo(agent).dot !== 'offline'; }).length;
-        setMeta('agents', String(agents.length));
-        var onlineEl = document.querySelector('[data-vo-online]');
-        if (onlineEl) onlineEl.textContent = online + (online === 1 ? ' agent online' : ' agents online');
-        ['working', 'idle', 'meeting', 'break'].forEach(function (key) {
-            var source = document.getElementById('count-' + key);
-            var peek = document.querySelector('[data-vo-peek="' + key + '"]');
-            if (source && peek && peek.textContent !== source.textContent) peek.textContent = source.textContent;
-        });
-        var agentsCard = document.querySelector('.vo-card[data-vo-card="agents"]');
-        if (agentsCard && cardOpen(agentsCard)) renderAgentList();
+        renderAgentList();
         var projects = document.querySelectorAll('#sidebar-projects-list .sidebar-proj-item').length;
         setMeta('projects', projects ? projects + ' active' : 'none active');
         var meetings = document.querySelectorAll('#sidebar-mtg-active .sidebar-mtg-item').length;
@@ -2372,7 +2464,7 @@
         var log = document.getElementById('log-list');
         var activityCard = document.querySelector('.vo-card[data-vo-card="activity"]');
         if (log && activityCard) {
-            if (cardOpen(activityCard)) markActivitySeen();
+            if (cardOpen(activityCard) && !document.getElementById('vo-widgets').hidden) markActivitySeen();
             var fresh = Math.max(0, log.children.length - activitySeen);
             setMeta('activity', fresh ? fresh + ' new' : '');
         }
@@ -2402,14 +2494,21 @@
         if (toggleAll) toggleAll.addEventListener('click', function () {
             setAllCards(toggleAll.dataset.state !== 'collapse');
         });
+        initRoster();
         var agentList = document.getElementById('vo-agent-list');
         if (agentList) agentList.addEventListener('click', function (event) {
+            var locate = event.target.closest('[data-locate]');
+            if (locate) {
+                if (isSheetLayout()) setSheet('peek');
+                if (window.VOOffice && window.VOOffice.focusAgent) window.VOOffice.focusAgent(locate.dataset.locate);
+                return;
+            }
             var row = event.target.closest('[data-agent-id]');
             if (!row) return;
             var api = chatApi();
             if (api && typeof api.openForAgent === 'function') api.openForAgent(row.dataset.agentId);
             else window.dispatchEvent(new CustomEvent('vo:open-agent-chat', { detail: { agentId: row.dataset.agentId } }));
-            if (isPhone()) setSheet('peek');
+            if (isSheetLayout()) setSheet('peek');
         });
         if (read('vo-dashboard-hidden') === '1' && !isPhone()) {
             var sidebar = document.getElementById('sidebar');
@@ -2425,6 +2524,8 @@
     window.VODashboard = {
         setAll: setAllCards,
         open: function (id, open) {
+            if (id === 'agents') { showDashView(open === false ? 'widgets' : 'agents'); return; }
+            if (open !== false) showDashView('widgets');
             var card = document.querySelector('.vo-card[data-vo-card="' + id + '"]');
             if (card) setCardOpen(card, open !== false);
         },
@@ -2512,7 +2613,7 @@
         }
         var sidebar = document.getElementById('sidebar');
         if (sidebar && state === 'peek') {
-            resetScrollTop(sidebar.querySelector('.vo-sidebar-scroll'));
+            sidebar.querySelectorAll('.vo-sidebar-scroll').forEach(resetScrollTop);
         }
         document.querySelectorAll('.vo-action[data-vo-action="office"]').forEach(function (button) {
             var active = state === 'peek';
@@ -2641,6 +2742,7 @@
                 notePendingOpener(before);
                 openSettings(key === '?' ? 'help' : undefined);
             }
+            else if (key === '/' && (!moreMenu || moreMenu.hidden)) findAgent();
             else if (key === 'c' || key === 'C') toggleChat();
             else if (key === 'p' || key === 'P') { if (typeof window.openProjectsManager === 'function') window.openProjectsManager(); }
             else if (key === 'g' || key === 'G') { if (typeof window.toggleAgentPanel === 'function') window.toggleAgentPanel(); }

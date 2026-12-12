@@ -4866,6 +4866,33 @@ function _couchSeatsNow() {
     if (key !== m.key) { m.key = key; m.seats = []; m.items.forEach(function(f) { _addCouchSeats(f, m.seats); }); }
     return m.seats;
 }
+// World position of the cushion edge, for a fixed-length seated rig. Work
+// in the item's local plan first, then rotate once. Seat IDs and the spots
+// agents navigate to are unchanged. The return of an L couch blocks part
+// of its front: use only the clear span so feet cannot enter the chaise.
+function _cushionLip(item, rot, parts, seats, sp) {
+    var x = sp.x, y = sp.y + SEAT_Z;
+    var cushion = parts.find(function(p) {
+        var r = p.plan;
+        return p.cushion && x >= r[0] - 3 && x <= r[0] + r[2] + 3 && y >= r[1] - 3 && y <= r[1] + r[3] + 3;
+    });
+    if (!cushion) return null;
+    var box = cushion.plan;
+    if (sp.facing === 'left' || sp.facing === 'right') {
+        x = sp.facing === 'left' ? box[0] : box[0] + box[2];
+    } else {
+        y = sp.facing === 'up' ? box[1] : box[1] + box[3];
+        var extension = parts.find(function(p) {
+            return p.cushion && p !== cushion && p.plan[1] === y && p.plan[0] > box[0] && p.plan[0] < box[0] + box[2];
+        });
+        if (extension) {
+            var row = seats.filter(function(s) { return s.facing === sp.facing && s.y === sp.y; });
+            x = box[0] + (row.indexOf(sp) + 0.5) * (extension.plan[0] - box[0]) / row.length;
+        }
+    }
+    var lip = _rotXY(x, y, rot);
+    return [item.x + lip[0], item.y + lip[1]];
+}
 function _addCouchSeats(item, out) {
     var m = FURNITURE_MANIFEST[item.type], rot = _manifestRot(item);
     if (!m || !m.seats) return;
@@ -4908,7 +4935,7 @@ function _addCouchSeats(item, out) {
             ch = { t: 'couch', item: item, x: 0, y: 0, y0: item.y + y0, y1: item.y + y1 };
         }
         out.push({ x: x, y: y, pose: { dx: dx, dy: dy, view: view, legs: rear ? 'rear' : side ? 'side' : 'front', food: null, tagDy: null,
-            kind: item.type, item: item, feet: side ? 3 : (item.type === 'couch' ? 11 : 10), lap: side, chair: ch } });
+            kind: item.type, item: item, lip: _cushionLip(item, rot, parts, m.seats, sp), feet: side ? 3 : (item.type === 'couch' ? 11 : 10), lap: side, chair: ch } });
     });
 }
 // A seat's hip point turned with its piece (VO 3/4 camera): the plan point
@@ -8028,6 +8055,9 @@ class Agent {
             : _rw && _rw.kind === 'wave' && !_seat && !isMoving && !this._forceView ? 'down' : _dgo ? _dgo.view : _view0; // a wave: turns to you; a dance turns
         this._drawView = _view; // read by overlays drawn on the body (Office life headphones follow the head)
         const _vdir = _view === 'left' ? -1 : 1, _side = _view === 'left' || _view === 'right';
+        // Signed step of the near (profile) or screen-left foot. Mirror the
+        // arm against this same rounded step, including on direction changes.
+        const _walkStep = Math.round(legOffset * (_side ? 0.8 : 0.5));
 
         // At the meeting table the table top stays in front of the sitter's
         // hips and legs (v0.10.1): only head, shoulders and arms show above it.
@@ -8043,15 +8073,15 @@ class Agent {
         const _pants = _suit.pants || _safeHexColor(_look.pantsColor, '#1a1a2e'), _shoes = _suit.shoes || _safeHexColor(_look.shoeColor, '#3b3b46');
         // v0.10.1: full legs in every pose (hips, knees, shins, shoes on the
         // floor); seated, the pose follows the seat's facing (_seatPose).
-        const _feet = _seat && _seat.feet != null ? _seat.feet : 5;
+        const _feet = _seat && _seat.feet != null ? _seat.feet : 5; // floor/shadow reference, not ankle height
         if (_dgo && _dgo.legs && !_sitting) {
             _drawLegsDance(_pants, _shoes, _dgo, this.gender === 'F'); // v0.16: a dance's feet and knees
         } else if (_side && !_sitting) {
-            _drawLegsSide(_pants, _shoes, _vdir, Math.round(legOffset * 0.8), this.gender === 'F');
+            _drawLegsSide(_pants, _shoes, _vdir, _walkStep, this.gender === 'F');
         } else if (!_sitting && !(_stand && _seat.legs === 'hidden')) {   // standing behind a desk turned 180: the desk hides the legs
-            _drawLegsStand(_pants, _shoes, _view === 'up', Math.round(legOffset * 0.5), this.gender === 'F');
+            _drawLegsStand(_pants, _shoes, _view === 'up', _walkStep, this.gender === 'F');
         } else if (_seat && _seat.legs === 'side') {
-            _drawLegsSeatSide(_pants, _shoes, _vdir, _feet);
+            _drawLegsSeatSide(_pants, _shoes, _vdir, _feet, this.gender === 'F', _dif ? _dif.lift : 0);
         } else if (_seat && _seat.legs === 'rear') {
             _drawLegsSeatRear(_pants, this.gender === 'F');
         } else if (!_seat || _seat.legs !== 'hidden') {
@@ -8353,12 +8383,14 @@ class Agent {
             _armOut(_vdir > 0 ? 1 : -1, -14, 8, 3, _vdir);
         } else if (_side) {
             // Side view: the near arm swings from the shoulder (v0.12)
-            const sw = isMoving ? Math.round(Math.sin(this.tick * 0.2) * 4) : 0;
-            _drawArmSide(_sleeve, _handSkin, _vdir, sw);
+            _drawArmSide(_sleeve, _handSkin, _vdir, -Math.round(_walkStep * 0.8));
         } else {
-            const armSwing = isMoving ? Math.round(Math.sin(this.tick * 0.2) * 3) : 0;
-            _arm(isFemale ? -11 : -12, -20 + armSwing, 3, 10);
-            _arm(9, -20 - armSwing, 3, 10);
+            // The carried item below stays on one side; only swing the free hand.
+            const carrying = isMoving && this.carryItem;
+            const leftSwing = carrying && !(this.faceDir > 0) ? 0 : -_walkStep;
+            const rightSwing = carrying && this.faceDir > 0 ? 0 : _walkStep;
+            _arm(isFemale ? -11 : -12, -20 + leftSwing, 3, 10);
+            _arm(9, -20 + rightSwing, 3, 10);
         }
         if (_cut) {
             ctx.restore();
@@ -9292,15 +9324,18 @@ function _drawArmSide(sleeve, hand, dir, sw) {
 // Standing / walking, front or back view: hips, two legs with a crotch gap,
 // a step = the near foot lower, the far one lifted.
 function _drawLegsStand(p, sh, back, lo, slim) {
-    var w = slim ? 8 : 9, pd = darken(p, 0.16), sd = darken(sh, 0.25);
+    var w = slim ? 8 : 9, pd = darken(p, 0.16);
     var ll = 7 + lo, rl = 7 - lo;
     ctx.fillStyle = p; ctx.fillRect(-w, -10, w * 2, 6);                    // hips
     ctx.fillRect(-w, -4, w - 1, ll); ctx.fillRect(1, -4, w - 1, rl);         // legs
     ctx.fillStyle = pd; ctx.fillRect(-2, -4, 1, ll); ctx.fillRect(w - 1, -4, 1, rl); // shade right
     ctx.fillRect(-1, -6, 2, 2);                                              // crotch seam
-    ctx.fillStyle = back ? sd : sh;                                          // shoes (heels from behind)
-    ctx.fillRect(-w - 1, 3 + lo, w, 2); ctx.fillRect(1, 3 - lo, w, 2);
-    if (!back) { ctx.fillStyle = _lightenColor(sh, 18); ctx.fillRect(-w, 3 + lo, 3, 1); ctx.fillRect(2, 3 - lo, 3, 1); } // toe caps
+    _drawShoesFront(sh, back, w, 3 + lo, 3 - lo);
+}
+function _drawShoesFront(sh, back, w, leftY, rightY) {
+    ctx.fillStyle = back ? darken(sh, 0.25) : sh;
+    ctx.fillRect(-w - 1, leftY, w, 2); ctx.fillRect(1, rightY, w, 2);
+    if (!back) { ctx.fillStyle = _lightenColor(sh, 18); ctx.fillRect(-w, leftY, 3, 1); ctx.fillRect(2, rightY, 3, 1); }
 }
 // Side view (review 11-05: the same legs as the front view): each leg as thick
 // as a front-view leg, same trousers, shade and shoes (toe cap in front, heel
@@ -9318,26 +9353,35 @@ function _drawLegsSide(p, sh, dir, st, slim) {
         for (var r = 0; r < rows; r++) R(x0 + Math.round(off * (r + 1) / 7), -4 + r, lw, 1);
         ctx.fillStyle = darken(legs[k][1], 0.16);                            // shade: back of the leg
         for (r = 0; r < rows; r++) R(x0 + Math.round(off * (r + 1) / 7), -4 + r, 1, 1);
-        ctx.fillStyle = legs[k][2]; R(x0 + off - 1, 3 - up, lw + 2, 2);      // shoe, toe forward
-        ctx.fillStyle = _lightenColor(legs[k][2], 18); R(x0 + off + lw - 2, 3 - up, 3, 1); // toe cap
-        ctx.fillStyle = darken(legs[k][2], 0.25); R(x0 + off - 1, 4 - up, 1, 1);         // heel
+        _drawShoeSide(R, legs[k][2], x0 + off, 3 - up, lw);
     }
 }
-// Seated facing the viewer: thighs toward us (foreshortened), lit knees,
-// shins down to the floor (feet = body y of the shoe tops), shoes with toe
-// caps and a small shadow under them.
+function _drawShoeSide(R, sh, x, y, lw) {
+    ctx.fillStyle = sh; R(x - 1, y, lw + 2, 2);
+    ctx.fillStyle = _lightenColor(sh, 18); R(x + lw - 2, y, 3, 1);
+    ctx.fillStyle = darken(sh, 0.25); R(x - 1, y + 1, 1, 1);
+}
+// The seat's "feet" value is a ground/sort line, not a limb length. A
+// raised seat leaves the soles above it. A lean can lift them two more rows.
+function _seatedShoeTop(feet, lift) {
+    return Math.min(2, feet) - (lift || 0);
+}
+// Seated facing the viewer: thighs toward us, knees then short bent shins.
+// Reuse the standing shoes so changing seats never stretches a toe or heel.
 function _drawLegsSeatFront(p, sh, feet, slim, lift) {
     var w = slim ? 9 : 10, pd = darken(p, 0.14), ps = darken(p, 0.3);
-    ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fillRect(-w - 1, feet + 3, w * 2 + 3, 1);   // shadow on the floor
-    feet -= lift || 0; var sl = feet + 2;                                                // lift: feet up off the floor
-    ctx.fillStyle = p; ctx.fillRect(-w + 1, -10, w * 2 - 2, 3);                          // hips under the torso
-    ctx.fillRect(-w, -7, w * 2, 5);                                                      // thighs
-    ctx.fillStyle = ps; ctx.fillRect(-1, -6, 2, 4);                                      // between the thighs
-    ctx.fillStyle = _lightenColor(p, 10); ctx.fillRect(-w + 1, -3, w - 3, 1); ctx.fillRect(2, -3, w - 3, 1); // knees
-    ctx.fillStyle = pd; ctx.fillRect(-w + 1, -2, w - 3, sl); ctx.fillRect(2, -2, w - 3, sl); // shins
+    var ankle = _seatedShoeTop(feet, lift), sl = ankle + 2;
+    if (feet <= 5) { // no detached shadow stripes below high cushions
+        ctx.fillStyle = 'rgba(0,0,0,0.12)';
+        ctx.fillRect(-w, feet + 3, w - 1, 1); ctx.fillRect(1, feet + 3, w - 1, 1);
+    }
+    ctx.fillStyle = p; ctx.fillRect(-w + 1, -10, w * 2 - 2, 3);                           // hips
+    ctx.fillRect(-w, -7, w * 2, 5);                                                       // thighs
+    ctx.fillStyle = ps; ctx.fillRect(-1, -6, 2, 4);
+    ctx.fillStyle = _lightenColor(p, 10); ctx.fillRect(-w + 1, -3, w - 3, 1); ctx.fillRect(2, -3, w - 3, 1);
+    ctx.fillStyle = pd; ctx.fillRect(-w + 1, -2, w - 3, sl); ctx.fillRect(2, -2, w - 3, sl);
     ctx.fillStyle = ps; ctx.fillRect(-3, -2, 1, sl); ctx.fillRect(w - 2, -2, 1, sl);
-    ctx.fillStyle = sh; ctx.fillRect(-w, feet, w - 1, 3); ctx.fillRect(1, feet, w - 1, 3); // shoes
-    ctx.fillStyle = _lightenColor(sh, 18); ctx.fillRect(-w + 1, feet, w - 4, 1); ctx.fillRect(2, feet, w - 4, 1);
+    _drawShoesFront(sh, false, w - 1, ankle, ankle);
 }
 // Seated with the back to the viewer (v0.10.1): only the seat of the
 // trousers shows (the legs reach forward under the desk or table, behind
@@ -9347,19 +9391,16 @@ function _drawLegsSeatRear(p, slim) {
     ctx.fillStyle = p; ctx.fillRect(-w, -10, w * 2, 6);
     ctx.fillStyle = darken(p, 0.2); ctx.fillRect(-w, -5, w * 2, 1); ctx.fillRect(-1, -9, 1, 4); // seam, cushion line
 }
-// Seated in profile (dir 1 = facing right): thigh along the seat from the
-// hips to the knee, shin down to the floor, shoe forward; the far leg peeks
-// out a shade darker behind the near one.
-function _drawLegsSeatSide(p, sh, dir, feet) {
-    var R = function(x, y, w, h) { ctx.fillRect(dir > 0 ? x : -x - w, y, w, h); }, sl = feet + 3, K = SEAT_SIDE_KNEE;
-    ctx.fillStyle = 'rgba(0,0,0,0.2)'; R(1, feet + 3, 11, 1);                          // shadow on the floor
-    ctx.fillStyle = darken(p, 0.28); R(3, -2, 4, sl - 1);                              // far shin
-    ctx.fillStyle = darken(sh, 0.25); R(2, feet + 1, 7, 2);                            // far shoe
-    ctx.fillStyle = p; R(-5, -10, 10, 3); R(-5, -7, K + 5, 5);                          // hips, thigh on the seat
-    ctx.fillStyle = _lightenColor(p, 10); R(-4, -7, K + 3, 1); R(K, -6, 1, 3);        // lit top, knee
-    ctx.fillStyle = darken(p, 0.14); R(5, -2, 4, sl);                                   // near shin
-    ctx.fillStyle = sh; R(4, feet + 1, 8, 2); R(5, feet, 5, 1);                         // shoe
-    ctx.fillStyle = _lightenColor(sh, 18); R(9, feet + 1, 3, 1);                        // toe
+// Profile: fixed ankle below the knee, shoes aligned as in the standing profile.
+function _drawLegsSeatSide(p, sh, dir, feet, slim, lift) {
+    var R = function(x, y, w, h) { ctx.fillRect(dir > 0 ? x : -x - w, y, w, h); };
+    var ankle = _seatedShoeTop(feet, lift), K = SEAT_SIDE_KNEE, lw = slim ? 7 : 8;
+    ctx.fillStyle = 'rgba(0,0,0,0.12)'; R(K - 6, feet + 3, lw + 2, 1);
+    ctx.fillStyle = darken(p, 0.28); R(K - 6, -2, 5, ankle + 2);
+    ctx.fillStyle = p; R(-5, -10, 10, 3); R(-5, -7, K + 5, 5);
+    ctx.fillStyle = _lightenColor(p, 10); R(-4, -7, K + 3, 1); R(K, -6, 1, 3);
+    ctx.fillStyle = darken(p, 0.14); R(K - 4, -2, 5, ankle + 2);
+    _drawShoeSide(R, sh, K - 5, ankle, lw);
 }
 
 // --- DANCING (v0.16) ---
@@ -10474,17 +10515,37 @@ function _tagFontPx(total) {
 function _tagMaxDev(fp) {
     return NAME_TAG_MAX * (DPR || 1) * fp / _chipFontPx(1);
 }
+// Smooth uses the same measured tag rectangle for layout and hit testing, but
+// draws a non-pixel label. This bitmap lives only in the per-agent cache.
+function _smoothNameTag(agent,fp,maxDev,thinking){
+    var bmp=document.createElement('canvas'), g=bmp.getContext('2d');
+    var size=Math.max(Math.round(11*DPR), Math.round(8.6*fp));
+    var font='600 '+size+'px Inter, sans-serif';
+    g.font=font;
+    var text=String(agent.name||''),letters=Array.from(text);
+    var pad=Math.ceil(size*.63), space=thinking?13*fp:0, dot=Math.ceil(size*.5);
+    var max=Math.max(size*3,maxDev-space);
+    while(letters.length>1 && g.measureText(text).width>max){letters.pop();text=letters.join('')+'…'}
+    var tw=Math.ceil(g.measureText(text).width);
+    var w=bmp.width=tw+space+2*pad+2*dot,h=bmp.height=Math.ceil(size*1.65);
+    g.beginPath();g.roundRect(.5,.5,w-1,h-1,h*.46);g.fillStyle='rgba(20,24,35,.92)';g.fill();
+    g.strokeStyle='rgba(255,255,255,.26)';g.stroke();
+    g.fillStyle=agent.color||'#58c5ea';g.beginPath();g.arc(pad+.5*dot,h/2,dot*.5,0,Math.PI*2);g.fill();
+    g.font=font;g.fillStyle='#fff';g.textBaseline='middle';g.fillText(text,pad+2*dot,h*.525);
+    return {bmp:bmp,w:w,h:h,dots:thinking?{x:w-pad-10*fp,y:Math.round(h*.55),d:2*fp,gap:2*fp,color:'#fff'}:null};
+}
 function _agentTagPill(agent, fp, thinking) {
     var dpr = DPR || 1;
     var name = String(agent.name || '');
     thinking = !!thinking;
     // Checked field by field every frame (no key string per agent per frame, perf v0.10).
+    var smooth = !!(window.VOStack && VOStack.smoothOn && VOStack.smoothOn());
     var memo = agent._tagPill;
-    if (memo && memo.name === name && memo.color === agent.color && memo.fp === fp && memo.dpr === dpr &&
+    if (memo && memo.smooth === smooth && memo.name === name && memo.color === agent.color && memo.fp === fp && memo.dpr === dpr &&
         memo.thinking === thinking && memo.gen === _chipCacheGen && _chipCacheDpr === dpr) return memo.pill;
-    var built = _tagPillBitmap(agent, fp, _tagMaxDev(fp), thinking);
+    var built = (smooth ? _smoothNameTag : _tagPillBitmap)(agent, fp, _tagMaxDev(fp), thinking);
     var pill = { bmp: built.bmp, w: built.w / dpr, h: built.h / dpr, dots: built.dots || null };
-    agent._tagPill = { name: name, color: agent.color, fp: fp, dpr: dpr, thinking: thinking, gen: _chipCacheGen, pill: pill };
+    agent._tagPill = { smooth:smooth, name: name, color: agent.color, fp: fp, dpr: dpr, thinking: thinking, gen: _chipCacheGen, pill: pill };
     return pill;
 }
 // The name tag bitmap at font px `fp` (device px), the name cut to `maxDev`
@@ -11284,7 +11345,6 @@ function updateSidebar() {
     if (!container) return;
     ensureValidAgentBranches();
 
-    let counts = { working: 0, idle: 0, meeting: 0, break: 0 };
     const byBranch = {};
     getBranchList().forEach(function(branch) { byBranch[branch.id] = []; });
 
@@ -11316,21 +11376,11 @@ function updateSidebar() {
         if (agent._lifeHold && agent._lifeHold.label) displayState = agent._lifeHold.label;
         else if (agent.carryItem && !agent.idleAction) displayState = agent.carryItem === 'coffee' ? 'sipping ☕' : agent.carryItem === 'water' ? 'hydrating 💧' : agent.carryItem === 'food' ? 'eating 🍕' : 'snacking 🍫';
 
-        if (agent.state === 'meeting' || agent.state === 'visiting') counts.meeting++;
-        else if (agent.state === 'working') counts.working++;
-        else if (agent.state === 'lounge' || agent.idleAction === 'lounge') counts.break++;
-        else if (agent.state === 'break' || agent.idleAction === 'break') counts.break++;
-        else counts.idle++;
-
         const branchId = byBranch[agent.branch] ? agent.branch : 'UNASSIGNED';
         byBranch[branchId].push({ agent: agent, displayState: displayState });
     });
 
-    document.getElementById('count-working').textContent = counts.working;
-    document.getElementById('count-idle').textContent = counts.idle;
-    document.getElementById('count-meeting').textContent = counts.meeting;
-    document.getElementById('count-break').textContent = counts.break;
-
+    // ui-modern.js derives the dashboard totals and filters from the same presence snapshot.
     var sig = JSON.stringify(getBranchList().map(function(b) { return [b.id, b.name, b.emoji, b.color, b.theme]; })) + '|' +
         JSON.stringify(Object.keys(byBranch).map(function(id) {
             return [id, byBranch[id].map(function(e) { return [e.agent.id, e.agent.name, e.agent.emoji, e.displayState]; })];
@@ -23225,6 +23275,8 @@ function _boot3dWait(now) {
     var want = !!(G && typeof G.resolved === 'function' && G.resolved() === '3d');
     var layout = _serverConfigLoaded || _serverConfigAttempts > 1;   // (a server that did not answer: the cached layout)
     var ready = want && layout && !!(S && typeof S.on === 'function' && S.on());
+    // v0.17 perf: bake the office's 3D models a slice of each frame behind this screen (no frozen first frame)
+    if (ready && typeof S.prewarm === 'function' && now - b.t0 < 8000 && S.prewarm(now)) ready = false;
     if (!want || ready || now - b.t0 > 10000) {
         b.done = true;
         if (ready && typeof S.snapCam === 'function') S.snapCam();
@@ -25614,9 +25666,19 @@ function _mmGraphicsSync() {
     var sel = document.getElementById('mm-graphics'), hint = document.getElementById('mm-graphics-status');
     var G = window.VOGraphics;
     if (sel) { sel.value = G ? G.pref() : '2d'; sel.disabled = !G; }
+    var dof = document.getElementById('mm-hi-dof');
+    if (dof) dof.checked = !G || typeof G.dof !== 'function' || G.dof();
     if (hint) hint.textContent = G ? G.describe() : '3D graphics are not part of this version.';
 }
 window.addEventListener('vo:graphics-change', function() { _mmGraphicsSync(); });
+(function() {
+    var sel = document.getElementById('mm-graphics'), hint = document.getElementById('mm-graphics-status');
+    if (!sel || !hint) return;
+    sel.addEventListener('change', function() {
+        var G = window.VOGraphics;
+        if (G) hint.textContent = sel.value === G.pref() ? G.describe() : 'Save settings to use ' + sel.options[sel.selectedIndex].text + ' in this browser.';
+    });
+})();
 
 
 // PC Metrics toggle in settings
@@ -25653,10 +25715,10 @@ window.addEventListener('vo:graphics-change', function() { _mmGraphicsSync(); })
     });
 })();
 
-// Settings > Connections: a read-only summary of the OpenClaw, Hermes and Codex rows of
+// Settings > Connections: a read-only summary of the native connections in
 // Agent Providers (its window owns adding, editing, sign-in, testing and every provider's settings).
-var _MM_AP_KINDS = ['openclaw', 'hermes', 'codex'];
-var _MM_AP_LABELS = { openclaw: 'OpenClaw', hermes: 'Hermes', codex: 'Codex' };
+var _MM_AP_KINDS = ['openclaw', 'hermes', 'codex', 'claude-code'];
+var _MM_AP_LABELS = { openclaw: 'OpenClaw', hermes: 'Hermes', codex: 'Codex', 'claude-code': 'Claude Code' };
 var _MM_AP_STATE_WORDS = { connected: 'Connected', connecting: 'Connecting...', checking: 'Checking...', pairing: 'Waiting for approval', error: 'Needs attention', offline: 'Offline', off: 'Switched off' };
 
 function _mmProviderStateOf(row) {
@@ -25880,7 +25942,8 @@ function mmSaveSettings() {
         showNames: _elNames ? _elNames.checked : true,
         officeFit: _elFit && _elFit.value === 'fill' ? 'fill' : 'sharp',
         nightLook: _elNight && _elNight.value === 'dim' ? 'dim' : 'lit',
-        graphics: _elGfx && (_elGfx.value === '3d' || _elGfx.value === '2d') ? _elGfx.value : 'auto',
+        graphics: _elGfx && window.VOGraphics ? window.VOGraphics.normalize(_elGfx.value) : (_gfxBefore || 'auto'),
+        hiDof: (function() { var d = document.getElementById('mm-hi-dof'); return d ? d.checked : true; })(),
     };
     localStorage.setItem('vo-display-prefs', JSON.stringify(displayPrefs));
     // Graphics: switched in place (no reload) when the choice changed
@@ -25965,7 +26028,7 @@ function mmSaveSettings() {
             _acpShowToast('💾 Settings saved. Preview bubbles applied now; connection changes may need a refresh.');
             // Update brand title live
             var brandEl = document.getElementById('brand-title');
-            if (brandEl && officeName) brandEl.textContent = officeName.toUpperCase();
+            if (brandEl && officeName) brandEl.textContent = officeName;
             if (officeName && config.office) document.title = officeName;
             return true;
         }

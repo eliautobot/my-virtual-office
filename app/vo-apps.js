@@ -573,9 +573,20 @@
     if (on) wants[reason] = true; else delete wants[reason];
     syncBackground();
   }
+  // v0.17 perf: the hidden background radio (a Radio Studio is placed) waits until the office has opened and
+  // settled (~9 s, then an idle moment): its ~40 files no longer compete with the office's first seconds.
+  // Opening Host-Caster yourself is never delayed.
+  var BG_SETTLE_MS = 9000, bgTimer = null;
   function syncBackground() {
     var any = Object.keys(wants).length > 0;
     var allowed = !!(info && info.installed && info.shown);
+    if (any && allowed && !frame && !document.hidden && performance.now() < BG_SETTLE_MS) {
+      if (!bgTimer) bgTimer = setTimeout(function () {
+        var idle = window.requestIdleCallback || function (f) { return setTimeout(f, 1); };
+        idle(function () { bgTimer = null; syncBackground(); }, { timeout: 4000 });
+      }, BG_SETTLE_MS - performance.now());
+      return;
+    }
     if (any && allowed && !frame && !document.hidden) loadFrame(true);
     else if ((!any || !allowed) && frame && background && !isShown() && !status.playing) stop();
   }

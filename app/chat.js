@@ -475,7 +475,7 @@
   const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
   const MAX_NATIVE_OPENCLAW_ATTACHMENT_BYTES = 450 * 1024;
   const MAX_OPENCLAW_RPC_ATTACHMENT_CHARS = 850000;
-  const MAX_RENDERED_HISTORY_MESSAGES = 200;
+  const MAX_RENDERED_HISTORY_MESSAGES = 320;
   const HISTORY_OLDER_PAGE = 200;
   const MAX_TERMINAL_RUNS_KEPT = 3;
   const MAX_SEEN_COMMENTARY_KEYS = 400;
@@ -762,6 +762,7 @@
       this.historyLoad = null;
       this.historyState = 'idle';
       this.historyHiddenItems = [];
+      this.historyPages = null;
       this.liveTerminalSeq = 0;
       this.runState = null;
       this.lastRunError = null;
@@ -900,6 +901,7 @@
       this.messages.addEventListener('scroll', () => this.handleMessagesScroll(), { passive: true });
       this.messages.addEventListener('wheel', (event) => {
         this.noteManualScrollIntent(Math.sign(event.deltaY));
+        if (event.deltaY < 0 && this.messages.scrollTop <= 1) this.showOlderMessages(false);
       }, { passive: true });
       this.messages.addEventListener('touchstart', (event) => {
         this.lastTouchScrollY = event.touches?.[0]?.clientY ?? null;
@@ -1064,6 +1066,7 @@
       if (!keepRunState) this.runState = null;
       this.lastRunError = null;
       this.historyHiddenItems = [];
+      this.historyPages = null;
       this.taskReferences?.clear();
       this.progressPanel?.select(null);
       this.progressPanel?.setOpen(false);
@@ -1423,6 +1426,7 @@
       this.runState = null;
       this.lastRunError = null;
       this.historyHiddenItems = [];
+      this.historyPages = null;
       if (this.isRecording) this.stopRecording({ discard: true });
       this.taskReferences?.clear();
       this.syncTaskProgress?.();
@@ -2300,11 +2304,78 @@
       this.updateModelBar();
     }
 
+    // Classic fallback when the shared chat window is unavailable. Keep the
+    // local render window separate from the provider's continuation.
+    historyNext(data, prior) {
+      if (data.historyPage) return data.historyPage.next;
+      if (data.olderCursor) return { cursor: data.olderCursor };
+      if (data.hasMore && Number.isSafeInteger(data.nextOffset) && data.nextOffset > (prior?.offset || 0)) return { offset: data.nextOffset };
+      return null;
+    }
+
+    rememberHistory(data, url = null, marker = null) {
+      const old = this.historyPages;
+      const h = this.historyPages = { session: this.sessionKey, fence: this.selectionFence(), url, marker,
+        sid: data.sessionId, rows: data.messages || [], next: this.historyNext(data), extra: 0 };
+      // An incoming reply refreshes the tail. Keep expanded pages at the front
+      // when the boundary still matches, never after a switch/reset.
+      if (old?.extra && old.fence === h.fence && old.session === h.session && old.sid === h.sid && h.next && h.rows.length) {
+        const key = m => m.historyKey || m.__openclaw?.id || (m.timestamp && JSON.stringify([m.timestamp, m.role, m.content]));
+        const first = key(h.rows[0]);
+        const at = first ? old.rows.findIndex(m => key(m) === first) : -1;
+        if (at >= 0) {
+          h.rows = old.rows.slice(0, at).concat(h.rows);
+          h.next = old.next;
+          h.extra = old.extra + Math.max(0, h.rows.length - old.rows.length);
+        }
+      }
+      return h.rows;
+    }
+
+    async fetchOlderHistory(manual) {
+      const h = this.historyPages;
+      if (!h?.next || h.busy || (!manual && (h.error || h.stale))) return;
+      if (h.stale) { this.historyPages = null; return this.loadHistory(); }
+      h.busy = true; h.error = false; this.renderOlderButton();
+      const current = () => this.historyPages === h && h.session === this.sessionKey && h.fence === this.selectionFence();
+      try {
+        let data;
+        if (h.url) {
+          const params = new URLSearchParams({ limit: HISTORY_OLDER_PAGE, end: h.next.index, anchor: h.next.key });
+          const res = await fetch(h.url + '&' + params.toString(), { cache: 'no-store' });
+          if (!res.ok) throw new Error('History unavailable');
+          data = await res.json();
+        } else {
+          const res = await rpc('chat.history', { sessionKey: h.session, limit: HISTORY_OLDER_PAGE, maxBytes: 1048576, ...h.next });
+          if (!res.ok) throw new Error('History unavailable');
+          data = res.payload;
+        }
+        if (!current()) return;
+        if (!Array.isArray(data?.messages)) throw new Error('History unavailable');
+        const next = this.historyNext(data, h.next);
+        if (data.windowReset || data.historyPage?.reset || (h.sid && data.sessionId !== h.sid) ||
+            (next?.cursor && next.cursor === h.next.cursor) || (h.url && !data.historyPage)) {
+          h.stale = true; return;
+        }
+        let rows = data.messages;
+        if (!h.url && h.rows[0]?.__openclaw?.id) {
+          const at = rows.findIndex(m => m.__openclaw?.id === h.rows[0].__openclaw.id);
+          if (at >= 0) rows = rows.slice(0, at);
+        }
+        const items = h.url ? this.providerHistoryItems(rows, h.marker) : this.openClawHistoryItems(rows);
+        h.rows = rows.concat(h.rows);
+        h.next = next;
+        this.historyHiddenItems = ChatEvents.mergeHistoryItems(items).map(item => ({ item }));
+        if (this.historyHiddenItems.length) this.showOlderMessages();
+      } catch { h.error = true; }
+      finally { h.busy = false; if (current()) this.renderOlderButton(); }
+    }
+
     renderHistoryItems(items) {
       const merged = ChatEvents.mergeHistoryItems(items);
       // CH-27: render only the newest messages; older ones wait behind a
       // "Show older messages" button so long chats stay fast on phones.
-      const hiddenCount = Math.max(0, merged.length - MAX_RENDERED_HISTORY_MESSAGES);
+      const hiddenCount = Math.max(0, merged.length - MAX_RENDERED_HISTORY_MESSAGES - (this.historyPages?.extra || 0));
       this.nextHiddenItems = merged.slice(0, hiddenCount).map(item => ({ item }));
       this.replaceHistoryMessages(() => {
         this.liveThinkingEl = null;
@@ -2336,7 +2407,7 @@
     windowHistoryDom() {
       if (!this.messages) return;
       const rows = [...this.messages.children].filter(el => el.classList.contains('chat-msg') && !el.classList.contains('chat-run-error'));
-      const extra = rows.length - MAX_RENDERED_HISTORY_MESSAGES;
+      const extra = rows.length - MAX_RENDERED_HISTORY_MESSAGES - (this.historyPages?.extra || 0);
       if (extra > 0) {
         const detached = rows.slice(0, extra).map(node => { node.remove(); return { node }; });
         this.historyHiddenItems = [...(this.historyHiddenItems || []), ...detached];
@@ -2348,21 +2419,26 @@
       if (!this.messages) return;
       let button = [...this.messages.children].find(el => el.classList.contains('chat-load-older'));
       const hidden = this.historyHiddenItems?.length || 0;
-      if (!hidden) { button?.remove(); return; }
+      const h = this.historyPages;
+      if (!hidden && !h?.next) { button?.remove(); return; }
       if (!button) {
         button = document.createElement('button');
         button.type = 'button';
         button.className = 'chat-load-older';
         button.dataset.chatAction = 'load-older';
       }
-      button.textContent = `Show older messages (${hidden})`;
+      button.disabled = !!h?.busy;
+      button.textContent = hidden ? `Show older messages (${hidden})` : h.busy ? 'Loading earlier messages…'
+        : h.stale ? 'History changed · Reload chat' : h.error ? 'Couldn’t load earlier messages · Retry' : 'Load earlier messages';
       if (this.messages.firstChild !== button) this.messages.prepend(button);
     }
 
-    showOlderMessages() {
+    showOlderMessages(manual = true) {
       const hidden = this.historyHiddenItems || [];
-      if (!hidden.length || !this.messages) return;
+      if (!this.messages) return;
+      if (!hidden.length) return this.fetchOlderHistory(manual);
       const page = hidden.splice(Math.max(0, hidden.length - HISTORY_OLDER_PAGE));
+      if (this.historyPages) this.historyPages.extra += page.length;
       const fragment = document.createDocumentFragment();
       const previousTarget = this.renderTarget;
       this.renderTarget = fragment;
@@ -2731,7 +2807,7 @@
           const selectedHistorySessionId = this.selectedProviderHistorySessionId();
           let historyUrl = '/api/provider-history?agentId=' + encodeURIComponent(agentId);
           if (selectedHistorySessionId) historyUrl += '&sessionId=' + encodeURIComponent(selectedHistorySessionId);
-          const res = await fetch(historyUrl);
+          const res = await fetch(historyUrl + '&limit=500');
           const data = await res.json();
           if (historyRequestIsStale()) { this.markHistoryDirty(); return staleResult(); }
           if (finalArrivedMeanwhile()) return 'retry';
@@ -2743,6 +2819,7 @@
           )) this.setSelectedSessionKey(data.sessionKey);
           this.startProviderHistoryPolling();
           this.providerHistorySignature = this.providerHistorySignatureFor(data.messages || []);
+          data.messages = this.rememberHistory(data, historyUrl, 'provider-progress');
           this.replaceHistoryMessages(() => {
             this.liveThinkingEl = null;
             this.liveThinkingPre = null;
@@ -2773,7 +2850,8 @@
           const historyParams = new URLSearchParams({ agentId: this.getSelectedAgentId() || this.selectedAgentKey });
           const selectedSessionId = this.selectedProviderSessionId();
           if (selectedSessionId) historyParams.set('sessionId', selectedSessionId);
-          const res = await fetch('/api/' + providerPath + '/history?' + historyParams.toString());
+          const historyUrl = '/api/' + providerPath + '/history?' + historyParams.toString();
+          const res = await fetch(historyUrl + '&limit=500');
           const data = await res.json();
           if (historyRequestIsStale()) { this.markHistoryDirty(); return staleResult(); }
           if (finalArrivedMeanwhile()) return 'retry';
@@ -2784,14 +2862,18 @@
             this.setSelectedSessionKey(data.sessionKey);
           }
           this.applySessionMetrics(data);
-          this.renderHistoryItems(this.providerHistoryItems(data.messages, progressMarker));
+          this.renderHistoryItems(this.providerHistoryItems(this.rememberHistory(data, historyUrl, progressMarker), progressMarker));
           this.scrollBottomAfterLayout();
           this.historyDirty = false;
           this.afterHistoryRendered(data.messages);
           if (isHermes) await this.pollHermesApproval().catch(() => {});
           return 'rendered';
         }
-        const res = await rpc('chat.history', { sessionKey: this.sessionKey, limit: 500 });
+        let res = await rpc('chat.history', { sessionKey: requestSessionKey, limit: 500, offset: 0, maxBytes: 1048576 });
+        if (!res.ok && !historyRequestIsStale() && /unexpected property '(offset|maxBytes)'/i.test(res.error?.message || '')) {
+          // Older gateways predate paging; keep their available tail readable.
+          res = await rpc('chat.history', { sessionKey: requestSessionKey, limit: 500 });
+        }
         if (historyRequestIsStale()) { this.markHistoryDirty(); return staleResult(); }
         if (finalArrivedMeanwhile()) return 'retry';
         if (!res.ok || !Array.isArray(res.payload?.messages)) throw new Error(res.error?.message || res.error?.code || 'History unavailable');
@@ -2800,7 +2882,7 @@
           const recovered = await this.fetchRecoveredActivityItems();
           if (historyRequestIsStale()) { this.markHistoryDirty(); return staleResult(); }
           if (finalArrivedMeanwhile()) return 'retry';
-          this.renderHistoryItems([...this.openClawHistoryItems(messages), ...recovered]);
+          this.renderHistoryItems([...this.openClawHistoryItems(this.rememberHistory(res.payload)), ...recovered]);
           const lastMeaningful = [...messages].reverse().find(m => {
             const t = extractText(m) || (typeof m.content === 'string' ? m.content : '');
             return t || extractToolItems(m).length;
@@ -6108,6 +6190,7 @@
       }
       this.updateScrollLatestButton();
       if (this.followLatest && !nearBottom) this.scrollBottom();
+      if (movedUp && !this.followLatest && currentScrollTop < 180) this.showOlderMessages(false);
     }
 
     replaceHistoryMessages(renderMessages) {

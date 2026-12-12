@@ -147,13 +147,13 @@ html[data-ui-preset="cyberpunk"] .chat-layer .chat-back.floating .chatwin {
 .chat-layer.multi .chat-back.front .chatwin { border-color: var(--vo-accent); box-shadow: var(--vo-shadow-3); }
 /* window titles: the office's pixel title (accent, uppercase) */
 .ap-back .ap-head h2, .chat-layer .cw-side-title, .chat-layer .cw-view-title {
-  color: var(--vo-accent); font: var(--vo-pixel-md)/1.5 var(--vo-font-pixel); letter-spacing: .02em; text-transform: uppercase; }
-.ap-back .ap-kicker { color: var(--vo-text-3); font: var(--vo-pixel-sm)/1.4 var(--vo-font-pixel); text-transform: uppercase; }
+  color: var(--vo-accent); font: var(--vo-pixel-md)/1.5 var(--vo-font-pixel); font-weight: var(--vo-display-weight, 400); letter-spacing: .02em; text-transform: uppercase; }
+.ap-back .ap-kicker { color: var(--vo-text-3); font: var(--vo-pixel-sm)/1.4 var(--vo-font-pixel); font-weight: var(--vo-display-weight, 400); text-transform: uppercase; }
 /* the agent's name in the chat header: pixel font, its own case (names are the agent's) */
-.chat-layer .cw-name { font: var(--vo-pixel-md)/1.4 var(--vo-font-pixel); letter-spacing: .01em; }
+.chat-layer .cw-name { font: var(--vo-pixel-md)/1.4 var(--vo-font-pixel); font-weight: var(--vo-display-weight, 400); letter-spacing: .01em; }
 /* tabs (Agent Providers and each provider's own menu) and section labels: pixel labels, uppercase */
 .ap-back .ap-tabs .btn.tab, .ap-back :is(.op-sec > h3, .op-secs h3) {
-  font: var(--vo-pixel-sm)/1.4 var(--vo-font-pixel); text-transform: uppercase; letter-spacing: .02em; }
+  font: var(--vo-pixel-sm)/1.4 var(--vo-font-pixel); font-weight: var(--vo-display-weight, 400); text-transform: uppercase; letter-spacing: .02em; }
 .ap-back .ap-tabs .btn.tab.on { color: var(--vo-accent-fill-ink); background: var(--vo-accent-fill); border-color: var(--vo-accent-fill); }
 /* buttons: the office's control shape */
 :is(.chat-layer, .ap-back) .btn { border-radius: var(--vo-radius-sm); border-color: var(--vo-border-subtle); }
@@ -196,6 +196,27 @@ html[data-ui-preset="cyberpunk"] .chat-layer .chat-back.floating .chatwin {
 .chat-layer .chatwin.wide.cw-one-chat { grid-template-columns: 0 minmax(0, 1fr); }
 .chat-layer .chatwin.wide.cw-one-chat.dock-beside { grid-template-columns: 0 minmax(0, 1fr) var(--cw-dock-w); }
 .chat-layer .cw-mic.busy { opacity: .55; cursor: progress; }
+/* 6b. text scale (v0.17, UI overhaul): the office chat reads at a calmer size than the full-page chat. Messages 13.5 px
+   (was 15), the user's bubble 13.5 px (was 14), code 12 px, the composer 14 px, the header name 14 px, thinking and
+   tool lines 12.5 px. Line height 1.55 keeps long answers easy to read. Phones keep their own sizes (section 7). */
+@media (min-width: 641px) {
+  .chat-layer .chatwin .cw-md { font-size: 13.5px; line-height: 1.55; }
+  .chat-layer .chatwin .cw-md :is(p, ul, ol, blockquote, .md-table, .md-code) { margin-bottom: 10px; }
+  .chat-layer .chatwin .cw-md :is(h1, h2, h3, h4, h5, h6) { margin: 14px 0 6px; }
+  .chat-layer .chatwin .cw-md li { margin: 2px 0; }
+  .chat-layer .chatwin .cw-md code { font-size: .86em; }
+  .chat-layer .chatwin .md-code pre code { font-size: 12px; line-height: 1.5; }
+  .chat-layer .chatwin .md-table table { font-size: 12.5px; }
+  .chat-layer .chatwin .cw-bubble { font-size: 13.5px; line-height: 1.5; padding: 8px 13px; }
+  .chat-layer .chatwin .cw-in { font-size: 14px; line-height: 1.45; }
+  .chat-layer .chatwin .cw-name { font-size: 14px; }
+  .chat-layer .chatwin :is(.cw-think summary, .cw-think-t) { font-size: 12.5px; }
+  .chat-layer .chatwin .cw-msg.sys { font-size: 12.5px; }
+  .chat-layer .chatwin .cw-wait { font-size: 13px; }
+  .chat-layer .chatwin .cw-hello h2 { font-size: 21px; }
+  .chat-layer .chatwin .cw-hello p { font-size: 13.5px; }
+  .chat-layer .chatwin .cw-item-t { font-size: 13px; }
+}
 /* 7. phones (<= 640 px wide): a compact chat, as a phone's chat app has it — a 40 px title bar, 14 px messages at line
    height 1.42 with tighter spacing, a compact composer and progress card, so far more of the conversation shows. Tap
    targets keep their sizes (title bar 32 px, composer 36 px), text stays 13 px or more (the small meta and status lines

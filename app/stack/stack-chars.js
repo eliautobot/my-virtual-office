@@ -239,6 +239,26 @@
         } finally { a._drawView = sv; a.faceDir = sf; a._drawHeadDy = shy; a._drawHeadDx = shx; a._drawHeadOff = sho; }
     }
 
+    // A decorator can stay installed after its last layer is removed. Describe
+    // only visible built-in headwear for Smooth; keep unknown art on the hull.
+    // Reuse the captured front view for tint and visibility (e.g. a full costume
+    // can hide headphones). Never retain the canvas or artwork in the mesh.
+    function headExtras(a, front) {
+        if (!front) return null;
+        if (!front.any) return {};
+        var layers = a._lifeDecorLayers || {}, keys = Object.keys(layers);
+        if (!keys.length && !a._lifeIntern && !a._lifeCourier) return null;
+        if (keys.some(function (key) {
+            return key !== 'moods' && key !== 'djphones' && key !== 'decorHat' &&
+                !(key === '~own' && (a._lifeCourier || a._lifeIntern));
+        })) return null;
+        return {
+            phones: (layers.moods || layers.djphones) ? front.at(13, -31) : null,
+            party: layers.decorHat ? front.at(0, -51) : null,
+            courier: a._lifeCourier ? front.at(0, -39) : null
+        };
+    }
+
     // ---------- the head ----------
     // Skin box x [-12, 12), y [-10, 11), z [25, 43) (the classic head: 24 wide,
     // 18 tall, 21 deep in profile), rounded; the face is the classic front face.
@@ -255,6 +275,7 @@
         var skin = safeHex(app.skinTone, '#ffcc80'), isF = fem(a), cos = costumeOf(app);
         var skinDk = tone(skin, 0.86);
         // skull + jaw
+        m.form = {app: Object.assign({},app), expr: expr, closed:closed, mouth:mouth, decorated:!!a._lifeDecorate};
         m.box(-HX, HY0, HZ0, 2 * HX, HY1 - HY0, HZ1 - HZ0, function (x, y, z) { return inHead(x, y, z) ? skin : null; });
         // ears
         m.box(-HX - 1, -3, 30, 1, 4, 4, skinDk); m.box(HX, -3, 30, 1, 4, 4, skinDk);
@@ -319,6 +340,7 @@
         // Office life decorations on the head (party hat, headphones, courier cap)
         if (typeof a._lifeDecorate === 'function') {
             var df = decoCap(a, 'down'), db = decoCap(a, 'up'), ds = decoCap(a, 'right');
+            m.form.extras = headExtras(a, df);
             if (df && df.any && ds) viewHull(m, { front: df, back: db || df, side: ds }, [-22, 22, -21, 22, 20, 64], {
                 ymid: 1, maxR: 4, skip: function (x, y, z) { return z < 27; }
             });
@@ -374,6 +396,7 @@
         var m = S.model(-14, -10, 14, 10, 30, 8);
         var isF = fem(a), tc = topColors(app, a.color), cos = costumeOf(app);
         var labcoat = !cos && app.shirtStyle === 'labcoat';
+        m.form = {app:Object.assign({},app), tc:tc, isF:isF, intern:a._lifeIntern};
         m.box(-10, -6, 12, 20, 12, 15, function (x, y, z) {
             var hw = isF ? (z >= 21 ? 9 : 8) : 10;
             if (x < -hw || x >= hw) return null;
@@ -425,6 +448,11 @@
         return m;
     }
 
+    // One walk phase for both 3D leg builders and the shared arm pose.
+    // Positive = the +X leg steps forward (+Y); the -X arm goes with it.
+    var WALK_PHASE = [0, 1, 0, -1];
+    CH.walkPhase = function (frame) { return WALK_PHASE[frame & 3]; };
+
     // ---------- legs ----------
     // standing: hips x [-9, 9) z [9, 15), legs 7 wide (female 6) z [2, 10), shoes
     // z [0, 3) with the toes 2 px forward; walking: legs swing from the hips;
@@ -434,6 +462,11 @@
         var pants = tc.pants || safeHex(app.pantsColor, '#1a1a2e'), shoes = tc.shoes || safeHex(app.shoeColor, '#3b3b46');
         return { pants: pants, shoes: shoes };
     }
+    // All 3D views use this same bent leg. A tall seat lifts the soles;
+    // it must not lengthen the shin or move the knees forward on a sofa.
+    CH.seatedLeg = function (sz) {
+        return { knee: 10, ankle: 11, sole: Math.max(0, sz - 7) };
+    };
     function buildLegs(lc, isF, pose, k, sz) {
         var m = S.model(-12, -10, 12, 26, 24, 0);
         var P = lc.pants, Pd = tone(P, 0.86), Sh = lc.shoes, Sl = tone(Sh, 1.25), Sd = tone(Sh, 0.8);
@@ -445,13 +478,14 @@
             m.paint(x - 1, y - 3, z, lw + 2, 9, 1, Sd);             // sole
         }
         if (pose === 'sit' || pose === 'sitDeep') {
-            var t0 = sz, deep = pose === 'sitDeep' ? 5 : 0;   // seat top; a couch's deep cushion: longer thighs
+            var t0 = sz, bend = CH.seatedLeg(sz);
             m.rbox(-hw, -5, t0, 2 * hw, 8, 5, 1, P, MAT.SOFT);                  // hips on the seat
             for (var s = 0; s < 2; s++) {
                 var x = legX[s];
-                m.rbox(x, -3, t0, lw, 15 + deep, 5, 1, function (xx, yy, zz) { return zz === t0 + 4 ? tone(P, 1.06) : P; }, MAT.SOFT);  // thigh
-                m.box(x, 7 + deep, 3, lw, 5, t0 - 2, function (xx, yy) { return yy === 7 + deep ? Pd : P; }, MAT.SOFT);                // shin
-                shoe(x, 10 + deep, 0);
+                m.rbox(x, -3, t0, lw, bend.knee + 6, 5, 1, function (xx, yy, zz) { return zz === t0 + 4 ? tone(P, 1.06) : P; }, MAT.SOFT);
+                var heel = bend.ankle - 2, cuff = bend.sole + 3;
+                m.box(x, heel, cuff, lw, 5, t0 + 1 - cuff, function (xx, yy) { return yy === heel ? Pd : P; }, MAT.SOFT);
+                shoe(x, bend.ankle + 1, bend.sole);
             }
             return m;
         }
@@ -463,7 +497,7 @@
         }
         // standing / walking: stride per leg (+ = forward), the back foot lifted
         var strides = [0, 0];
-        if (pose === 'walk') { var st = [0, 4, 0, -4][k & 3]; strides = [st, -st]; }
+        if (pose === 'walk') { var st = 4 * CH.walkPhase(k); strides = [st, -st]; }
         var lift = pose === 'walk' ? [(k & 3) === 2 ? 1 : 0, (k & 3) === 0 ? 1 : 0] : [0, 0];
         m.rbox(-hw, -4, 9, 2 * hw, 8, 6, 1, function (xx, yy, zz) { return (xx === -1 || xx === 0) && yy === 3 && zz < 12 ? Pd : P; }, MAT.SOFT);
         for (var i = 0; i < 2; i++) {
@@ -526,8 +560,13 @@
         var parts = String(name).split('/'), l = parts[0], r = parts[1] || null;
         var pl = ARM[l] || ARM.hang, pr = r ? (ARM[r] || ARM.hang) : pl;
         var L = pl.L, R = r ? pr.L : (pl.R || pl.L);
-        if (l === 'swing') { var a = [0, 3, 0, -3][frame & 3]; L = [[0, a * 0.5, -6], [0, a, -11]]; R = [[0, -a * 0.5, -6], [0, -a, -11]]; }
-        if (r === 'swing') { var b = [0, 3, 0, -3][frame & 3]; R = [[0, -b * 0.5, -6], [0, -b, -11]]; }
+        if (l === 'swing' || r === 'swing') {
+            var a = 3 * CH.walkPhase(frame);
+            // Resolve each arm independently: 'swing' means both, but e.g.
+            // 'carry/swing' must never move the hand holding the prop.
+            if (l === 'swing') L = [[0, -a * 0.5, -6], [0, -a, -11]];
+            if ((r || l) === 'swing') R = [[0, a * 0.5, -6], [0, a, -11]];
+        }
         if ((l === 'wave' || l === 'waveBig') && frame) L = [L[0], [L[1][0] + frame, L[1][1], L[1][2]]];
         return { L: L, R: R };
     }
@@ -535,6 +574,7 @@
         var m = S.model(-22, -15, 22, 22, 52, 2);
         var sx = isF ? 10 : 12, rr = isF ? 1.5 : 2, hs = isF ? 3 : 4;
         var P = armPose(pose, frame), sides = [[1, P.L], [-1, P.R]];
+        m.form = {arms: [], props: props, pose: pose};
         var taps = (pose === 'type' || pose === 'typeHigh') ? [frame === 1 ? 1 : 0, frame === 2 ? 1 : 0] : [0, 0];
         var hands = [];
         for (var i = 0; i < 2; i++) {
@@ -542,6 +582,7 @@
             var sh = [sg * sx, 0, 24];
             var el = [sg * (sx + J[0][0]), J[0][1], 24 + J[0][2]];
             var hd = [sg * (sx + J[1][0]), J[1][1], 24 + J[1][2] + taps[i]];
+            m.form.arms.push([sh,el,hd]);
             m.line(sh, el, rr, ac.sleeve, MAT.SOFT);
             // forearm stops short of the hand
             var dx = hd[0] - el[0], dy = hd[1] - el[1], dz = hd[2] - el[2], L = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
@@ -909,6 +950,7 @@
     // The model of a species in a pose. pose: stand | walk | sit | sleep | groom | look | pet | eat | trick
     function petModel(sp, pose, frame, blink) {
         var P = palOf(sp), m = S.model(-20, -28, 20, 28, 40, 0), f = { blink: blink };
+        m.form = {palette:P};
         if (sp === 'lobster') {
             var lp = pose === 'sleep' ? 'sleep' : pose === 'trick' ? 'snap' : 'stand';
             if (pose === 'walk') { f.step = frame % 3; f.bob = frame % 2; }
@@ -1116,7 +1158,11 @@
                 var v = seat.view || 'down', fv = U.VIEW_VEC[v] || [0, 1], cn = 0;
                 // a couch moved off the back wall (stack-scene wallNudge): its sitters move with it
                 try { var ci = a.seatInfo ? a.seatInfo() : null; cn = ci && ci.item && S.nudgeOf ? S.nudgeOf(ci.item) : 0; } catch (e) { cn = 0; }
-                R.x = a.x + (seat.dx || 0) - fv[0] * 15; R.y = a.y + (seat.dy || 0) + 14 - fv[1] * 15 + cn;
+                // Place the hip behind the cushion edge, not behind a Classic
+                // screen-space nudge. Keep the actual office seat and route intact.
+                var lip = seat.lip || [a.x + (seat.dx || 0), a.y + (seat.dy || 0) + 14];
+                var inset = CH.seatedLeg(R.sz).knee - 2.5; // shin radius clears the front upholstery
+                R.x = lip[0] - fv[0] * inset; R.y = lip[1] - fv[1] * inset + cn;
                 R.view = v; R.sit = true; R.deep = true;
             }
         } else if (a.isSitting && !moving) R.sit = true;

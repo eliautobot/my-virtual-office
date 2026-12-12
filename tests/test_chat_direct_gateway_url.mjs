@@ -37,7 +37,8 @@ async function dialedUrl(browser, origin) {
   });
   const page = await context.newPage();
   const sockets = [];
-  page.on('websocket', (ws) => sockets.push(ws.url()));
+  // Intercept at dial time. A .test host fails DNS before Chrome reports a socket on some builds.
+  await page.routeWebSocket('**/*', (ws) => sockets.push(ws.url()));
   await page.goto(origin + '/', { waitUntil: 'load' });
   await page.waitForFunction(() => window.VirtualOfficeChat && typeof window.VirtualOfficeChat.open === 'function', null, { timeout: 30000 });
   await page.evaluate(() => window.VirtualOfficeChat.open());

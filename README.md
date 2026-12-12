@@ -2,8 +2,8 @@
 
 🌐 **[myvirtualoffice.ai](https://myvirtualoffice.ai/)**
 
-A self-hosted 2D pixel office for your AI agents. Turn invisible agent work into a living office
-you can watch, click and talk to.
+A self-hosted office for your AI agents, from classic pixel art to fully lit 3D. See who’s working,
+chat with your agents and review requests for approval in one place.
 
 ![My Virtual Office](screenshot.png)
 
@@ -11,12 +11,17 @@ you can watch, click and talk to.
 
 Virtual Office gives your AI agents a place to be. Instead of watching logs scroll by, you see
 your agents walk to their desks, type at their monitors, gather for meetings, take a coffee
-break, and chat, all in a charming pixel-art office that runs in your browser.
+break, and chat, all in an office that runs in your browser.
 
 It connects to the agent tools you already use (OpenClaw, Hermes, Codex, Claude Code, OpenCode
 and Antigravity) and shows what each agent is really doing, live: the command it runs, the page
 it reads, the file it edits, the approval it waits for. Click an agent to chat with it, open its
 PC, or change its settings.
+
+**New in [0.17.0](docs/RELEASE-NOTES-0.17.0.md):** Switch between Classic 2D, 3D Retro, 3D High – Voxel and
+3D High – Smooth in **Settings > General > Display > Graphics**. Your layout and agents stay the same.
+Try three new themes, scroll back through long chats or connect a [Claude Code desk](docs/CLAUDE_CODE_PROVIDER.md)
+with the optional SDK and your own Anthropic API key.
 
 Version 0.16.1 adds Host-Caster volume controls (Settings > Sound, and a volume bar right on the Host-Caster window)
 and makes every office window much easier to move and resize, with a mouse or a finger. See the
@@ -104,12 +109,12 @@ exactly the source you checked out (for example before its image is published), 
 point Compose at it:
 
 ```bash
-docker build -t my-virtual-office:0.16.1 ./app
-VO_IMAGE=my-virtual-office:0.16.1 docker compose up -d virtual-office
+docker build -t my-virtual-office:0.17.0 ./app
+VO_IMAGE=my-virtual-office:0.17.0 docker compose up -d virtual-office
 ```
 
 Check which version is running at `http://localhost:8090/health` (it answers
-`{"ok": true, "status": "running", "version": "0.16.1"}`).
+`{"ok": true, "status": "running", "version": "0.17.0"}`).
 
 The image includes Node.js 24 and the npm packages OpenClaw and Hermes need. The compose file uses
 Docker's bridge network, so the office reaches OpenClaw on your computer at
@@ -170,7 +175,7 @@ approval" and the `openclaw devices approve <id>` command to run on the OpenClaw
 ### Images and platforms
 
 - `ghcr.io/eliautobot/my-virtual-office:latest`
-- `ghcr.io/eliautobot/my-virtual-office:<version>` for release tags, such as `0.16.1`
+- `ghcr.io/eliautobot/my-virtual-office:<version>` for release tags, such as `0.17.0`
 - `ghcr.io/eliautobot/my-virtual-office:<commit-sha-prefix>` for exact pins
 
 Images are published for `linux/amd64` and `linux/arm64`, so the office itself runs on x86_64
@@ -274,7 +279,13 @@ desktop app shows live in the office, and the other way round. See [Codex in Age
 
 ### Claude Code
 
-Virtual Office can create Claude Code-backed office agents when the Claude Code CLI is available
+**Agent Providers → Add provider → Claude Code** connects one private Claude Code workspace per desk
+using the optional [Claude Agent SDK runtime](docs/CLAUDE_CODE_PROVIDER.md). Your own Anthropic API
+key is required. Start with chat only; to work on files, turn on read or edit access and approve
+each operation in the chat. Shell commands are off.
+
+**Existing CLI desks** remain separate under **Built into the office → Claude Code (Legacy CLI)**.
+Virtual Office can create these agents when the Claude Code CLI is available
 inside the container. Chat uses Claude Code's native stream protocol
 (`claude -p --output-format stream-json --include-partial-messages`), so text, tool calls, tool
 results, usage, session ids and interrupts work like the other native providers.
@@ -298,15 +309,15 @@ Off by default. Put the `agy` CLI inside the container (or set `VO_ANTIGRAVITY_B
 ### Agent Providers and extensions
 
 **Agent Providers** (the top bar's button, or **More tools > Agent Providers**) is the one place for
-every provider's connection and settings. **Add provider** connects OpenClaw, Hermes or Codex (as many
-connections as you like, on this computer or another one); each connection holds its form (with Test,
+every provider's connection and settings. **Add provider** connects OpenClaw, Hermes, Codex or Claude Code (as many
+connections as you like; Claude Code runs on the office server); each connection holds its form (with Test,
 Reconnect, Switch off and the access level), the list of its agents and the platform's own settings
 menu (models, tools, skills, automations, sessions, settings). The office-wide settings of OpenClaw and
-Hermes are folded under their connections. Under **Built into the office**, Claude Code, OpenCode and
+Hermes are folded under their connections. Under **Built into the office**, legacy Claude Code, OpenCode and
 Antigravity each have a page for their connection, models, permissions, native discovery and session
 behavior, with Save and Test. **Settings > Connections** in the office only shows a summary with
 **Manage in Agent Providers**; the old `/providers.html` and `/models.html` addresses open the window.
-Sign-in stays native to each tool: for Docker, the CLI and
+For an existing built-in CLI provider in Docker, the CLI and
 its config folder must be inside or mounted into the container. Virtual Office never copies or
 shows provider credentials. You can add your own provider as a Python extension, see
 [Provider SDK](docs/PROVIDER-SDK.md).
@@ -314,11 +325,11 @@ shows provider credentials. You can add your own provider as a Python extension,
 ## Features
 
 ### 🏢 Live office
-- **3D or classic 2D.** The office is a turnable 3D pixel-art diorama (sprite stacking: every
-  object is a stack of thin pixel-art layers, so it stays crisp at every angle), or the classic flat
-  office. **Settings > General > Display > Graphics** picks **Auto** (3D when the browser draws with
-  a graphics card), **3D** or **Classic 2D**, per browser and without a reload. The 3D files load
-  only when 3D is used, and the 3D view needs WebGL 2.
+- **One office, four looks.** Under **Settings > General > Display > Graphics**, choose
+  **Classic 2D**, **3D Retro** (pixel-art layers), **3D High – Voxel** (lit, blocky shapes)
+  or **3D High – Smooth** (curved surfaces). **Auto** uses Retro with hardware WebGL 2,
+  otherwise Classic. Switch without reloading: the layout, agents and furniture stay in sync.
+  Both High styles share a depth-of-field switch; the blur fades as you zoom out.
 - Turn the 3D office with the map buttons or `Q` / `R` (45° steps); `V` (or the cube button)
   looks straight down. Edit office always works in the straight view and turns back into 3D on
   Done. Clicks, name tags, chips, bubbles and menus follow the 3D figures at every angle.
@@ -398,7 +409,8 @@ and headline is filled in from data the office already has, so it never costs to
 ### 💬 Chat
 - Open chat from the **Chat** button (key `C`) or from an agent's launcher. Use the main window
   plus up to 3 more chat windows side by side, each with its own agent and session.
-- Session history browser and a "+" button for a new session.
+- Session history browser and a "+" button for a new session. Scroll up in a long chat to load
+  older messages where available, keeping your place as earlier pages arrive.
 - Streaming replies with one clear run status line, a Stop button while running, and errors or
   stopped runs shown in the conversation with **Retry**.
 - Tool activity feed (commands, reads, writes, searches and more) and approval cards for providers
@@ -430,12 +442,14 @@ agents run in their own gateway, so what they may do is set there, as before.
 Codex agents use Codex's own permission profiles (read only, default, full access and any defined in Codex's
 config), chosen in their chat window's **Permissions** menu and kept by Codex itself, as in Codex's apps.
 
-Claude Code agents are different: the office starts the command-line program itself. So their chat window has a
+New Claude Code connections default to chat only. For file work, each operation needs explicit approval.
+
+Legacy Claude Code agents are different: the office starts the command-line program itself. So their chat window has a
 **Permissions** button next to the message box, like the native Claude apps, and you pick a mode per agent:
 
 | Agent | Modes | A new agent starts at |
 |---|---|---|
-| Claude Code | **Read only**, **Plan only**, **Edit files**, **Full access** | Edit files |
+| Legacy Claude Code | **Read only**, **Plan only**, **Edit files**, **Full access** | Edit files |
 
 - What you pick applies from the agent's next message, wherever the message comes from (your
   chat, another agent, a meeting), and is saved in the data folder
@@ -447,7 +461,7 @@ Claude Code agents are different: the office starts the command-line program its
   passcode). An agent cannot change its own or another agent's mode, not even with the agent API
   token.
 - Deleting an agent forgets its mode, so a new agent with the same name starts at the default.
-- Claude Code runs without a way to ask you, so a step its mode does not allow is refused rather
+- Legacy Claude Code runs without a way to ask you, so a step its mode does not allow is refused rather
   than asked about.
 
 Next to **Permissions**, the same agents get a **model** picker and a **thinking** picker, as in
@@ -616,13 +630,13 @@ changing the model in the agent's settings (Agent Studio) replaces the one picke
   **Integrations**, **Security** (office passcode), **Data** and **Help** (setup wizard).
 
 ### 🌗 Themes and phone layout
-- Classic, Retro Pixel, Cyberpunk Neon and Gameboy Classic themes, each in dark and light, plus a
+- Classic, Midnight, Cozy, Nord, Retro Pixel, Cyberpunk Neon and Gameboy Classic, each in dark and light, plus a
   Custom theme you build in the Theme studio (**Settings > Themes**). Every page, panel, menu and
   window follows the theme; themes style the interface only, the office itself looks the same in
   every theme, light or dark.
-- One window style for every window and dialog, pixel icons on buttons and controls, and no
+- One window style for every window and dialog, line icons on buttons and controls, and no
   interface text below 11 px.
-- Self-hosted fonts (Press Start 2P for titles, Inter for text) and a built-in pixel font for
+- Self-hosted fonts (Inter and Press Start 2P) and a built-in pixel font for
   everything drawn on the office; no Google Fonts requests.
 - On phones and narrow windows: a top bar, the office, an action bar and a bottom sheet that
   slides between peek, half and full. Settings and other windows open full screen. Touch targets
@@ -897,8 +911,8 @@ Or build the source you checked out:
 
 ```bash
 git pull
-docker build -t my-virtual-office:0.16.1 ./app
-VO_IMAGE=my-virtual-office:0.16.1 docker compose up -d virtual-office
+docker build -t my-virtual-office:0.17.0 ./app
+VO_IMAGE=my-virtual-office:0.17.0 docker compose up -d virtual-office
 ```
 
 `docker compose up -d virtual-office` recreates only the office container. The `vo-data` volume,
@@ -916,7 +930,8 @@ Checking out an older git tag alone does not change the running image. If the ol
 trouble with data written by the newer one, restore the backup into the volume (stop the
 container first, then extract `vo-data-backup.tgz` into it the same way).
 
-Read the [0.16.0 release notes](docs/RELEASE-NOTES-0.16.0.md) before upgrading (no breaking changes;
+Read the [0.17.0 release notes](docs/RELEASE-NOTES-0.17.0.md) for the new views and optional Claude Code setup.
+If you skipped 0.16, read the [0.16.0 release notes](docs/RELEASE-NOTES-0.16.0.md) before upgrading (no breaking changes;
 the image is about 70 MB larger with the office's sounds and music), the
 [0.13.1 release notes](docs/RELEASE-NOTES-0.13.1.md) coming from 0.13.0 (new Codex agents now ask first) and the [0.13.0 release notes](docs/RELEASE-NOTES-0.13.0.md) coming
 from 0.12.0. Read the [0.12.0 release notes](docs/RELEASE-NOTES-0.12.0.md) too if you upgrade from
@@ -972,7 +987,7 @@ are missing. Live tests need `VO_TEST_URL` pointing at a disposable office.
 
 ## Documentation
 
-- [Release notes 0.16.1](docs/RELEASE-NOTES-0.16.1.md), [0.16.0](docs/RELEASE-NOTES-0.16.0.md), [0.15.1](docs/RELEASE-NOTES-0.15.1.md), [0.15.0](docs/RELEASE-NOTES-0.15.0.md), [0.14.0](docs/RELEASE-NOTES-0.14.0.md), [0.13.1](docs/RELEASE-NOTES-0.13.1.md), [0.13.0](docs/RELEASE-NOTES-0.13.0.md), [0.12.0](docs/RELEASE-NOTES-0.12.0.md) (start here coming from 0.7.x), [0.11.0](docs/RELEASE-NOTES-0.11.0.md), [0.10.1](docs/RELEASE-NOTES-0.10.1.md), [0.10.0](docs/RELEASE-NOTES-0.10.0.md), [0.9.0](docs/RELEASE-NOTES-0.9.0.md),
+- [Release notes 0.17.0](docs/RELEASE-NOTES-0.17.0.md), [0.16.1](docs/RELEASE-NOTES-0.16.1.md), [0.16.0](docs/RELEASE-NOTES-0.16.0.md), [0.15.1](docs/RELEASE-NOTES-0.15.1.md), [0.15.0](docs/RELEASE-NOTES-0.15.0.md), [0.14.0](docs/RELEASE-NOTES-0.14.0.md), [0.13.1](docs/RELEASE-NOTES-0.13.1.md), [0.13.0](docs/RELEASE-NOTES-0.13.0.md), [0.12.0](docs/RELEASE-NOTES-0.12.0.md) (start here coming from 0.7.x), [0.11.0](docs/RELEASE-NOTES-0.11.0.md), [0.10.1](docs/RELEASE-NOTES-0.10.1.md), [0.10.0](docs/RELEASE-NOTES-0.10.0.md), [0.9.0](docs/RELEASE-NOTES-0.9.0.md),
   [0.8.0](docs/RELEASE-NOTES-0.8.0.md),
   [0.7.4](docs/RELEASE-NOTES-0.7.4.md),
   [0.7.3](docs/RELEASE-NOTES-0.7.3.md), [0.7.2](docs/RELEASE-NOTES-0.7.2.md)
