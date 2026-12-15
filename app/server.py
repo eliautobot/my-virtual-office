@@ -71,7 +71,7 @@ except Exception:
     yaml = None
 
 GATEWAY_PROTOCOL_VERSION = 4
-VO_VERSION = "0.17.0"
+VO_VERSION = "0.17.1"
 
 
 def _pl_layer_chat(agent):
@@ -9586,7 +9586,8 @@ def _provider_session_messages(payload, provider_kind, session_id, agent_name="A
             continue
         message = {
             "role": role,
-            "text": text[:8000],
+            "text": text,
+            **office_chat_bridge.reply_flags(row),
             "ts": row.get("ts") or row.get("timestamp") or (info.get("time") or {}).get("created") or int(time.time() * 1000),
             "from": agent_name if role == "assistant" else "You",
             "fromType": "agent" if role == "assistant" else "human",
@@ -10066,6 +10067,7 @@ def _hermes_session_to_chat_messages(session, agent_ref):
             "id": str(msg.get("id") or f"hermes-message-{epoch_ms}-{len(messages)}"),
             "role": role,
             "text": text or "",
+            **office_chat_bridge.reply_flags(msg),
             "ts": epoch_ms,
             "epochMs": epoch_ms,
             "from": agent_ref["name"] if role == "assistant" else "You",
@@ -10115,7 +10117,8 @@ def _claude_code_jsonl_to_chat_messages(path, agent_ref):
                     session_id = str(row.get("sessionId") or session_id)
                 messages.append({
                     "role": role,
-                    "text": text[:8000 if role == "assistant" else 4000],
+                    "text": text,
+                    **office_chat_bridge.reply_flags(msg),
                     "ts": row.get("timestamp") or int(time.time() * 1000),
                     "from": agent_ref["name"] if role == "assistant" else "You",
                     "fromType": "agent" if role == "assistant" else "human",
@@ -16765,6 +16768,7 @@ def _provider_progress_snapshot(run_state, meta):
         "sessionId": str(run_state.get("sessionId") or run_state.get("threadId") or meta.get("sessionId") or ""),
         "turnId": str(run_state.get("turnId") or run_state.get("runId") or ""),
         "reply": str(run_state.get("reply") or run_state.get("output") or ""),
+        **office_chat_bridge.reply_flags(run_state),
         "thinking": str(run_state.get("thinking") or run_state.get("reasoning") or ""),
         "status": str(run_state.get("status") or "running"),
         "tools": run_state.get("tools") if isinstance(run_state.get("tools"), list) else [],
@@ -16811,6 +16815,7 @@ def _save_provider_run_progress(meta, snapshot, terminal=False):
     assistant = {
         "role": "assistant",
         "text": text,
+        **office_chat_bridge.reply_flags(snapshot),
         "ts": int(time.time() * 1000),
         "epochMs": int(time.time() * 1000),
         "from": meta.get("agentName") or profile,
@@ -17182,6 +17187,11 @@ def _agent_chat_payload(agent_filter=None, max_messages=500, lite=False):
         if provider_kind != "openclaw":
             profile = agent_record.get("profile") or agent_record.get("providerAgentId") or "main"
             msgs = get_provider_agent_messages(provider_kind, profile, max_messages=max_messages, background_sync=True)
+            # The canvas is a preview feed, never the source for chat-window history.
+            for msg in msgs:
+                if len(msg["text"]) > 8000:
+                    msg["text"] = msg["text"][:8000]
+                    msg["truncated"] = True
         else:
             msgs = get_agent_messages(agent_key, max_messages=max_messages)
         if msgs:
@@ -17394,7 +17404,8 @@ def get_provider_agent_messages(provider_kind, profile, max_messages=500, sessio
         timestamp_ms = int(timestamp_epoch * 1000) if timestamp_epoch > 0 else int(time.time() * 1000)
         messages.append({
             "role": str(msg.get("role") or "assistant"),
-            "text": str(msg.get("text") or "")[:8000],
+            "text": str(msg.get("text") or ""),
+            **office_chat_bridge.reply_flags(msg),
             "ts": timestamp_ms,
             "epochMs": timestamp_ms,
             "from": msg.get("from") or "",

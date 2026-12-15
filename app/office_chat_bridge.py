@@ -47,7 +47,9 @@ ROLES = ("owner", "member")
 RUN_KEEP_S = 600.0
 MAX_RUNS = 200
 MAX_EVENTS = 5000
-TEXT_MAX = 200_000
+TEXT_MAX = 200_000  # auxiliary text / exceptional previews only
+LIVE_BYTES = 2 * 1024 * 1024  # leave room for reasoning and metadata in a 4 MiB SSE frame
+PAGE_BYTES = 5 * 1024 * 1024  # leave room in the 8 MiB bridge response
 TOOL_TEXT_MAX = 16_000
 INPUT_MAX = 2_000
 MAX_ATTACHMENTS = 10
@@ -112,6 +114,16 @@ def is_bridge_path(path):
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────
+def reply_flags(row):
+    """Only explicit completion signals travel from provider records into chat."""
+    if row.get("historyPreview") in ("limit", "provider", "oversized"):
+        return {"historyPreview": row["historyPreview"]}
+    reason = row.get("finish_reason") or row.get("stop_reason") or row.get("stopReason") or row.get("finish")
+    if reason in ("length", "max_tokens", "max_output_tokens"):
+        return {"historyPreview": "limit"}
+    return {"historyPreview": "provider"} if row.get("truncated") is True else {}
+
+
 def _clip(value, limit):
     text = value if isinstance(value, str) else ("" if value is None else str(value))
     return text if len(text) <= limit else text[:limit]
@@ -222,6 +234,7 @@ class Translator:
         self.model = model or ""
         self.started_ms = started_ms or _now_ms()
         self.text = ""
+        self.preview = None
         self.thinking = ""
         self.tools = {}           # key -> {"state": open|ok|failed, "out": str, "name": str}
         self.approval = None      # the pending approval dict as the provider gave it
@@ -245,7 +258,14 @@ class Translator:
     # text and thinking: plain deltas while they only grow, else the whole with replace
     def _grow(self, field, new):
         old = self.text if field == "text" else self.thinking
-        new = _clip(new, TEXT_MAX)
+        if field != "text":
+            new = _clip(new, TEXT_MAX)
+        elif len(new) > LIVE_BYTES // 6 and (len(new) > LIVE_BYTES or len(json.dumps(new, ensure_ascii=False).encode()) > LIVE_BYTES):
+            # Only a transport preview. The unmodified provider history is read on completion.
+            self.preview = "oversized"
+            new = new[:TEXT_MAX]
+        elif self.preview == "oversized":
+            self.preview = None
         if not new or new == old:
             return []
         if field == "text":
@@ -370,7 +390,7 @@ class Translator:
         reply = payload.get("reply")
         if isinstance(reply, str) and reply:
             events += self._grow("text", reply)
-        elif name == "message.delta" and isinstance(payload.get("delta"), str):
+        elif name == "message.delta" and self.preview != "oversized" and isinstance(payload.get("delta"), str):
             events += self._grow("text", self.text + payload["delta"])
         for index, item in cards:
             events += self._tool(item, index, "new")
@@ -383,6 +403,7 @@ class Translator:
         if payload.get("error"):
             self.error = str(payload.get("error"))
         if name in _TERMINAL:
+            self.preview = reply_flags(payload).get("historyPreview", self.preview)
             status = _TERMINAL[name]
             if status == "ok" and payload.get("ok") is False:
                 status = "error"
@@ -404,7 +425,7 @@ class Translator:
             error = self.error or "The run failed"
         self.ended, self.end_status = True, status
         events.append(self._ev("run.end", status=status, error=_clip(error, 2000) or None,
-                               text=self.text or None, thinking=self.thinking or None, model=self.model or None,
+                               text=self.text or None, historyPreview=self.preview, thinking=self.thinking or None, model=self.model or None,
                                tokensIn=self.tokens[0] or None, tokensOut=self.tokens[1] or None,
                                ms=max(0, _now_ms() - self.started_ms)))
         return events
@@ -1160,9 +1181,14 @@ def history_page(rows, query, translate=None):
         row = rows[start - 1]
         msg = translate(row) if translate else row
         if msg:
-            size += len(json.dumps(msg).encode())
-            if messages and size > 5 * 1024 * 1024:
+            size += len(json.dumps(msg, ensure_ascii=False).encode())
+            if messages and size > PAGE_BYTES:
                 break
+            if not messages and size > 7 * 1024 * 1024:
+                # A single record cannot fit the bridge. Keep a labelled preview
+                # and the original cursor rather than losing this and every earlier row.
+                msg = {"role": msg["role"], "ts": msg.get("ts"), "text": str(msg.get("text") or "")[:TEXT_MAX],
+                       "meta": {"historyPreview": "oversized"}}
             messages.append({**msg, "historyKey": anchor(start - 1)})
         start -= 1
     messages.reverse()
@@ -1181,12 +1207,11 @@ def to_layer_message(message):
     noted = []
     if role == "user":
         text, noted = person_text(text)
-    text = _clip(text, TEXT_MAX)
     out = {"role": role, "text": text}
     ts = _epoch_ms(message.get("epochMs") or message.get("ts") or message.get("timestamp"))
     if ts:
         out["ts"] = ts
-    meta = {}
+    meta = reply_flags(message)
     steps = []
     for index, card in enumerate(message.get("tools") or []):
         if not isinstance(card, dict):

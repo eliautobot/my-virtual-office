@@ -288,7 +288,7 @@ export function attach(host) {
     return `${tr.next ? `<button type="button" class="btn small cw-tk-more" data-a="task-more"${tr.more ? ' disabled' : ''}>${tr.more ? 'Loading earlier…' : 'Show earlier'}</button>` : ''}
       ${tr.messages.map(m => `<div class="cw-tk-m ${m.role === 'user' ? 'user' : 'agent'}"><span class="cw-tk-who">${m.role === 'user' ? 'Prompt' : m.role === 'system' ? 'Note' : 'Agent'}${Number.isFinite(Number(m.ts)) && Number(m.ts) > 0 ? `<time>${new Date(Number(m.ts)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>` : ''}</span>
         ${m.steps && m.steps.length ? `<div class="cw-tk-steps" data-noicon>${m.steps.length === 1 ? '1 tool call' : `${m.steps.length} tool calls`}: ${esc(m.steps.slice(0, 6).map(x => x.title).join(', '))}${m.steps.length > 6 ? '…' : ''}</div>` : ''}
-        ${m.text ? `<div class="cw-md" data-noicon>${render(m.text).html}</div>` : ''}</div>`).join('')}`;
+        ${m.text ? `<div class="cw-md" data-noicon>${render(m.text).html}</div>` : ''}${m.preview ? '<div class="cw-stopped" role="note">Only part of this task message is available.</div>' : ''}</div>`).join('')}`;
   }
   function detailHtml(id) {
     const t = D.details.get(id) || [...D.active, ...D.recent].find(x => x.id === id);

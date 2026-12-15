@@ -6,6 +6,7 @@
 // older and newer than the client take it: the client's own coordinator adds fields a 2026.9 gateway refuses) — and
 // translated (./translate.js) into the provider bus's events. Following OpenClaw's guide for clients: after a reconnect every followed session is subscribed again and
 // a run that ended meanwhile is finished from the history; a run whose connection stays down is ended as interrupted.
+import { fullMessages, isPreview } from './full-messages.js';
 import { historyKey } from '../../chat/history-pages.js';
 import fs from 'node:fs/promises';
 import crypto from 'node:crypto';
@@ -92,11 +93,18 @@ export class LinkChat {
   }
   /** A run followed across a reconnect: still going (its events go on), or ended while away (finished from the history). */
   async reconcile(runId, r) {
-    const h = await this.link.request('chat.history', { sessionKey: r.key, agentId: r.agentId, limit: 20 });
+    const query = { sessionKey: r.key, agentId: r.agentId, limit: 20 };
+    const h = await this.link.request('chat.history', query);
     const live = h && h.inFlightRun && normalizeSessionProjectionRunId(h.inFlightRun.runId);
     if (live === runId || this.alias.get(live) === runId) return;
-    const last = [...(h && Array.isArray(h.messages) ? h.messages : [])].reverse().find(m => m && m.role === 'assistant');
-    r.tr.feed({ event: 'chat', payload: { state: 'final', message: last ? { role: 'assistant', content: last.content } : { role: 'assistant', content: [] } } });
+    // Don't finish this run with a different run's (possibly much longer) answer.
+    const last = (Array.isArray(h?.messages) ? h.messages : []).findLast(m => {
+      if (m?.role !== 'assistant') return false;
+      const id = m.__openclaw?.runId;
+      return !id || id === runId || this.ours(id) === runId;
+    });
+    const [message] = await fullMessages(this.link, query, h, last ? [last] : []);
+    r.tr.feed({ event: 'chat', payload: { state: 'final', message: message || { role: 'assistant', content: [] } } });
   }
 
   // ---------------------------------------------------------------- events
@@ -349,19 +357,31 @@ export class LinkChat {
   out(base, e, after, ids, r = null) {
     const send = x => { try { this.emit({ ...base, ...x }); } catch { /* the bus refused one event */ } };
     if (e.type !== 'run.end') { send(e); return; }
-    this.withMedia(base.sessionKey, ids(), e).then(x => {
+    this.withMedia(base.sessionKey, ids(), e, r?.agentId || this.watched.get(base.sessionKey)?.agentId).then(x => {
       // (a follow-up that ended with nothing of its own: taken into the running turn, which answers it)
       if (r && r.followup && x.status === 'ok' && !x.text && !(x.media && x.media.length)) x = { ...x, steered: true };
       send(x); after();
     });
   }
-  async withMedia(sessionKey, runIds, e) {
+  async withMedia(sessionKey, runIds, e, agentId) {
     if (e.status !== 'ok' || !this.link.offers('chat.history')) return e;
     try {
-      const h = await this.link.request('chat.history', { sessionKey, limit: 8 }, { timeoutMs: 5000 });
+      const query = { sessionKey, ...(agentId ? { agentId } : {}), limit: 8 };
+      const h = await this.link.request('chat.history', query, { timeoutMs: 5000 });
       const ofRun = m => m && m.role === 'assistant' && m.__openclaw && m.__openclaw.runId && runIds.includes(normalizeSessionProjectionRunId(m.__openclaw.runId) || String(m.__openclaw.runId));
-      const found = (h && Array.isArray(h.messages) ? h.messages : []).filter(ofRun).map(m => mediaOf(m.content).media);
-      const media = mergeMedia(e.media || [], ...found);
+      const rows = (Array.isArray(h?.messages) ? h.messages : []).filter(ofRun);
+      // A final frame may itself be a preview. Never replace a complete or revised
+      // live answer with a shorter history row, or use a different run's words.
+      const match = rows.findLast(m => isPreview(m) && mediaOf(m.content).text === e.text);
+      if (match) {
+        const [row] = await fullMessages(this.link, query, h, [match]);
+        if (!isPreview(row)) {
+          const full = mediaOf(row.content);
+          e = { ...e, text: full.text, media: mergeMedia(e.media || [], full.media) };
+          if (e.historyPreview === 'unavailable') delete e.historyPreview;
+        }
+      }
+      const media = mergeMedia(e.media || [], ...rows.map(m => mediaOf(m.content).media));
       return media.length ? { ...e, media } : e;
     } catch { return e; }   // (its words still arrive; the media show when the history is read again)
   }
@@ -434,7 +454,8 @@ export class LinkChat {
     // not the number of visible rows (tools may collapse into one answer).
     const paging = historyPage ? { limit: historyPage.limit, maxBytes: 1048576,
       ...(before?.cursor ? { cursor: before.cursor } : { offset: before?.offset || 0 }) } : { limit: 300 };
-    const [h, card] = await Promise.all([this.link.request('chat.history', { sessionKey, agentId: agentKey, ...paging }),
+    const query = { sessionKey, agentId: agentKey, ...paging };
+    const [h, card] = await Promise.all([this.link.request('chat.history', query),
       !before && this.link.offers('progressCard.get') ? this.link.request('progressCard.get', { sessionKey, agentId: agentKey }).catch(() => null) : null]);
     const info = h && h.sessionInfo, c = card && card.card;
     // (no total on the row yet, OpenClaw 2026.11 after a session's first turn: the transcript's own usage)
@@ -461,6 +482,7 @@ export class LinkChat {
       const next = cursor ? { cursor, sid, first } : offset ? { offset, sid, first } : null;
       page = { next };
     }
+    rows = await fullMessages(this.link, query, h, rows);
     return { messages: historyOf(rows), ...(page ? { historyPage: page } : {}), authoritative: true, usage, session: info ? sessionOf(info) : null,
       running: !!(h && h.inFlightRun), ...(c ? { plan: cardOf(c) } : {}),
       planCan: { refresh: this.link.offers('progressCard.refresh'), dismiss: this.link.offers('progressCard.put') } };

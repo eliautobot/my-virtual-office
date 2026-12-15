@@ -119,7 +119,7 @@ export class LinkTasks {
     const x = this.mine(p);
     const r = await this.link.request('subagent.tail', { session_id: x.sid, profile: x.profile, subagent_id: x.task.id }, { timeoutMs: 10000 }).catch(() => null);
     const text = r && r.available !== false ? String(r.text || '') : '';
-    return { messages: text ? [{ role: 'assistant', text: `${r.truncated ? '…\n' : ''}${text}`, ts: x.task.updatedAt || null }] : [] };
+    return { messages: text ? [{ role: 'assistant', text, ...(r.truncated ? { meta: { historyPreview: 'provider' } } : {}), ts: x.task.updatedAt || null }] : [] };
   }
   /** Words for a running child, taken into its next step (Hermes' subagent.steer: no interrupt). */
   async steer(p) {

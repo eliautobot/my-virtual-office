@@ -5,11 +5,13 @@
 // tokens, cost, time, attachments), and an account's chats can be searched (chat_messages_fts). History shown to a user
 // is the provider's own export merged with this mirror (see chat.js). Until schema 27 the mirror was one JSON file per
 // session under <data>/chat/: those are imported once, at start, and the folder is renamed <data>/chat.imported.
+import { PAGE_BYTES } from './history-pages.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const MAX_ENTRIES = 10000;      // messages kept per session (the oldest go first)
-export const TEXT_MAX = 100000;
+export const TEXT_MAX = 100000; // non-reply text only; replies are bounded at ingress
+const stored = (role, text) => role === 'assistant' ? String(text ?? '') : String(text ?? '').slice(0, TEXT_MAX);
 const META_MAX = 8000;         // bytes of a message's meta
 const id = n => { if (!Number.isInteger(n) || n < 1) throw new Error('bad transcript id'); return n; };
 const role = r => (r === 'user' || r === 'assistant' ? r : 'system');
@@ -50,9 +52,17 @@ export class Transcripts {
   }
   // Keyset paging for mirror-only chats. No scan or JSON decoding of older turns.
   page(accountId, agentId, sessionId, { limit, before }) {
-    const rows = this.q.older.all(this.w, id(accountId), id(agentId), id(sessionId), before?.id || Number.MAX_SAFE_INTEGER, limit + 1);
-    const messages = rows.slice(0, limit).reverse().map(r => ({ ...this.view(r), source: 'mirror' }));
-    return { messages, historyPage: { next: rows.length > limit ? { id: messages[0].id } : null } };
+    const rows = this.q.older.iterate(this.w, id(accountId), id(agentId), id(sessionId), before?.id || Number.MAX_SAFE_INTEGER, limit + 1);
+    const messages = [];
+    let remaining = PAGE_BYTES, more = false;
+    for (const r of rows) {
+      const m = { ...this.view(r), source: 'mirror' };
+      remaining -= Buffer.byteLength(JSON.stringify(m));
+      if (messages.length && (messages.length >= limit || remaining < 0)) { more = true; break; }
+      messages.push(m);
+    }
+    messages.reverse();
+    return { messages, historyPage: { next: more ? { id: messages[0].id } : null } };
   }
   extras(accountId, agentId, sessionId) {
     return this.q.extras.all(this.w, id(accountId), id(agentId), id(sessionId)).map(r => this.view(r));
@@ -63,8 +73,9 @@ export class Transcripts {
   }
   /** Adds one entry { role, text, runId?, status?, meta? }; the oldest beyond the cap go. Returns the entry (with its id). */
   append(accountId, agentId, sessionId, { role: r, text, runId = null, status = null, meta = null }) {
-    const m = meta ? JSON.stringify(meta) : null;
-    const res = this.q.ins.run(this.w, id(accountId), id(agentId), id(sessionId), role(r), String(text ?? '').slice(0, TEXT_MAX), runId || null, status || null,
+    let m = meta ? JSON.stringify(meta) : null;
+    if (m?.length > META_MAX && meta.historyPreview) m = JSON.stringify({ historyPreview: meta.historyPreview });
+    const res = this.q.ins.run(this.w, id(accountId), id(agentId), id(sessionId), role(r), stored(r, text), runId || null, status || null,
       m && m.length <= META_MAX ? m : null, this.now());
     if (++this.appends % 50 === 0) {   // (the cap is looked after now and then, not on every message)
       const n = this.q.count.get(this.w, sessionId).n;
@@ -77,7 +88,7 @@ export class Transcripts {
     const cur = this.q.one.get(this.w, id(accountId), id(sessionId), Number(messageId) || 0);
     if (!cur) return null;
     const m = meta === undefined ? cur.meta_json : meta ? JSON.stringify(meta) : null;
-    this.q.upd.run(text === undefined ? cur.text : String(text ?? '').slice(0, TEXT_MAX), status === undefined ? cur.status : status || null,
+    this.q.upd.run(text === undefined ? cur.text : stored(cur.role, text), status === undefined ? cur.status : status || null,
       m && m.length <= META_MAX ? m : null, cur.id);
     return this.get(accountId, sessionId, cur.id);
   }
@@ -112,7 +123,7 @@ export class Transcripts {
         this.db.exec('BEGIN');
         try {
           for (const e of list.slice(-MAX_ENTRIES)) if (e && typeof e.text === 'string') {
-            this.q.ins.run(this.w, Number(acc), Number(ag), Number(s[1]), role(e.role), e.text.slice(0, TEXT_MAX), e.runId || null, e.status || null, null, Number(e.ts) || this.now());
+            this.q.ins.run(this.w, Number(acc), Number(ag), Number(s[1]), role(e.role), stored(e.role, e.text), e.runId || null, e.status || null, null, Number(e.ts) || this.now());
             n++;
           }
           this.db.exec('COMMIT');
@@ -128,7 +139,7 @@ function safeDir(p) { try { return fs.statSync(p).isDirectory() ? fs.readdirSync
 /** The provider's export and the mirror as one list: the provider's messages first, then mirror entries the provider does not have. */
 export function mergeHistory(provider, mirror) {
   const key = m => `${m.role}\u0000${m.text}`;
-  const out = (provider || []).filter(m => m && typeof m.text === 'string').map(m => ({ role: m.role === 'user' || m.role === 'assistant' ? m.role : 'system', text: m.text.slice(0, TEXT_MAX), ts: m.ts ?? null, source: 'provider' }));
+  const out = (provider || []).filter(m => m && typeof m.text === 'string').map(m => ({ role: m.role === 'user' || m.role === 'assistant' ? m.role : 'system', text: m.text, ts: m.ts ?? null, source: 'provider', ...(m.meta?.historyPreview ? { meta: { historyPreview: m.meta.historyPreview } } : {}) }));
   const seen = new Map();
   for (const m of out) seen.set(key(m), (seen.get(key(m)) || 0) + 1);
   for (const m of mirror || []) {

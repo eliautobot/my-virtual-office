@@ -1860,12 +1860,19 @@ export function create(a, mgr, o = {}) {
   }
   function msgHtml(m, rec, last) {
     const pv = view();
+    // The provider returned only part of the message. Never append UI copy to its Markdown or clipboard text.
+    const why = m.meta?.historyPreview;
+    const label = why === 'limit' ? 'The model reached its output limit. Ask it to continue.'
+      : why === 'provider' ? 'The provider returned only part of this message.'
+      : why === 'oversized' ? 'This message is too large to display in full.'
+      : 'Preview only. The full message couldn’t be loaded. Reopen the chat to retry.';
+    const preview = why ? `<div class="cw-stopped" role="note">${label}</div>` : '';
     if (m.role === 'user' && pv?.userHtml) return pv.userHtml(m, { editing: W.editing === m.id, busy: !!W.run });
     if (m.role === 'system' && m.meta?.note && pv?.noteHtml) return pv.noteHtml(m);
     if (m.role === 'user') {
       if (W.editing === m.id) return `<div class="cw-msg user editing" data-id="${m.id}"><textarea class="cw-edit-in input" aria-label="Edit your message">${esc(m.text)}</textarea>
         <div class="cw-edit-acts"><button type="button" class="btn" data-a="edit-cancel">Cancel</button><button type="button" class="btn primary" data-a="edit-send">Send</button></div></div>`;
-      return `<div class="cw-msg user"${m.id ? ` data-id="${m.id}"` : ''}>${filesHtml(m.meta?.attachments)}${m.text ? `<div class="cw-bubble" data-noicon>${esc(m.text)}</div>` : ''}
+      return `<div class="cw-msg user"${m.id ? ` data-id="${m.id}"` : ''}>${filesHtml(m.meta?.attachments)}${m.text ? `<div class="cw-bubble" data-noicon>${esc(m.text)}</div>` : ''}${preview}
         <div class="cw-mact">${m.id && !W.run && rewrites() ? '<button type="button" class="cw-ic" data-a="edit" title="Edit and send again" aria-label="Edit">✎</button>' : ''}<button type="button" class="cw-ic" data-a="copy" title="Copy" aria-label="Copy">⧉</button></div></div>`;
     }
     // a switch between Work and Life (CHAT.md §13): a divider across the thread
@@ -1880,13 +1887,13 @@ export function create(a, mgr, o = {}) {
     const v = view();
     if (v) {
       // (the provider's own drawing of the turn; the window's own copy, read aloud, media and what it took around it)
-      return `<div class="cw-msg assistant pv${m.status === 'stopped' ? ' stopped' : ''}"${m.id ? ` data-id="${m.id}"` : ''}><div class="cw-mbody">${v.answerHtml(m, { last: last === true, sid: W.session?.id ?? null })}${mediaHtml(m.meta?.media)}${apprHtml(m.meta?.approvals)}
+      return `<div class="cw-msg assistant pv${m.status === 'stopped' ? ' stopped' : ''}"${m.id ? ` data-id="${m.id}"` : ''}><div class="cw-mbody">${v.answerHtml(m, { last: last === true, sid: W.session?.id ?? null })}${preview}${mediaHtml(m.meta?.media)}${apprHtml(m.meta?.approvals)}
         ${v.actionsHtml ? v.actionsHtml(m, { last, busy: !!W.run, read: m.id && m.text ? readBtn(m.id) : '', meta: metaLine(m.meta), caps: W.can?.caps || {} }) : `<div class="cw-mact"><button type="button" class="cw-ic" data-a="copy" title="Copy" aria-label="Copy">⧉</button>${m.id && m.text ? readBtn(m.id) : ''}${metaLine(m.meta)}</div>`}</div></div>`;
     }
     const r = render(m.text);
     return `<div class="cw-msg assistant${m.status === 'stopped' ? ' stopped' : ''}"${m.id ? ` data-id="${m.id}"` : ''}><div class="cw-mav" data-avatar>${esc(rec?.emoji || '🤖')}</div><div class="cw-mbody">
       ${m.meta?.thinking ? `<details class="cw-think"><summary>Thought${Number.isFinite(m.meta.ms) ? ` for ${secs(m.meta.ms)}` : ''}</summary><div class="cw-think-t" data-noicon>${esc(m.meta.thinking)}</div></details>` : ''}
-      ${m.meta?.steps?.length ? stepsHtml(m.meta.steps.map(s => ({ ...s, ...(W.stepSeen.get(String(s.id)) || {}), done: true })), false) : ''}${tabCardsHtml(m.meta?.steps)}<div class="cw-md" data-noicon>${r.html}</div>${mediaHtml(m.meta?.media)}${apprHtml(m.meta?.approvals)}${m.status === 'stopped' ? '<div class="cw-stopped">Stopped</div>' : ''}
+      ${m.meta?.steps?.length ? stepsHtml(m.meta.steps.map(s => ({ ...s, ...(W.stepSeen.get(String(s.id)) || {}), done: true })), false) : ''}${tabCardsHtml(m.meta?.steps)}<div class="cw-md" data-noicon>${r.html}</div>${preview}${mediaHtml(m.meta?.media)}${apprHtml(m.meta?.approvals)}${m.status === 'stopped' ? '<div class="cw-stopped">Stopped</div>' : ''}
       <div class="cw-mact"><button type="button" class="cw-ic" data-a="copy" title="Copy" aria-label="Copy">⧉</button>${m.id && m.text ? readBtn(m.id) : ''}${last && rewrites() ? '<button type="button" class="cw-ic" data-a="regen" title="Write it again" aria-label="Write it again">↻</button>' : ''}${metaLine(m.meta)}</div></div></div>`;
   }
   function readBtn(id) {

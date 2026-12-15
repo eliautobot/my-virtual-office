@@ -6,9 +6,10 @@
 //   is reported and never retried (A9); a provider-helper restart interrupts in-flight runs and never replays them (C120).
 // - History is the provider's export merged with the local transcript mirror.
 import crypto from 'node:crypto';
-import { pageMessages, historyKey, continuation } from './history-pages.js';
+import { PAGE_BYTES, pageMessages, historyKey, continuation } from './history-pages.js';
 import { isExtKey } from '../agents.js';
 import { LAZY_KEY } from './sessions.js';
+import { rememberText, liveText } from './reply-text.js';
 import { mergeHistory } from './transcript.js';
 import { task as cleanTask, NATIVE_CALLS } from '../providers/bus.js';
 import { isAv } from './attachments.js';
@@ -42,7 +43,7 @@ const DEFAULT_LABEL = /^(New session|New chat)$/;
 const VISITOR_HIDDEN = /^(tool\.|approval\.|question\.|plan\.|native$)/;   // a visitor sees the answer, not the agent's tools or what it asks its owner
 const MAX_ATTACHMENTS = 10;
 // only these event fields leave the server (the bus already whitelists them; this is the browser-facing subset)
-const PUBLIC = ['type', 'ts', 'text', 'thinking', 'pct', 'status', 'error', 'toolId', 'name', 'input', 'ok', 'approvalId', 'tool', 'summary', 'approved',
+const PUBLIC = ['type', 'ts', 'text', 'historyPreview', 'thinking', 'pct', 'status', 'error', 'toolId', 'name', 'input', 'ok', 'approvalId', 'tool', 'summary', 'approved',
   'model', 'effort', 'tokensIn', 'tokensOut', 'cost', 'ms', 'title',
   // (Agent Providers: what a run is doing, a step's kind and how it ended, an approval's command and its choices, the context meter)
   'phase', 'replace', 'toolKind', 'exitCode', 'cwd', 'approvalKind', 'command', 'options', 'decision', 'expiresAt', 'used', 'size',
@@ -386,15 +387,12 @@ export class Chat {
       // never in the event buffer (an answer is thousands of pieces). Each piece says where it starts (at, tat), so a page
       // that also read the whole so far (the events route) never adds a piece twice. replace: the provider rewrote the
       // answer so far — the piece is all of it, from 0.
-      if (e.replace && typeof e.text === 'string') {
-        run.partial = e.text.slice(0, 100000);
-        try { this.send(run.accountId, { t: 'chat', run: e.runId, agent: run.agentId, session: run.sessionId, seq: run.seq, delta: { text: run.partial, at: 0, replace: true } }); } catch { /* the page catches up with events() */ }
-        return;
-      }
-      const at = run.partial.length, tat = run.thinking.length;
-      if (e.text) run.partial = (run.partial + e.text).slice(0, 100000);
+      const replace = e.replace && typeof e.text === 'string';
+      const at = replace ? 0 : run.partial.length, tat = run.thinking.length;
+      const text = typeof e.text === 'string' ? rememberText(run, e) : '';
+      if (!text && !replace && !e.thinking) return;
       if (e.thinking) run.thinking = (run.thinking + e.thinking).slice(0, 100000);
-      try { this.send(run.accountId, { t: 'chat', run: e.runId, agent: run.agentId, session: run.sessionId, seq: run.seq, delta: { ...(e.text ? { text: e.text, at } : {}), ...(e.thinking ? { thinking: e.thinking, tat } : {}) } }); }
+      try { this.send(run.accountId, { t: 'chat', run: e.runId, agent: run.agentId, session: run.sessionId, seq: run.seq, delta: { ...(text || replace ? { text, at, ...(replace ? { replace: true } : {}) } : {}), ...(e.thinking ? { thinking: e.thinking, tat } : {}) } }); }
       catch (err) { this.log?.warn?.('[chat] could not send a piece of an answer:', err.message); }
       return;
     }
@@ -402,12 +400,17 @@ export class Chat {
       // (the media it attached, as the page gets them: signed addresses here, never the provider's own references)
       const media = e.media && this.media ? this.media.view(run.agentId, run.sessionId, e.media) : [];
       e = { ...e, media: media.length ? media : undefined };
+      // Some adapters finish with a status only. Never discard their streamed
+      // answer, but respect an explicit revision, a steered turn or a media-only final.
+      if (run.partial && !e.steered && !media.length && (e.text == null || (!e.text && e.status !== 'ok'))) {
+        e = { ...e, text: run.partial, ...(run.preview ? { historyPreview: 'oversized' } : {}) };
+      }
       const role = e.status === 'ok' && (e.text || media.length) ? 'assistant' : 'system';
       // (a message the provider took into the turn already running: its answer comes in that turn — nothing of its own)
       if (e.steered && e.status === 'ok' && !e.text && !media.length) { this.sessions.touch(run.sessionId); this.finish(e.runId, run, e); return; }
       // (an approval the answer filed — an agent's payment waiting for its owner's OK — stays with the answer, by its id)
       const approvals = run.visitor ? [] : [...run.approvals].map(([id, a]) => ({ id, tool: a.tool, summary: a.summary })).slice(0, 4);
-      const meta = Object.fromEntries(Object.entries({ model: e.model, effort: e.effort, tokensIn: e.tokensIn, tokensOut: e.tokensOut, cost: e.cost, ms: e.ms,
+      const meta = Object.fromEntries(Object.entries({ historyPreview: e.historyPreview, model: e.model, effort: e.effort, tokensIn: e.tokensIn, tokensOut: e.tokensOut, cost: e.cost, ms: e.ms,
         thinking: e.thinking ? e.thinking.slice(0, 6000) : undefined, approvals: approvals.length ? approvals : undefined, media: e.media }).filter(([, v]) => v !== undefined));
       const m = Object.keys(meta).length ? meta : null;
       // whatever the agent wrote is the person's to read, however the run ended (the product owner 19:27: a listener sent its answer and ended the run 'interrupted')
@@ -515,8 +518,17 @@ export class Chat {
   async taskHistory(P, agentId, sessionId, taskId, cursor = null, scope = 'chat') {
     const { a, at } = this.managed(P, agentId, sessionId, scope);
     const r = await this.call(this.linkOf(a), 'taskHistory', { ...at, taskId: String(taskId || ''), ...(typeof cursor === 'string' && cursor ? { cursor } : {}) });
-    const messages = (Array.isArray(r && r.messages) ? r.messages : []).slice(0, 200).map(m => ({ role: m.role, text: String(m.text || '').slice(0, 20000),
+    const messages = (Array.isArray(r && r.messages) ? r.messages : []).slice(0, 200).map(m => ({ role: m.role, text: String(m.text || ''),
       ...(m.ts ? { ts: m.ts } : {}), ...(m.meta && Array.isArray(m.meta.steps) && m.meta.steps.length ? { steps: m.meta.steps.slice(0, 200).map(x => ({ title: String(x.title || x.name || 'Step').slice(0, 200), status: x.status })) } : {}) }));
+    // Task services own their cursors. Budget by page, newest first, never
+    // quietly slicing each response to a fixed number of characters.
+    let room = PAGE_BYTES;
+    for (let i = messages.length - 1; i >= 0; --i) {
+      const m = messages[i], text = liveText(m.text, room);
+      if (text !== m.text || r.messages[i].meta?.historyPreview) m.preview = true;
+      m.text = text;
+      room -= Buffer.byteLength(text);
+    }
     return { messages, ...(r && typeof r.nextCursor === 'string' ? { nextCursor: r.nextCursor } : {}) };
   }
   /** Words for a running task (a provider's subagent), taken into its next step — where the provider offers it. */
@@ -718,6 +730,11 @@ export class Chat {
     if (!w) return;
     let o = this.observed.get(e.runId);
     if (!o) { if (e.type === 'run.end') return; o = { key: k, partial: '', thinking: '', seq: 0 }; this.observed.set(e.runId, o); }
+    const at = e.replace ? 0 : o.partial.length;
+    if (e.type === 'run.delta' && typeof e.text === 'string') {
+      e = { ...e, text: rememberText(o, e) };
+      if (!e.text && !e.replace && !e.thinking) return;
+    }
     const now = this.now();
     for (const [accountId, x] of w) {
       if (x.until < now) { w.delete(accountId); continue; }
@@ -725,13 +742,12 @@ export class Chat {
       try {
         if (e.type === 'run.delta') {
           // (pieces said where they start, like a run's own; a rewrite is all of it)
-          const at = e.replace ? 0 : o.partial.length, tat = o.thinking.length;
-          this.send(accountId, { ...frame, seq: o.seq, delta: { ...(e.text ? { text: e.text, at, ...(e.replace ? { replace: true } : {}) } : {}), ...(e.thinking ? { thinking: e.thinking, tat } : {}) } });
+          const tat = o.thinking.length;
+          this.send(accountId, { ...frame, seq: o.seq, delta: { ...(typeof e.text === 'string' ? { text: e.text, at, ...(e.replace ? { replace: true } : {}) } : {}), ...(e.thinking ? { thinking: e.thinking, tat } : {}) } });
         } else this.send(accountId, { ...frame, seq: o.seq + 1, event: pub({ ...e, ts: now, media: e.media && this.media ? this.media.view(x.agentId, x.sessionId, e.media) : undefined }) });
       } catch { /* the page catches up from the history */ }
     }
     if (e.type === 'run.delta') {
-      if (e.replace && typeof e.text === 'string') o.partial = e.text; else if (e.text) o.partial += e.text;
       if (e.thinking) o.thinking += e.thinking;
     } else o.seq += 1;
     // (what it asks there: answered by whoever watches the session, its connection's managers — answer())

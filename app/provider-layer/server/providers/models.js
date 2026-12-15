@@ -30,7 +30,7 @@ const MAX_OUT_TOKENS = 16000;
 const MAX_BODY = 2 * 1048576;   // a provider's answer bigger than this is not read
 const STREAM_IDLE_MS = 90000;   // a streamed answer with nothing new for this long has stalled
 const STREAM_MAX_MS = 600000;   // … and no answer streams longer than this
-const STREAM_TEXT_MAX = 100000; // characters of answer (and of reasoning) kept; past it the stream is cut
+const THINKING_MAX = 100000;   // auxiliary reasoning, separate from the reply body
 const THINKING = ['off', 'low', 'medium', 'high'];
 // Room for thinking on top of the answer's own: a model's reasoning counts against its output limit (Anthropic's
 // budget_tokens, OpenAI's max_completion_tokens, OpenRouter's max_tokens), so an answer given only its own room was cut
@@ -264,12 +264,13 @@ function streamed(p, r, ctx, t0) {
         const chunks = []; let size = 0;
         res.on('data', d => { size += d.length; if (size <= MAX_BODY) chunks.push(d); });
         res.on('end', () => {
+          if (size > MAX_BODY) return done(fail('provider_error', 'The model response was too large'));
           let j = null; try { j = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { /* not JSON */ }
           const ch = j && Array.isArray(j.choices) ? j.choices[0] : null;
           const parts = j && Array.isArray(j.content) ? j.content.filter(x => x && x.type === 'text').map(x => x.text) : null;
           const t = ch && ch.message && typeof ch.message.content === 'string' ? ch.message.content : parts ? parts.join('') : null;
           if (t === null) return done(j && j.error ? refusal({ status: Number(j.error.code) || 502, json: j, headers: res.headers }, 'The model provider') : fail('provider_error', 'The model provider answered without a message'));
-          text = t.slice(0, STREAM_TEXT_MAX); if (text) emit({ text });
+          text = t; if (text) emit({ text });
           if (j.model) model = j.model;
           finish = (ch && ch.finish_reason) || j.stop_reason || null;
           const u = j.usage || {};
@@ -279,10 +280,21 @@ function streamed(p, r, ctx, t0) {
         res.on('error', () => done(fail('network', 'The provider could not be reached')));
         return;
       }
-      let buf = '';
+      // Apply the same answer-byte budget as the JSON path, not a second
+      // character cutoff. Bound unfinished SSE lines as well as decoded text.
+      let buf = '', bytes = 0;
+      const overflow = () => { cut = true; done(null, result('length')); req.destroy(); };
       const piece = (k, v) => {
-        if (!v) return;
-        if (k === 'text') { if (text.length >= STREAM_TEXT_MAX) { cut = true; req.destroy(); return; } text += v; } else { if (thinking.length >= STREAM_TEXT_MAX) return; thinking += v; }
+        if (!v || settled || typeof v !== 'string') return;
+        if (k === 'text') {
+          bytes += Buffer.byteLength(v);
+          if (bytes > MAX_BODY) return overflow();
+          text += v;
+        } else {
+          if (thinking.length >= THINKING_MAX) return;
+          v = v.slice(0, THINKING_MAX - thinking.length);
+          thinking += v;
+        }
         emit({ [k]: v });
       };
       const line = l => {
@@ -312,7 +324,18 @@ function streamed(p, r, ctx, t0) {
         if (j.usage) { usage = { in: num(j.usage.prompt_tokens), out: num(j.usage.completion_tokens) }; if (num(j.usage.cost) !== null) costUsd = num(j.usage.cost); }
       };
       res.setEncoding('utf8');
-      res.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { line(buf.slice(0, i).replace(/\r$/, '')); buf = buf.slice(i + 1); if (settled) return; } });
+      res.on('data', d => {
+        if (settled) return;
+        buf += d;
+        let i;
+        while ((i = buf.indexOf('\n')) >= 0) {
+          if (i > MAX_BODY) return overflow();
+          line(buf.slice(0, i).replace(/\r$/, ''));
+          buf = buf.slice(i + 1);
+          if (settled) return;
+        }
+        if (buf.length > MAX_BODY) overflow();
+      });
       res.on('end', () => { if (buf) line(buf); if (refused && !text) done(fail('refused', 'The model declined to answer')); else done(null, result()); });
       res.on('error', () => done(null, result('interrupted')));
       res.on('close', () => { if (!settled) done(null, result(cut ? 'length' : 'interrupted')); });

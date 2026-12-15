@@ -7,6 +7,10 @@ export function historyKey(m, index = null) {
   return crypto.createHash('sha256').update(JSON.stringify([index, m.id, m.role, m.ts, m.meta?.turn, m.meta?.row, m.text])).digest('base64url').slice(0, 22);
 }
 
+// Budget whole messages, not characters within an answer. Always make progress
+// even if a single message is larger than the target page size.
+export const PAGE_BYTES = 5 * 1024 * 1024;
+
 // Providers exporting whole threads: page *after* translating turns; the exclusive
 // boundary is measured from the beginning, never relative to the moving tail.
 export function pageMessages(rows, page) {
@@ -16,8 +20,17 @@ export function pageMessages(rows, page) {
   if (before && (!rows[end] || historyKey(rows[end], end) !== before.key)) {
     return { messages: [], historyPage: { reset: true } };
   }
-  const start = Math.max(0, end - limit);
-  const messages = rows.slice(start, end).map((m, i) => ({ ...m, historyKey: historyKey(m, start + i) }));
+  let start = end, remaining = PAGE_BYTES;
+  const messages = [];
+  while (start && messages.length < limit) {
+    const row = rows[start - 1];
+    const m = { ...row, historyKey: historyKey(row, start - 1) };
+    remaining -= Buffer.byteLength(JSON.stringify(m));
+    if (messages.length && remaining < 0) break;
+    messages.push(m);
+    --start;
+  }
+  messages.reverse();
   return { messages, historyPage: { next: start ? { index: start, key: messages[0].historyKey } : null } };
 }
 

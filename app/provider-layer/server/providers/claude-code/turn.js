@@ -1,6 +1,7 @@
 // My Virtual Office. Copyright (c) 2026 My Virtual Office. Licensed under the GNU AGPL-3.0 (see LICENSE).
 // One SDK query per office turn, with a durable Claude session id. The account-scoped office transcript is the
 // history in the window: never enumerate a login's other terminal sessions or parse private Claude transcript files.
+import { replyNotice } from '../../chat/reply-text.js';
 import { randomUUID } from 'node:crypto';
 import { denied, eligible, fail, options } from './runtime.js';
 
@@ -101,7 +102,8 @@ export class Turn {
     const next = (this.separator || '') + s;
     this.separator = '';
     this.text += next;
-    for (let i = 0; i < next.length; i += 4000) this.emit({ type: 'run.delta', text: next.slice(i, i + 4000) });
+    // The shared event bus owns Unicode-safe packet boundaries.
+    this.emit({ type: 'run.delta', text: next });
   }
   accept(item) {
     const e = item.event, m = item.message;
@@ -114,6 +116,7 @@ export class Turn {
     } else if (item.type === 'assistant') {
       if (item.error) { this.problem = item.error; return; }
       this.model = m?.model || this.model;
+      this.preview = replyNotice(m);
       if (m?.usage) this.input = used(m.usage);
       for (const b of m?.content || []) {
         if (b.type === 'text' && b.text) {
@@ -133,7 +136,11 @@ export class Turn {
           rate_limit: 'Claude is rate limited. Try again later.', invalid_request: 'Claude rejected this request. Check the model and attachments.' }[this.problem];
         return this.finish('error', error || (item.subtype === 'error_max_turns' ? 'Claude Code reached the step limit.' : 'Claude Code returned an error. Check the connection and model.'));
       }
-      if (!this.text && item.result) this.delta(item.result);
+      // Some SDKs end a stream with only a result. Fill a missing suffix, but
+      // never append the same block twice or mix a different result into it.
+      if (item.result && (!this.text || (this.current && item.result.startsWith(this.current)))) {
+        this.delta(item.result.slice(this.current.length));
+      }
       const info = item.modelUsage?.[this.model] || Object.values(item.modelUsage || {})[0];
       this.emit({ type: 'usage.update', used: this.input || used(item.usage), ...(info?.contextWindow ? { size: info.contextWindow } : {}) });
       this.finish('ok', null, item);
@@ -155,7 +162,8 @@ export class Turn {
     try { this.query?.close(); } catch { /* already closed */ }
     this.done();
     const usage = item.usage;
-    this.emit({ type: 'run.end', status, text: this.text, ...(error ? { error } : {}),
+    const notice = replyNotice(item) || this.preview;
+    this.emit({ type: 'run.end', status, text: this.text, ...(notice ? { historyPreview: notice } : {}), ...(error ? { error } : {}),
       model: this.model, ...(this.effort ? { effort: this.effort } : {}), ms: Date.now() - this.started,
       ...(usage ? { tokensIn: count(usage.input_tokens), tokensOut: count(usage.output_tokens) } : {}),
       ...(Number.isFinite(item.total_cost_usd) ? { cost: Math.round(item.total_cost_usd * 1e6) } : {}) });

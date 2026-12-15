@@ -72,6 +72,19 @@ async function hostsFlow(graphics) {
     await page.waitForTimeout(1600);
     const live = await page.evaluate(() => { const s = window.VORadioStudio.studioItem(), v = window.VORadioOffice.studioLive(s); return { playing: v.playing, ticker: v.ticker, beams: v.beams, spin: v.spin }; });
     check(tag + 'the studio plays: ticker, beams for dance music, platters at the tempo', live.playing && /BLUE HOUR/.test(live.ticker) && live.beams && live.spin != null, JSON.stringify(live));
+    // before a song's first beat the beat count is below 0 for a moment: the studio still has its colours (no throw)
+    const early = await page.evaluate(() => {
+      const s = window.VORadioStudio.studioItem(), out = [];
+      try {
+        for (let back = 500; back <= 12000; back += 700) {
+          window.VORadioOffice._sim.setNow(() => Date.now() - back);
+          const v = window.VORadioOffice.studioLive(s);
+          out.push(!!(v && v.colors && v.colors.length && v.spin >= 0 && v.spin < 1));
+        }
+      } catch (e) { out.push('threw: ' + e.message); } finally { window.VORadioOffice._sim.setNow(null); }
+      return out;
+    });
+    check(tag + 'before the first beat (beat count below 0): colours and platters still fine', early.every((x) => x === true), JSON.stringify(early));
     i = await insp(page);
     const a0 = i.dancers.find((d) => d.id === 'a0');
     check(tag + 'a working agent only nods', a0 && a0.move === 'worknod' && a0.work, JSON.stringify(a0));

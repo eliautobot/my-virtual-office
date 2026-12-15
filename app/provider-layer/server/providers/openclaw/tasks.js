@@ -6,6 +6,7 @@
 // one agent: its scheduled jobs and command runs belong to no chat (2026-10-16, a real gateway: 2,435 of 2,669 tasks were
 // jobs with no session). The gateway announces every change (`task` events); those of an agent with a chat open on a page
 // go to the provider bus as session.task — marked `here` when the task is that chat's — at most a few a second per task.
+import { fullMessages } from './full-messages.js';
 import { historyOf } from './translate.js';
 
 const ACTIVE = ['queued', 'running'];
@@ -135,8 +136,9 @@ export class LinkTasks {
     const t = await this.mine(p);
     if (t.hasTranscript === false) return { messages: [] };
     if (t.source === 'session') {   // (a helper's session: its own chat history)
-      const r = await this.link.request('chat.history', { sessionKey: t.childSessionKey, agentId: t.agentId, limit: HISTORY_LIMIT });
-      return { messages: historyOf(r && r.messages) };
+      const query = { sessionKey: t.childSessionKey, agentId: t.agentId, limit: HISTORY_LIMIT };
+      const r = await this.link.request('chat.history', query);
+      return { messages: historyOf(await fullMessages(this.link, query, r)) };
     }
     const r = await this.link.request('tasks.history', { taskId: t.id, limit: HISTORY_LIMIT, ...(typeof p.cursor === 'string' && p.cursor ? { cursor: p.cursor.slice(0, 8192) } : {}) });
     return { messages: historyOf(r && r.messages), ...(r && typeof r.nextCursor === 'string' && r.nextCursor ? { nextCursor: r.nextCursor } : {}) };

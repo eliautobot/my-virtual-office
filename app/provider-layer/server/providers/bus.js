@@ -2,13 +2,14 @@
 // The normalized provider event bus (PLAN WP2.2; DECISIONS A8; the one lifecycle every provider feeds).
 // Every adapter, whatever it talks to, reports the same few events. Each event is rebuilt from a whitelist, so nothing a
 // provider sends beyond the listed fields (tokens, raw payloads) can travel further, and text is length-limited.
+import { liveText } from '../chat/reply-text.js';
 import { nativeOp as nativeHermes, nativeCall as callHermes, nativeResult as resultHermes } from './hermes/native.js';
 
 export const TEXT_MAX = 4000;
-export const ANSWER_MAX = 100000;   // a whole answer (run.end's text): a long reply with code is far more than TEXT_MAX
+export const ANSWER_MAX = 100000;   // reasoning, plans and task summaries, not the words of a chat reply
 const SHORT_MAX = 200;
 
-// A trailing '!' = required. s short string, t text, T a whole answer, n number, b boolean, e:a|b|c one of, l a short
+// A trailing '!' = required. s short string, t short text, T long auxiliary text, R reply, n number, b boolean, e:a|b|c one of, l a short
 // list of short strings (the choices an approval offers); Q an agent's questions, A their answers, P a plan's steps, K a
 // background task, W a browser tab a step left (its id, address and title), S the provider's session keys (each rebuilt
 // field by field, below), D a map of session keys to a short word (each its platform).
@@ -46,10 +47,10 @@ export const EVENT_SPEC = Object.freeze({
   'run.status': { runId: 's!', phase: 't' },
   // the answer as it is written (a piece of it; the client joins them) and, where the model shows it, its reasoning;
   // replace: the provider rewrote the answer so far — text is the whole of it
-  'run.delta': { runId: 's!', text: 't', thinking: 't', replace: 'b' },
+  'run.delta': { runId: 's!', text: 'R', thinking: 't', replace: 'b' },
   // … and what it took, where the adapter knows (model, effort, tokens, cost in millionths of a US$, ms, the reasoning
   // shown) and a short title for a new chat
-  'run.end': { runId: 's!', status: 'e:ok|error|stopped|interrupted!', error: 't', text: 'T', model: 's', effort: 's', tokensIn: 'n', tokensOut: 'n', cost: 'n', ms: 'n', thinking: 'T', title: 's', media: 'M', steered: 'b' },
+  'run.end': { runId: 's!', status: 'e:ok|error|stopped|interrupted!', error: 't', text: 'R', historyPreview: 'e:provider|limit|oversized|unavailable', model: 's', effort: 's', tokensIn: 'n', tokensOut: 'n', cost: 'n', ms: 'n', thinking: 'T', title: 's', media: 'M', steered: 'b' },
   // one step (a tool call), following the Agent Client Protocol's tool calls: its title and kind (the icon), its input (a
   // command, a path), its output as it comes (update text: a piece; replace: the whole so far), how it ended (exit code,
   // time, the folder it ran in). (The event's own kind is the provider's: a step's is toolKind, an approval's approvalKind.)
@@ -192,6 +193,14 @@ export function normalize(raw, now = Date.now()) {
       out[name] = op;
       continue;
     }
+    if (spec === 'R') {
+      if (raw[name] != null) {
+        const text = String(raw[name]);
+        out[name] = liveText(text);
+        if (out[name].length !== text.length) out.historyPreview = 'oversized';
+      }
+      continue;
+    }
     const v = coerce(name, spec, raw[name]);
     if (v !== undefined) out[name] = v;
   }
@@ -205,8 +214,22 @@ export class EventBus {
   /** Normalizes and delivers to every subscriber; one that throws never stops the others. Returns the event. */
   emit(raw) {
     const e = normalize(raw);
-    for (const fn of [...this.subs]) {
-      try { fn(e); } catch (err) { this.log?.error?.('[providers] an event subscriber failed:', err.message); }
+    const deliver = event => {
+      for (const fn of [...this.subs]) {
+        try { fn(event); } catch (err) { this.log?.error?.('[providers] an event subscriber failed:', err.message); }
+      }
+    };
+    // An adapter may send an entire snapshot as one delta. The frame limit is
+    // a packet size, not an answer limit. Replace once, append the rest in order.
+    if (e.type !== 'run.delta' || !(e.text?.length > TEXT_MAX)) deliver(e);
+    else {
+      const { text, replace, thinking, historyPreview, ...base } = e;
+      for (let at = 0, end; at < text.length; at = end) {
+        end = Math.min(at + TEXT_MAX, text.length);
+        if (end < text.length && text.codePointAt(end - 1) > 0xffff) --end;
+        deliver({ ...base, text: text.slice(at, end), ...(at === 0 && replace ? { replace } : {}),
+          ...(at === 0 && thinking ? { thinking } : {}), ...(end === text.length && historyPreview ? { historyPreview } : {}) });
+      }
     }
     return e;
   }

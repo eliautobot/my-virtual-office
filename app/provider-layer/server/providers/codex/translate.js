@@ -5,6 +5,7 @@
 // what the window's pickers, lists and cards show. Each rule follows how Codex's own clients read the same thing.
 // Nothing here talks to Codex.
 import path from 'node:path';
+import { replyNotice } from '../../chat/reply-text.js';
 import { splitMedia, mergeMedia } from '../media-lines.js';
 
 const OUT_MAX = 4000;
@@ -233,6 +234,7 @@ export class RunTranslator {
     if (t === 'agentMessage') {
       // (its final words win over what streamed)
       if (!this.messages.has(id)) { this.messages.set(id, ''); this.order.push(id); }
+      this.preview = replyNotice(item);
       const was = str(this.messages.get(id)), final = str(item.text);
       if (final && final !== was) {
         if (final.startsWith(was)) this.delta(id, final.slice(was.length));
@@ -271,6 +273,7 @@ export class RunTranslator {
     const s = str(turn.status);
     const status = s === 'interrupted' ? 'stopped' : s === 'failed' ? 'error' : 'ok';
     const error = status === 'error' ? (str(turn.error && turn.error.message) || this.lastError || 'Codex could not answer') : undefined;
+    this.preview = replyNotice(turn) || this.preview;
     this.end(status, { error, ms: Number.isFinite(turn.durationMs) ? turn.durationMs : undefined });
   }
   end(status, { error, ms } = {}) {
@@ -280,6 +283,7 @@ export class RunTranslator {
     const text = this.text() || (this.planText ? this.planText : '');
     const sm = splitMedia(text);
     const e = { type: 'run.end', status, text: sm.text, ms: ms ?? Date.now() - this.t0 };
+    if (this.preview) e.historyPreview = this.preview;
     if (sm.media.length) e.media = mergeMedia(sm.media);
     if (this.model) e.model = this.model;
     if (this.effort) e.effort = this.effort;
@@ -435,7 +439,12 @@ export function historyOf(turns) {
         close(); out.push(msg); open();
         continue;
       }
-      if (it.type === 'agentMessage') { if (str(it.text).trim()) texts.push(str(it.text).trim()); continue; }
+      if (it.type === 'agentMessage') {
+        if (str(it.text).trim()) texts.push(str(it.text).trim());
+        const notice = replyNotice(it) || replyNotice(turn);
+        if (notice) ans.meta.historyPreview = notice;
+        continue;
+      }
       if (it.type === 'reasoning') { const s = (Array.isArray(it.summary) ? it.summary : []).map(str).filter(Boolean).join('\n\n'); if (s) ans.meta.thinking += (ans.meta.thinking ? '\n\n' : '') + s; continue; }
       if (it.type === 'plan' && str(it.text)) { if (!items.some(x => x && x.type === 'agentMessage' && str(x.text).trim())) texts.push(str(it.text)); continue; }
       if (it.type === 'contextCompaction') { close(); out.push({ role: 'system', text: 'The conversation was compacted here.', ts: startTs, status: 'compaction' }); open(); continue; }

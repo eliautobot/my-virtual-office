@@ -10,6 +10,7 @@
 // - Hermes' requests to the client in a session with a run of ours (approvals, its clarify questions, masked prompts)
 //   become that run's approvals and questions; the person's answer is the response to that request (or, if the socket
 //   that brought it is gone, Hermes' approval.respond / request.answer).
+import { extendsPreview } from '../../chat/reply-text.js';
 import { pageMessages } from '../../chat/history-pages.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -419,15 +420,30 @@ export class LinkChat {
     // has it; an answer there that the store doesn't have yet is taken, in its place by row)
     let visible = null, rows = h && Array.isArray(h.messages) ? h.messages : [];
     const shown = rows.filter(m => m && m.active !== 0 && m.display_kind !== 'hidden' && (m.role === 'user' || m.role === 'assistant'));
-    if (rows.some(m => m && m.role === 'assistant' && m.display_kind === 'hidden' && !String(m.content || '').trim()) || (shown.length && shown.at(-1).role === 'user' && !running)) {
+    const needsRows = rows.some(m => m && m.role === 'assistant' && m.display_kind === 'hidden' && !String(m.content || '').trim()) ||
+      (shown.length && shown.at(-1).role === 'user' && !running);
+    const capped = shown.some(m => m.role === 'assistant' && m.truncated === true && Number.isSafeInteger(m.id));
+    if (needsRows || capped) {
       try {
         const sid = await this.liveFor(sessionKey, profile);
         const g = await this.link.request('session.history', { session_id: sid, profile }, { timeoutMs: 20000 });
         const live = (g && Array.isArray(g.messages) ? g.messages : []).filter(x => x && x.role === 'assistant' && Number.isFinite(x.row_id) && x.text);
         visible = new Map(live.map(x => [x.row_id, x]));
-        const ids = new Set(rows.map(m => Number(m.id)));
-        const extra = live.filter(x => !ids.has(x.row_id)).map(x => ({ id: x.row_id, role: 'assistant', content: x.text, reasoning: x.reasoning || null, timestamp: x.timestamp, active: 1 }));
-        if (extra.length) rows = [...rows, ...extra].sort((a, b) => Number(a.id) - Number(b.id));
+        // A flagged stored preview can use the same session's live row. Never
+        // infer identity from order or import extra rows just to repair text.
+        if (capped && (!g.session_id || g.session_id === sid) && (this.renamed.get(sessionKey) || sessionKey) === id) {
+          rows = rows.map(m => {
+            if (m?.role !== 'assistant' || m.truncated !== true || m.active === 0 || m.display_kind === 'hidden') return m;
+            const v = visible.get(m.id);
+            if (v?.truncated || typeof v?.text !== 'string' || typeof m.content !== 'string' || !extendsPreview(m.content, v.text)) return m;
+            return { ...m, content: v.text, truncated: false };
+          });
+        }
+        if (needsRows) {
+          const ids = new Set(rows.map(m => Number(m.id)));
+          const extra = live.filter(x => !ids.has(x.row_id)).map(x => ({ id: x.row_id, role: 'assistant', content: x.text, reasoning: x.reasoning || null, timestamp: x.timestamp, active: 1 }));
+          if (extra.length) rows = [...rows, ...extra].sort((a, b) => Number(a.id) - Number(b.id));
+        }
       } catch { /* the stored messages still show */ }
     }
     const used = this.usage.get(sessionKey) || null;

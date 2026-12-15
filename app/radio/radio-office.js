@@ -667,13 +667,14 @@
     var beat = g.beat, ph = g.phase, k = Math.max(0, 1 - ph * 3);               // the kick: on the beat, gone by a third
     var bass = g.known ? g.bass : 0.6, energy = g.known ? g.energy : 0.5;
     var colors = mood.colors;
-    if (mood.alt && !stillM) { var bar = Math.floor(beat / 4) % 3; colors = bar === 0 ? mood.colors : mood.alt[bar - 1]; }
+    // (the beat count can be below 0 for a moment, before the first beat of a song: wrap, never index past the list)
+    if (mood.alt && !stillM) { var bar = ((Math.floor(beat / 4) % 3) + 3) % 3; colors = bar === 0 ? mood.colors : mood.alt[bar - 1]; }
     var speaking = plan && plan.speakingId ? R.hosts[plan.speakingId] : null;
     var v = {
       playing: playing, onAir: onAir, still: stillM, taken: taken, accent: colors[0],
       pump: playing && !stillM ? k * Math.min(1, 0.3 + bass * 0.9) : 0,
       vu: playing ? [Math.min(1, energy * 0.8 + (stillM ? 0 : k * 0.25)), Math.min(1, energy * 0.75 + (stillM ? 0 : Math.max(0, 1 - ((ph + 0.5) % 1) * 3) * 0.25))] : [0, 0],
-      spin: playing && !stillM ? (beat / 2) % 1 : 0,
+      spin: playing && !stillM ? (((beat / 2) % 1) + 1) % 1 : 0,
       ticker: tickerText(), scroll: playing ? now() / 40 : 0,
       colors: colors, pools: playing, poolAlpha: playing ? (stillM ? 0.1 : 0.1 + 0.08 * k * (style === 'mellow' ? 0.3 : 1)) : 0,
       beams: playing && !stillM && (style === 'dance' || style === 'groove' || style === 'rock' || style === 'latin') && energy > 0.35,

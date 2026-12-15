@@ -3,6 +3,8 @@
 // OpenClaw 2026.9 sends them (tests/fixtures/openclaw/): a run's events become the provider bus's events, a session's
 // history becomes the chat window's messages, a session row and a model list become what its pickers and meter show.
 // Nothing here talks to the gateway.
+import { extendsPreview, replyNotice } from '../../chat/reply-text.js';
+import { isPreview } from './full-messages.js';
 import { splitMedia, mergeMedia, baseName, kindOfName } from '../media-lines.js';
 
 export { splitMedia, mergeMedia };
@@ -144,10 +146,17 @@ export class RunTranslator {
     }
     if (p.state === 'final' || p.state === 'aborted' || p.state === 'error') {
       const fin = p.message && p.message.content !== undefined ? mediaOf(p.message.content) : { text: '', media: [] };
-      const sm = fin.text ? fin : { ...splitMedia(this.text), media: mergeMedia(fin.media, splitMedia(this.text).media) };
+      let sm = fin;
+      if (!fin.text || (isPreview(p.message) && extendsPreview(fin.text, this.text))) {
+        const stream = splitMedia(this.text);
+        sm = { ...stream, media: mergeMedia(fin.media, stream.media) };
+      }
       const status = p.state === 'final' ? 'ok' : p.state === 'aborted' ? 'stopped' : 'error';
       const u = p.usage || (p.message && p.message.usage) || null;
       const e = { type: 'run.end', status, text: sm.text, ms: Date.now() - this.t0 };
+      const notice = replyNotice(p.message) || replyNotice(p);
+      if (notice) e.historyPreview = notice;
+      else if (isPreview(p.message) && sm === fin) e.historyPreview = 'unavailable';
       if (sm.media.length) e.media = sm.media;
       if (this.model) e.model = this.model;
       if (this.thinking) e.thinking = this.thinking;
@@ -306,11 +315,14 @@ export function historyOf(messages) {
     if (m.role === 'user') {
       close();
       const files = Array.isArray(m.content) ? m.content.filter(p => p && (p.type === 'image' || p.type === 'file')).map(p => ({ name: p.fileName || p.alt || (p.type === 'image' ? 'image' : 'file'), mime: p.mimeType || '' })) : [];
-      out.push({ role: 'user', text: textOf(m.content), ts: m.timestamp || null, ...(files.length ? { meta: { files } } : {}) });
+      const userMeta = { ...(files.length ? { files } : {}), ...(isPreview(m) ? { historyPreview: true } : {}) };
+      out.push({ role: 'user', text: textOf(m.content), ts: m.timestamp || null, ...(files.length || userMeta.historyPreview ? { meta: userMeta } : {}) });
       continue;
     }
     if (m.role === 'assistant') {
       if (!turn) turn = { role: 'assistant', text: '', ts: m.timestamp || null, meta: { steps: [], thinking: '', media: [] } };
+      const notice = replyNotice(m);
+      if (notice || isPreview(m)) turn.meta.historyPreview = notice || (m.historyPreview === 'oversized' ? 'oversized' : 'unavailable');
       for (const p of Array.isArray(m.content) ? m.content : [{ type: 'text', text: String(m.content || '') }]) {
         if (!p) continue;
         if (MEDIA_KINDS.has(p.type)) turn.meta.media = mergeMedia(turn.meta.media, mediaBlocks([p]));
