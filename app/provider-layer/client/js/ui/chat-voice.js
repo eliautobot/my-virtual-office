@@ -167,7 +167,7 @@ export function attach(host) {
 
   // ---------------------------------------------------------------------------------------------- read aloud
   function mark(id, on) {
-    const b = root.querySelector(`.cw-msg[data-id="${id}"] [data-a="speak"]`);
+    const b = root.querySelector(`.cw-msg[data-id="${CSS.escape(String(id))}"] [data-a="speak"]`);
     if (!b) return;
     b.classList.toggle('on', on); b.textContent = on ? '⏹' : '🔊';
     b.title = on ? 'Stop reading' : 'Read aloud'; b.setAttribute('aria-label', b.title);

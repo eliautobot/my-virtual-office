@@ -11,7 +11,7 @@ import re
 import time
 
 # ── closed sets ──────────────────────────────────────────────────────────
-PROVIDERS = frozenset({"openclaw", "hermes", "hermes-legacy", "codex", "claude-code", "opencode",
+PROVIDERS = frozenset({"openclaw", "hermes", "hermes-legacy", "mausbot", "codex", "claude-code", "opencode",
                        "antigravity", "builtin", "office"})
 NEEDS = frozenset({"approval", "question", "input"})
 NEED_OUTCOMES = frozenset({"answered", "expired", "cancelled", "gone"})

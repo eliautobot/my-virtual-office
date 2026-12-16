@@ -303,7 +303,7 @@ export class RunTranslator {
  * assistant's turn between two of the person's, its text, the reasoning it showed and every step it took (a tool call
  * with its result) — with what it took.
  */
-export function historyOf(messages) {
+export function historyOf(messages, { forkSessionId } = {}) {
   const out = [];
   let turn = null;
   const close = () => { if (turn) { if (turn.text || turn.meta.steps.length || turn.meta.thinking || turn.meta.media.length) out.push(tidy(turn)); turn = null; } };
@@ -316,7 +316,11 @@ export function historyOf(messages) {
       close();
       const files = Array.isArray(m.content) ? m.content.filter(p => p && (p.type === 'image' || p.type === 'file')).map(p => ({ name: p.fileName || p.alt || (p.type === 'image' ? 'image' : 'file'), mime: p.mimeType || '' })) : [];
       const userMeta = { ...(files.length ? { files } : {}), ...(isPreview(m) ? { historyPreview: true } : {}) };
-      out.push({ role: 'user', text: textOf(m.content), ts: m.timestamp || null, ...(files.length || userMeta.historyPreview ? { meta: userMeta } : {}) });
+      // OpenClaw cuts BEFORE a real user input. An assistant turn may combine many
+      // transcript entries and a pending projection is not a committed message.
+      const entryId = forkSessionId && forkInputId(m);
+      out.push({ role: 'user', text: textOf(m.content), ts: m.timestamp || null, ...(files.length || userMeta.historyPreview ? { meta: userMeta } : {}),
+        ...(entryId ? { forkPoint: { entryId, sessionId: forkSessionId } } : {}) });
       continue;
     }
     if (m.role === 'assistant') {
@@ -362,6 +366,12 @@ export function historyOf(messages) {
   }
   close();
   return out;
+}
+/** Native transcript identity only. Never infer from a row index, preview, text or run id. */
+export function forkInputId(m) {
+  const meta = m?.__openclaw, id = meta?.id;
+  return m?.role === 'user' && m.display !== false && meta?.kind !== 'pending-send' && !meta?.truncated &&
+    typeof id === 'string' && id.length > 0 && id.length <= 512 && !/[\s\u0000-\u001f\u007f]/.test(id) && !id.startsWith('pending:') ? id : null;
 }
 /** A step of the history: the tool, what it was given. */
 function stepOf(p) {

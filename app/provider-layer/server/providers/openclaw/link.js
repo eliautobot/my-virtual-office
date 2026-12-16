@@ -64,6 +64,20 @@ export function unknownParams(err, params) {
   if (!params || typeof params !== 'object' || !/invalid \S+ params/.test(msg)) return [];
   return [...msg.matchAll(/at root: unexpected property '([^']+)'/g)].map(m => m[1]).filter(k => Object.hasOwn(params, k));
 }
+// Only optional read projections can be omitted. An old catalog or subscription
+// can use its session key alone. Never learn a broader query for the next call,
+// and never retry a write with a missing target, mode or precondition.
+const optionalReadHint = (method, params, name) => {
+  switch (method) {
+    case 'models.list': return name === 'agentId' && !!params.sessionKey;
+    case 'sessions.messages.subscribe':
+      return !!params.key && ['agentId', 'includeApprovals', 'includeLiveToolOutput'].includes(name);
+    case 'sessions.messages.unsubscribe': return name === 'agentId' && !!params.key;
+    case 'chat.history': return ['inputRunIds', 'maxBytes'].includes(name);
+    case 'sessions.list': return ['includeDerivedTitles', 'includeLastMessage'].includes(name);
+    default: return false;
+  }
+};
 const without = (params, keys) => Object.fromEntries(Object.entries(params).filter(([k]) => !keys.has(k)));
 // (a gateway restarting — OpenClaw 2026.9 restarts itself to take some config changes — suspending or still starting
 //  refuses a request before running it: UNAVAILABLE, retryable, with a retryAfterMs; asked again once it is back)
@@ -266,7 +280,8 @@ export class GatewayLink {
     await this.whenConnected(opts.waitMs);
     if (!this.offers(method)) throw fail('unsupported', `This OpenClaw gateway does not offer ${method}`);
     const known = this.dropped.get(method);
-    let p = known && params && typeof params === 'object' ? without(params, known) : params;
+    let p = known && params && typeof params === 'object'
+      ? without(params, new Set([...known].filter(k => optionalReadHint(method, params, k)))) : params;
     const until = Date.now() + (opts.againMs ?? AGAIN_MS);
     for (let tries = 0; ; tries++) {
       try { return await this.client.request(method, p, opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : undefined); }
@@ -279,11 +294,11 @@ export class GatewayLink {
         }
         // (an older gateway refuses a parameter it does not know yet: asked again without it, remembered for the method)
         const extra = tries < 4 ? unknownParams(e, p) : [];
-        if (!extra.length) throw fail(e.gatewayCode || e.code || 'provider_error', String(e.message || e).slice(0, 400), { details: e.details });
+        if (!extra.length || !extra.every(k => optionalReadHint(method, p, k))) throw fail(e.gatewayCode || e.code || 'provider_error', String(e.message || e).slice(0, 400), { details: e.details });
         const set = this.dropped.get(method) || new Set();
         for (const k of extra) set.add(k);
         this.dropped.set(method, set);
-        p = without(p, set);
+        p = without(p, new Set(extra));
       }
     }
   }

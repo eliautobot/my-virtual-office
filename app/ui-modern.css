@@ -1730,6 +1730,7 @@ body.ui-office-editing .ui-edit-toolbar {
 .agent-pc-identity strong { overflow: hidden; color: var(--vo-accent); font: 700 12px/1.2 var(--vo-font-ui); text-overflow: ellipsis; white-space: nowrap; }
 .agent-pc-identity small { overflow: hidden; color: var(--vo-text-3); font: var(--vo-text-xs)/1.2 var(--vo-font-ui); text-overflow: ellipsis; white-space: nowrap; }
 .agent-pc-nav { display: grid; gap: 3px; padding: 8px; }
+.agent-pc-nav button[hidden] { display: none; }
 .agent-pc-nav button,
 .agent-pc-root-row,
 .agent-pc-connect {

@@ -23,7 +23,7 @@
 // the chat window as the provider's own app offers them (Codex: its /permissions presets and its Plan mode), set on its session
 export const CAPABILITIES = Object.freeze(['chat', 'sessions', 'models', 'effort', 'attachments', 'approvals', 'stop', 'taskProgress', 'presence', 'decisions', 'speak', 'listen',
   'agents', 'tools', 'context', 'questions', 'plan', 'commands', 'observe', 'settings', 'rewrite', 'media', 'queue', 'tasks', 'browser', 'phone', 'files',
-  'rewind', 'branch', 'titles', 'archive', 'native', 'search', 'computer', 'screen', 'permissions']);
+  'rewind', 'branch', 'titles', 'archive', 'projectInstructions', 'nativeProjects', 'native', 'search', 'computer', 'screen', 'permissions']);
 export const CONNECTION_KINDS = Object.freeze(['remote', 'host-process']);
 export const TRANSPORTS = Object.freeze(['network', 'process']);
 export const FIELD_TYPES = Object.freeze(['text', 'url', 'secret', 'select', 'number', 'path', 'boolean']);
@@ -141,7 +141,8 @@ export const BUILTIN_MANIFESTS = Object.freeze([
     // something (the server records each; the adapter takes only listed calls — ./openclaw/menu.js)
     id: 'openclaw', label: 'OpenClaw', transport: 'network', connectionKind: 'remote', live: true, hub: true, pairs: true, detect: ['ws://host.docker.internal:18789'],
     menu: 'openclaw', menuWrite: ['agents.create', 'agents.update', 'agents.delete', 'skills.update', 'plugins.setEnabled', 'cron.add', 'cron.update', 'cron.run', 'cron.remove',
-      'exec.approvals.set', 'exec.approval.resolve', 'exec.approval.grants.revoke', 'sessions.patch', 'sessions.delete', 'config.patch'],
+      'exec.approvals.set', 'exec.approval.resolve', 'plugin.approval.resolve', 'exec.approval.grants.revoke', 'session.saveFile', 'session.stopProcess',
+      'session.switchBranch', 'project.register', 'project.rename', 'project.move', 'profile.rename', 'sessions.patch', 'sessions.delete', 'config.patch'],
     official: 'OpenClaw Gateway WebSocket protocol v4 (documented), through OpenClaw\'s published client @openclaw/gateway-client',
     docs: 'https://docs.openclaw.ai/gateway/protocol',
     fields: [
@@ -161,11 +162,31 @@ export const BUILTIN_MANIFESTS = Object.freeze([
       f('deviceToken', 'Device token', 'secret', { system: true, perAddress: true }),
     ],
     capabilities: { chat: true, sessions: true, models: true, effort: true, attachments: true, approvals: true, stop: true, presence: true,
-      agents: true, tools: true, context: true, questions: true, plan: true, commands: true, observe: true, settings: true, rewrite: false, media: true, queue: true, tasks: true, browser: true, files: true,
+      agents: true, tools: true, context: true, questions: true, plan: true, commands: true, observe: true, settings: true, nativeProjects: true, branch: true, archive: true, titles: true, rewrite: false, media: true, queue: true, tasks: true, browser: true, files: true,
       computer: true },
     // computer: its agents' own computer, in their owner's PC (docs/features/agent-pc.md §4.1; ./openclaw/files.js) —
     // where its files are (each agent's workspace), the calls the adapter takes and which of them change something
     computer: { where: 'workspace', docs: true, ops: ['list', 'read', 'docs', 'doc', 'docSet'], writes: ['docSet'] },
+  },
+  {
+    // The paired server used by MausBot's app and its official MCP client. No CLI or model credentials here.
+    id: 'mausbot', label: 'MausBot', selfRevoke: true, transport: 'network', connectionKind: 'remote', live: true, pairs: true,
+    detect: ['http://host.docker.internal:8799'],
+    menu: 'mausbot', menuWrite: ['agents.create', 'agents.update', 'channels.create', 'channels.update', 'channels.send', 'automations.create', 'automations.update'],
+    official: 'OpenMausBot paired device HTTP API and event stream, as used by the official app and openmausbot mcp',
+    docs: 'https://github.com/milind-soni/OpenMausBot/blob/main/docs/mcp-server.md',
+    fields: [
+      f('url', 'MausBot address', 'url', { default: 'http://127.0.0.1:8799', required: true, originOnly: true, rePairWith: 'pairCode',
+        hint: 'Paste a pairing link to fill both fields, or use Find if MausBot runs here.' }),
+      f('pairCode', 'One-time pairing code', 'secret', { required: true, unlessSet: 'deviceToken', handoff: true,
+        hint: 'MausBot → Settings → Devices → Add a device → Computer. Copy the link or code and keep that screen open.' }),
+      f('access', 'Access', 'select', { options: ['full', 'chat'], default: 'full', labels: { full: 'Chat and management', chat: 'Chat only' },
+        hint: 'To manage bots, channels and automations, grant full access in MausBot too.' }),
+      f('deviceToken', 'MausBot device session', 'secret', { system: true, perAddress: true }),
+    ],
+    capabilities: { chat: true, agents: true, sessions: true, settings: true, presence: true, observe: true,
+      stop: true, tools: true, models: true, rewrite: false, effort: true, attachments: true, approvals: true,
+      questions: true, media: true, files: true, titles: true, archive: true, projectInstructions: true },
   },
   {
     // Agent Providers §9 (docs/features/agent-providers.md): the adapter is server/providers/hermes/. It connects to a

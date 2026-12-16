@@ -12,10 +12,9 @@
 //   the card closes here. A turn in a chat a page watches that isn't ours (another client's) is shown as it goes, its
 //   cards too: the person may answer from here as from Codex's own app.
 import { pageMessages } from '../../chat/history-pages.js';
-import crypto from 'node:crypto';
-import fs from 'node:fs/promises';
+import { mountedFiles, dropName, nativeBytes, fileEcho } from '../file-drop.js';
 import path from 'node:path';
-import { RunTranslator, approvalOf, decisionFor, questionsOf, answerFor, historyOf, sessionOf, isConversation, planOf, goalCard } from './translate.js';
+import { userTextOf, RunTranslator, approvalOf, decisionFor, questionsOf, answerFor, historyOf, sessionOf, isConversation, planOf, goalCard } from './translate.js';
 
 export const LAZY = '@new';
 const DOWN_GRACE_MS = 120000;        // a run whose connection is down this long is ended as interrupted
@@ -337,6 +336,7 @@ export class CodexChat {
     const runId = String(p.runId);
     const text = String(p.input || '');
     const command = /^\/(compact|review)\b\s*([\s\S]*)$/.exec(text.trim());
+    if (command && p.attachments?.length) throw fail('attachment_refused','Codex commands do not take attachments. Send a regular message with the files.');
     if (!threadId) {
       const r = await l.request('thread/start', { ...(where.cwd ? { cwd: where.cwd } : {}), ...(where.projectId ? { projectId: where.projectId } : {}),
         ...(p.model ? { model: String(p.model) } : {}), ...(await this.permissionParams(p.permissions)), serviceName: 'My Virtual Office' });
@@ -352,6 +352,7 @@ export class CodexChat {
     if (p.effort) r.tr.effort = String(p.effort);
     this.runs.set(runId, r);
     // (the run begins here, before anything Codex answers — its first steps may come before turn/start's own answer)
+    let delivery, echo;
     let started = false;
     const begin = () => { if (!started) { started = true; this.emit({ ...base, type: 'run.start', ...(text ? { input: text } : {}) }); } };
     try {
@@ -368,7 +369,9 @@ export class CodexChat {
         }
         return { runId, sessionKey: threadId };
       }
-      const input = await this.inputOf(threadId, text, p.attachments || []);
+      const counts = {native:0,shared:0};
+      const input = await this.inputOf(threadId, text, p.attachments || [],p.canStageFiles,counts);
+      if (counts.native+counts.shared) { delivery=counts; echo=fileEcho(userTextOf(input)); }
       if (running && p.queue === 'redirect') {
         // (into the running turn: it takes the words at its next step — the turn answers them; this message's run ends empty)
         await l.request('turn/steer', { threadId, expectedTurnId: running, input, clientUserMessageId: runId });
@@ -382,7 +385,7 @@ export class CodexChat {
         await l.request('thread/queue/add', { threadId, input, clientUserMessageId: runId });
         r.queued = true;
         begin();
-        return { runId, sessionKey: threadId };
+        return { runId, sessionKey: threadId, queued:true };
       }
       // (an edit, a checkpoint gone back to, an answer written again: Codex's thread rewound to before that turn, then this)
       if (Number.isInteger(p.rewind) && p.rewind >= 0) {
@@ -393,12 +396,13 @@ export class CodexChat {
       begin();
       const out = await l.request('turn/start', { threadId, input, clientUserMessageId: runId, ...prefs });
       if (out && out.turn && out.turn.id) this.bindTurn(runId, String(out.turn.id));
+      else if (delivery) throw fail('run_uncertain','Codex did not confirm this turn. Check the conversation before sending again.');
     } catch (e) {
       // (begun but not taken: it ends here with Codex's reason — the window shows it, nothing waits)
       if (started && !r.ended) { this.finishRun(r, { type: 'run.end', status: 'error', error: String(e.message || e).slice(0, 400) }); throw e; }
       this.drop(r); throw e;
     }
-    return { runId, sessionKey: threadId };
+    return { runId, sessionKey: threadId, ...(delivery ? {fileDelivery:delivery,fileEcho:echo} : {}) };
   }
   /** What a turn carries beyond its words: the chat's model, thinking level, permissions and mode where they changed. */
   async turnPrefs(threadId, p) {
@@ -421,23 +425,45 @@ export class CodexChat {
    * written next to Codex (its own file service: on that machine, wherever it is) and given as a picture (localImage) or
    * named as a file it may read (mention, as @file in its app).
    */
-  async inputOf(threadId, text, files) {
+  async inputOf(threadId, text, files, canStageFiles=false, counts={}) {
     const input = [];
     if (text) input.push({ type: 'text', text, text_elements: [] });
     const skills = await this.skillsIn(threadId, text);
     for (const s of skills) input.push({ type: 'skill', name: s.name, path: s.path });
     if (files.length) {
-      const home = (this.link.info && this.link.info.codexHome) || null;
-      if (!home) throw fail('attachment_refused', 'Codex did not say where it keeps its files; attachments can\'t be sent.');
-      const dir = path.posix.join(home.replace(/\\/g, '/'), 'tmp', 'my-virtual-office', threadId);
-      await this.link.request('fs/createDirectory', { path: dir, recursive: true }).catch(() => {});
-      for (const f of files.slice(0, 10)) {
-        const buf = await fs.readFile(f.path);
-        const name = `${crypto.randomBytes(4).toString('hex')}-${String(f.name || 'file').replace(/[^\w.-]+/g, '_').slice(0, 80)}`;
-        const at = path.posix.join(dir, name);
-        await this.link.request('fs/writeFile', { path: at, dataBase64: buf.toString('base64') }, { timeoutMs: 120000 });
-        input.push(IMAGE.test(f.mime || '') ? { type: 'localImage', path: at } : { type: 'mention', name: String(f.name || name), path: at });
+      if (!/^[a-z0-9_-]{1,200}$/i.test(threadId)) throw fail('attachment_refused','Codex did not provide a usable thread for files.');
+      const link=this.link, frame=45*1048576, generation=link.gen;
+      const large=files.filter(f=>f.size>frame);
+      const check=async entry=>{
+        const m=await link.request('fs/getMetadata',{path:entry.path});
+        return generation===link.gen && m?.isDirectory===false && m.isFile===true && m.isSymlink===false && m.sizeBytes===entry.size;
+      };
+      const staged=await mountedFiles({files:large,canStageFiles,local:link.config?.mode==='local',
+        prove:async ({path,secret})=>{
+          const r=await link.request('fs/readFile',{path});
+          return generation===link.gen && r?.dataBase64===Buffer.from(secret).toString('base64');
+        },
+        verify:async entries=>(await Promise.all(entries.map(check))).every(Boolean)});
+      const home=link.info?.codexHome;
+      const dir=home && path.posix.join(home.replaceAll('\\','/'),'tmp','my-virtual-office',threadId);
+      if (large.length!==files.length) {
+        if (!dir) throw fail('attachment_refused','Codex did not provide a file destination.');
+        await link.request('fs/createDirectory',{path:dir,recursive:true});
       }
+      for (const f of files) {
+        let at;
+        if (f.size>frame) at=staged.shift().path;
+        else {
+          const buf=await nativeBytes(f,frame);
+          at=path.posix.join(dir,dropName(f));
+          if (generation!==link.gen) throw fail('attachment_refused','Codex reconnected. Please send the file again.');
+          await link.request('fs/writeFile',{path:at,dataBase64:buf.toString('base64')},{timeoutMs:120000});
+          if (!await check({path:at,size:f.size})) throw fail('attachment_refused','Codex did not confirm the file size. No turn was sent.');
+        }
+        input.push(IMAGE.test(f.mime || '') && f.size<=frame ? { type:'localImage',path:at } : { type:'mention',name:String(f.name || 'file'),path:at });
+      }
+      counts.native=files.length-large.length;
+      counts.shared=large.length;
     }
     return input;
   }

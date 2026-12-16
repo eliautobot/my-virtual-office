@@ -124,6 +124,9 @@
 @media (max-width: 760px) {
   .ap { width: 100vw; height: calc(100dvh - var(--topbar-height, 44px)); border-radius: 0; border: 0; }
   .ap-main { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+  /* The built-in providers participate in the same single-row strip as the paired devices. */
+  .ap-side .ap-hapi { flex: none; flex-direction: row; align-items: stretch; margin: 0; padding: 0; border: 0; }
+  .ap-side .ap-hapi-t { display: none; }
   .ap-side { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); }
   .ap-prov { flex: none; }
   .ap-add { flex: none; margin-top: 0; white-space: nowrap; }   /* (VO) one line at the strip's end */
@@ -223,3 +226,12 @@
 .op-bar > i { display: block; height: 100%; background: var(--ac); }
 .op-code { font: 600 1.5rem/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .12em; margin: 6px 0; }
 .ap-card .op-err, .ap-card.op-err { color: var(--bad); }
+
+/* Shared MausBot channel messages stay within the provider pane even on narrow phones. */
+.maus-feed { max-height: 38vh; overflow: auto; overflow-wrap: anywhere; }
+.maus-feed .ap-card > div { white-space: pre-wrap; }
+.ap-form.ap-mausbot .ap-fields { display: grid; gap: 10px; min-width: 0; }
+@media (min-width: 950px) {
+  .ap-form.ap-mausbot { grid-template-columns: 1fr 1fr; }
+  .ap-form.ap-mausbot > :not(label) { grid-column: 1 / -1; }
+}

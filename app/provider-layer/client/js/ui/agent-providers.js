@@ -29,7 +29,7 @@ const stateOf = p => (p.enabled ? (p.status && STATE[p.status.state] ? p.status.
 export function removeTexts(p, k, full) {
   const label = p.label, device = !!(k.pairs && p.paired);
   return {
-    note: `Its agents leave the chat window; their chats here are kept.${device && !full ? ' Its device stays listed in the provider until you revoke it there.' : ''}`,
+    note: `Its agents leave the chat window; their chats here are kept.${device && !full && !k.selfRevoke ? ' Its device stays listed in the provider until you revoke it there.' : ''}`,
     toast: r => (k.pairs && r && r.unpaired ? `Removed "${label}" and took it off the provider's devices`
       : device ? `Removed "${label}". Its device is still listed in the provider: revoke it there (${k.label}: its list of devices) if you won't use it again.`
         : `Removed "${label}"`),
@@ -106,12 +106,19 @@ function onFrame(m) {
 // ------------------------------------------------------------------ the window
 /** target: a connection's id, or { id } / { kind, connection } (a kind the layer connects: that connection or its
  *  first one, else adding one; a provider built into the office: its settings page), or nothing (where it was). */
+function leaveDraft() {
+  if (W?.el.querySelector('.oc-editor[data-busy="true"]')) return false;
+  if (W?.el.querySelector('.oc-editor[data-dirty="true"]')) return window.confirm('Discard unsaved file edits?');
+  if (!W?.el.querySelector('.oc-settings[data-dirty="true"]')) return true;
+  return window.confirm('Discard unsaved OpenClaw changes?');
+}
 export async function open(target = null) {
+  if (W && !leaveDraft()) return;
   if (!may()) { app.toast?.('Sign in to connect agent providers', 'bad'); return; }
   if (!W) {
     const el = (document.getElementById('ui') || document.body).appendChild(h(`<div class="modal-back ap-back"><div class="ap panel" role="dialog" aria-modal="true" aria-label="Agent Providers" tabindex="-1">
       <div class="ap-head"><span class="ap-mark" aria-hidden="true">🧩</span><div class="ap-id"><span class="ap-kicker">Agent Providers</span><h2>Your agent platforms</h2>
-        <div class="ap-sub">Connect OpenClaw, Hermes, Codex or Claude Code. Manage existing desks and built-in providers here.</div></div>
+        <div class="ap-sub">Connect OpenClaw, Hermes, MausBot, Codex or Claude Code. Manage existing desks and built-in providers here.</div></div>
         <span class="spacer"></span><button type="button" class="btn icon ap-x" title="Close (Esc)" aria-label="Close">✕</button></div>
       <div class="ap-main"><nav class="ap-side" aria-label="Providers"></nav><section class="ap-pane" aria-live="polite"></section>
         <button type="button" class="ap-more l" tabindex="-1" aria-hidden="true" title="More providers">‹</button><button type="button" class="ap-more r" tabindex="-1" aria-hidden="true" title="More providers">›</button></div></div></div>`));
@@ -243,6 +250,7 @@ function keepFolds(root, draw) {
  *  the office's page, when it opened by itself: nothing). */
 export function close(opts) {
   if (!W) return;
+  if (opts?.restore && !leaveDraft()) return;
   const back = W.back;
   W.ro?.disconnect(); W.el.remove(); W = null;
   document.removeEventListener('keydown', onDocKey);
@@ -260,6 +268,15 @@ function paint() {
   if (!W) return;
   paintSide();
   const pane = W.el.querySelector('.ap-pane');
+  const active = W.view === 'provider' && D.providers.find(x => x.id === W.sel);
+  const native = active && active.kind === 'openclaw' && active.level === 'manage';
+  const dirty = pane.querySelector('.oc-settings[data-dirty="true"],.oc-editor[data-dirty="true"]');
+  if (native && dirty && stateOf(active) !== 'connected') {
+    pane.classList.add('oc-disconnected');
+    return;
+  }
+  pane.classList.remove('oc-disconnected');
+  pane.classList.toggle('oc-console', !!native && stateOf(active) === 'connected');
   if (W.view === 'office') { if (!pane.querySelector(`.ap-office-page[data-builtin="${CSS.escape(W.office)}"]`)) paintOffice(pane); return; }
   if (W.view === 'hapi') {
     const q = D.hapi.find(x => x.id === W.hapi);
@@ -281,22 +298,39 @@ function paint() {
     if (menu) paintTabs(pane, p, menu);
     const body = pane.querySelector('.ap-tabbody');
     if (W.tab === 'connection') body.innerHTML = providerHtml(p);
-    else loadMenu(menu).then(mod => mod.render(W.tab, body, ctxFor(p)), e => { body.innerHTML = `<p class="hint bad">${esc(e.message)}</p>`; });
+    else loadMenu(menu).then(mod => {
+      if (W && body.isConnected && p.id === W.sel) return mod.render(W.tab, body, ctxFor(p));
+    }, e => { body.innerHTML = `<p class="hint bad">${esc(e.message)}</p>`; });
   });
 }
 /** The provider's tabs: its connection, then its sub-menu's pages. */
 function paintTabs(pane, p, menu) {
   const bar = pane.querySelector('.ap-tabs');
   if (!bar) return;
+  if (!W || !bar.isConnected || W.sel !== p.id) return;
   const mod = W.menus.get(menu);
   const tabs = [{ id: 'connection', label: 'Connection', icon: '🔌' }, ...(mod ? mod.TABS : [])];
-  bar.innerHTML = tabs.map(t => `<button type="button" class="btn tab${W.tab === t.id ? ' on' : ''}" role="tab" data-tab="${esc(t.id)}"><span aria-hidden="true">${esc(t.icon)}</span> ${esc(t.label)}</button>`).join('');
+  if (menu === 'openclaw') {
+    tabs[0].group = 'Gateway';
+    const scroll = bar.scrollTop;
+    bar.setAttribute('aria-label', 'OpenClaw sections');
+    bar.innerHTML = `<div class="oc-brand"><strong>OpenClaw</strong><small>${esc(p.label)}</small></div>
+      <select class="input oc-jump" aria-label="OpenClaw section">${tabs.map(t => `<option value="${t.id}"${W.tab === t.id ? ' selected' : ''}>${esc(t.label)}</option>`).join('')}</select>
+      ${tabs.map((t,i) => `${tabs[i-1]?.group !== t.group ? `<small class="oc-group">${esc(t.group)}</small>` : ''}
+      <button type="button" class="btn tab${W.tab === t.id ? ' on' : ''}" role="tab" aria-selected="${W.tab === t.id}" data-tab="${t.id}">${esc(t.label)}</button>`).join('')}`;
+    bar.scrollTop = scroll;
+    bar.querySelector('select').onchange = e => {
+      bar.querySelector(`[data-tab="${e.target.value}"]`)?.click();
+      if (W) e.target.value = W.tab;
+    };
+  } else bar.innerHTML = tabs.map(t => `<button type="button" class="btn tab${W.tab === t.id ? ' on' : ''}" role="tab" data-tab="${esc(t.id)}"><span aria-hidden="true">${esc(t.icon)}</span> ${esc(t.label)}</button>`).join('');
   if (!mod) loadMenu(menu).then(() => paintTabs(pane, p, menu), () => {});
 }
 async function loadMenu(name) {
   if (!/^[a-z][a-z0-9-]{0,40}$/.test(name)) throw new Error('No such sub-menu');
-  if (!W.menus.has(name)) W.menus.set(name, await import(`./providers/${name}.js`));
-  return W.menus.get(name);
+  const menus = W.menus;
+  if (!menus.has(name)) menus.set(name, name === 'openclaw' ? await import('./providers/openclaw.js') : await import(`./providers/${name}.js`));
+  return menus.get(name);
 }
 /** What a sub-menu's page may do: call its provider (through the server), ask the person's OK for a change, tell them
  *  how it went, open the chat with one of the provider's agents. */
@@ -314,11 +348,26 @@ function ctxFor(p) {
   };
   return {
     call,
-    confirm: confirmChange,
+    access: p.config?.access === 'chat' ? 'chat' : 'full',
+    gateway: p.status?.gateway, connectionLabel: p.label,
+    navigate: tab => { if (W?.sel === p.id) W.el.querySelector(`.ap-tabs [data-tab="${tab}"]`)?.click(); },
+    confirm: opts => W?.sel === p.id ? confirmChange(opts) : Promise.resolve(false),
     toast: (m, kind = '') => app.toast?.(m, kind, kind === 'bad' ? 6000 : 3000),
     openChat: async (nativeId, sessionKey = null) => {
-      const a = (p.agents || []).find(x => x.nativeId === nativeId);
+      let a = (p.agents || []).find(x => x.nativeId === nativeId);
+      if (!a) {
+        try {
+          const updated = await post('/api/agent-providers/sync', { id: p.id });
+          Object.assign(p, updated);
+          a = (p.agents || []).find(x => x.nativeId === nativeId);
+        } catch { /* give the person a retry below */ }
+      }
       if (!a) return app.toast?.('That agent is not in the chat yet: List its agents again on the Connection tab', 'bad');
+      if (p.kind === 'openclaw' && sessionKey) {
+        if (!app.chat) return app.toast?.('The chat window is unavailable. Please reload.', 'bad');
+        close();
+        return app.chat.open(a.id, { session: { nativeKey: sessionKey } });
+      }
       let session = null;
       if (sessionKey) { try { session = ((await getJSON(`/api/chat/recent?agent=${a.id}`)).sessions || []).find(x => x.key === sessionKey)?.id || null; } catch { /* its latest */ } }
       close();
@@ -415,6 +464,8 @@ function providerHtml(p) {
         ${st.requestId ? `<p class="hint">Approve it in OpenClaw's Control UI → Devices, or on the gateway's machine run:</p>
           <div class="ap-cmd"><code>openclaw devices approve ${esc(st.requestId)}</code><button type="button" class="btn small ap-copy" data-copy="openclaw devices approve ${esc(st.requestId)}">Copy</button></div>` : `<p class="hint">${esc(st.fix || '')}</p>`}
         <p class="hint">It connects by itself as soon as it is approved.</p></div>`
+    : s === 'connected' && st.code === 'scope_limited' && k.id === 'mausbot'
+      ? '<div class="ap-card wait">This device can chat. To manage the workspace, pair again with full access in MausBot.</div>'
     : s === 'error' ? `<div class="ap-card bad"><h4>⚠️ ${esc(st.detail || 'Something is wrong')}</h4>${st.fix ? `<p>${esc(st.fix)}</p>` : ''}
         ${mgr && /^(repair_needed|not_configured|AUTH_|auth_rejected|signin_needed|bad_credentials|signin_engaged)/.test(st.code || '') ? '<div class="row"><button type="button" class="btn small primary ap-edit">Enter the credentials</button></div>' : ''}
         ${mgr && k.statusActions && st.code && k.statusActions[st.code] ? `<div class="row"><button type="button" class="btn small ap-status-act" data-code="${esc(st.code)}">${esc(k.statusActions[st.code].label)}</button></div>` : ''}</div>`
@@ -450,6 +501,7 @@ function addressOf(cfg) {
 }
 function signsIn(k, p, cfg) {
   if (k.id === 'claude-code') return 'Anthropic API key';
+  if (k.id === 'mausbot') return p.paired ? 'Paired device · revoke in MausBot → Settings → Devices' : 'One-time pairing code';
   if (k.pairs) return p.paired ? 'As a paired device, with its own key' : 'With the gateway\'s token, to pair';
   if (!(k.fields || []).some(f => f.key === 'auth')) return cfg.mode === 'ssh' ? 'With an SSH key, the computer\'s host key checked' : cfg.mode === 'websocket' ? 'With the app server\'s capability token' : cfg.mode === 'local' ? 'As this computer\'s user' : '';
   const how = labelOf(k, 'auth', cfg.auth) || '';
@@ -478,6 +530,34 @@ function paintForm(pane) {
     <div class="row end">${edit || D.providers.length ? '<button type="button" class="btn ap-cancel">Cancel</button>' : ''}<button class="btn primary" type="submit"${k.setup && !edit ? ' disabled' : ''}>${edit ? 'Save' : `Connect ${esc(k.label)}`}</button></div>
   </form>`;
   showFields(pane);
+  if (k.id === 'mausbot') {
+    // Keep the credential out of the ordinary (unsealed) address field, including when pasting a full pairing link.
+    const url = pane.querySelector('#apf-url'), code = pane.querySelector('#apf-pairCode');
+    pane.querySelector('form').classList.add('ap-mausbot');
+    const assign = pair => {
+      url.value = pair.url;
+      code.value = pair.code;
+      code.focus();
+    };
+    for (const input of [url, code]) input.addEventListener('input', () => {
+      const pair = mausPairLink(input.value);
+      if (pair) assign(pair);
+    });
+    for (const input of [url, code]) input.addEventListener('paste', e => {
+      const pair = mausPairLink(e.clipboardData?.getData('text/plain'));
+      if (!pair) return;
+      e.preventDefault();
+      assign(pair);
+    });
+  }
+}
+export function mausPairLink(value) {
+  try {
+    const u = new URL(String(value).trim());
+    if (!/^https?:$/.test(u.protocol) || u.username || u.password || !/^\/pair\/?$/.test(u.pathname) || u.search) return null;
+    const code = new URLSearchParams(u.hash.slice(1)).get('code');
+    return code ? { url: u.origin, code } : null;
+  } catch { return null; }
 }
 function fieldHtml(f, edit) {
   const v = edit && edit.config ? edit.config[f.key] : undefined, id = `apf-${f.key}`;
@@ -522,6 +602,7 @@ const err = m => { const e = W && W.el.querySelector('.ap-pane .err'); if (e) { 
 async function onClick(e) {
   if (!W) return;   // (its close button closed it before this click reached the window)
   const t = e.target;
+  if (t.closest('.ap-side .ap-prov, .ap-hapi-row, .ap-builtin-row, .ap-tabs [data-tab], .ap-add, .ap-edit') && !leaveDraft()) return;
   const more = t.closest('.ap-more');
   if (more) { const side = W.el.querySelector('.ap-side'); side.scrollBy({ left: (more.classList.contains('l') ? -0.75 : 0.75) * side.clientWidth, behavior: 'smooth' }); return; }
   const hapi = t.closest('.ap-hapi-row');

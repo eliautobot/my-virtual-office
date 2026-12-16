@@ -1,0 +1,103 @@
+/* My Virtual Office. Copyright (c) 2026 My Virtual Office. Licensed under the GNU AGPL-3.0 (see LICENSE).
+   The gateway editor responds to the width of its provider pane, not the size of the office. */
+.oc-settings {
+  --ocs-accent: color-mix(in srgb, #14b8a6 65%, var(--text));
+  --ocs-tint: color-mix(in srgb, #14b8a6 11%, var(--panel-strong));
+  --ocs-edge: color-mix(in srgb, #14b8a6 46%, var(--line));
+  container: oc-settings / inline-size; min-width: 0; color: var(--text); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere;
+}
+.oc-settings *, .oc-settings *::before, .oc-settings *::after { box-sizing: border-box; }
+.oc-settings :is(h3, h4, h5, p) { margin: 0; }
+.oc-settings h3 { font-size: 17px; letter-spacing: -.025em; }
+.oc-settings h4 { font-size: 15px; }
+.oc-settings small, .oc-settings p { color: var(--dim); font-size: 12px; }
+.oc-settings a { color: var(--ocs-accent); }
+.oc-settings [hidden], .oc-settings .ocs-notice:empty, .oc-settings .ocs-message:empty, .oc-settings small:empty { display: none; }
+.oc-settings :is(button, input, select, textarea) {
+  font: inherit; line-height: 1.35; border: 1px solid var(--line-2); border-radius: 8px; color: var(--text);
+  background: var(--field); margin: 0; padding: 7px 10px; min-width: 0; min-height: 33px; width: 100%;
+}
+.oc-settings :is(input, textarea)::placeholder { color: var(--dim); opacity: .85; }
+.oc-settings :is(input, select, textarea, button):focus-visible { outline: 2px solid var(--ocs-accent); outline-offset: 2px; }
+.oc-settings textarea { resize: vertical; font-family: var(--mono, monospace); font-size: 12px; }
+.oc-settings button { width: auto; cursor: pointer; background: var(--btn); font-size: 12px; font-weight: 600; }
+.oc-settings button:hover:not(:disabled) { background: var(--btn-hover); border-color: var(--ocs-edge); }
+.oc-settings :disabled { opacity: .62; cursor: not-allowed; }
+.oc-settings[aria-busy="true"] { opacity: .78; }
+.oc-settings .ocs-header, .oc-settings .ocs-tools, .oc-settings .ocs-title, .oc-settings .ocs-save, .oc-settings .ocs-add {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.oc-settings .ocs-header { margin: 12px 0; }
+.oc-settings .ocs-header button, .oc-settings .ocs-add button { flex-shrink: 0; white-space: nowrap; }
+.oc-settings .ocs-notice, .oc-settings .ocs-message {
+  background: var(--bg2); border-left: 3px solid var(--warn); border-radius: 6px; margin: 10px 0; padding: 9px 12px; font-size: 12px;
+}
+.oc-settings .ocs-message[data-tone="bad"] { border-color: var(--bad); background: var(--bad-soft); }
+.oc-settings .ocs-message[data-tone="good"] { border-color: var(--ocs-accent); background: var(--ocs-tint); }
+.oc-settings .ocs-tools { position: sticky; top: -16px; z-index: 2; padding: 9px 0; background: var(--panel-strong); }
+.oc-settings .ocs-tools select { width: auto; flex-shrink: 0; }
+.oc-settings .ocs-body { display: grid; grid-template-columns: clamp(150px, 22%, 218px) minmax(0, 1fr); gap: 18px; margin-top: 6px; }
+.oc-settings aside { min-width: 0; }
+.oc-settings nav {
+  position: sticky; top: 42px; max-height: min(56dvh, 580px); overflow: auto; scrollbar-width: thin;
+  padding: 0 8px 8px 0; border-right: 1px solid var(--line);
+}
+.oc-settings nav h5 { color: var(--dim); margin: 17px 8px 5px; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
+.oc-settings nav button {
+  display: block; background: transparent; width: 100%; text-align: left; padding: 6px 8px; min-height: 30px; margin: 1px 0;
+  border-color: transparent; font-weight: 500; color: var(--dim); white-space: normal;
+}
+.oc-settings nav button[aria-current="true"] { background: var(--ocs-tint); border-color: var(--ocs-edge); font-weight: 650; color: var(--text); }
+.oc-settings .ocs-sections { display: none; }
+.oc-settings .ocs-title { min-height: 33px; }
+.oc-settings .ocs-title small { padding-left: 4px; font-weight: 400; }
+.oc-settings .ocs-list > p { margin: 2px 0 13px; }
+.oc-settings .ocs-item {
+  display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) minmax(170px, 38%); padding: 15px 0;
+  border-top: 1px solid var(--line); align-items: start;
+}
+.oc-settings .ocs-item[data-changed="true"] { padding-inline: 12px; border-radius: 8px; background: var(--ocs-tint); border-color: var(--ocs-edge); }
+.oc-settings .ocs-item.ocs-wide { grid-template-columns: minmax(0, 1fr); }
+.oc-settings .ocs-info strong { font-size: 13px; font-weight: 620; }
+.oc-settings .ocs-info code { display: block; background: none; color: var(--dim); font: 11px/1.5 var(--mono, monospace); margin-top: 2px; padding: 0; }
+.oc-settings .ocs-help { margin-top: 6px; color: var(--dim); font-size: 12px; }
+.oc-settings .ocs-tag { display: inline-block; margin-left: 6px; font-size: 10px; line-height: 16px; padding: 1px 6px; background: var(--bg2); border-radius: 6px; color: var(--dim); }
+.oc-settings .ocs-control { min-width: 0; }
+.oc-settings .ocs-control small { display: block; margin-top: 4px; font-size: 11px; }
+.oc-settings .ocs-switch { display: flex; gap: 8px; align-items: center; justify-content: flex-end; cursor: pointer; min-height: 32px; font-size: 12px; color: var(--dim); }
+.oc-settings .ocs-switch input {
+  appearance: none; border-radius: 99px; width: 38px; min-height: 22px; height: 22px; background: var(--btn-hover); cursor: pointer; padding: 2px;
+}
+.oc-settings .ocs-switch input::before { content: ''; display: block; border-radius: 50%; width: 16px; height: 16px; background: var(--dim); }
+.oc-settings .ocs-switch input:checked { background: #0f766e; border-color: #0f766e; }
+.oc-settings .ocs-switch input:checked::before { background: #fff; transform: translateX(16px); }
+.oc-settings .ocs-actions { display: flex; justify-content: flex-end; gap: 5px; }
+.oc-settings .ocs-actions button, .oc-settings [data-action="changed"] { background: transparent; border-color: transparent; color: var(--dim); font-weight: 500; }
+.oc-settings .ocs-actions button { min-height: 24px; font-size: 11px; padding: 3px 6px; }
+.oc-settings .ocs-actions [data-action=undo] { font-weight: 650; color: var(--text); }
+.oc-settings [aria-invalid="true"] { border-color: var(--bad); }
+.oc-settings small.ocs-error { color: var(--bad); }
+.oc-settings .ocs-save {
+  position: sticky; bottom: -16px; z-index: 2; justify-content: flex-end; padding: 10px 0; border-top: 1px solid var(--ocs-edge);
+  background: var(--panel-strong); box-shadow: 0 -6px 16px color-mix(in srgb, var(--panel-strong) 78%, transparent);
+}
+.oc-settings[data-dirty="false"] .ocs-save { display: none; }
+.oc-settings [data-action="changed"] { margin-right: auto; color: var(--text); text-align: left; }
+.oc-settings button.ocs-primary { background: #0f766e; border-color: #0f766e; color: #fff; }
+.oc-settings button.ocs-primary:hover:not(:disabled) { background: #115e59; }
+@container oc-settings (max-width: 650px) {
+  .oc-settings .ocs-body { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .oc-settings nav { display: none; }
+  .oc-settings .ocs-sections { display: block; }
+}
+@container oc-settings (max-width: 480px) {
+  .oc-settings .ocs-item { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .oc-settings .ocs-switch { justify-content: start; flex-direction: row-reverse; width: fit-content; }
+  .oc-settings .ocs-save { gap: 4px; }
+  .oc-settings .ocs-actions button { min-height: 31px; }
+  .oc-settings .ocs-tools { top: -12px; }
+  .oc-settings .ocs-save { bottom: -12px; }
+  .oc-settings .ocs-save button { min-height: 36px; padding: 7px 6px; }
+  .oc-settings .ocs-tools { gap: 6px; }
+  .oc-settings .ocs-tools select { max-width: 39%; }
+}

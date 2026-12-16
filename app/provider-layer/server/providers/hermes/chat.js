@@ -12,7 +12,8 @@
 //   that brought it is gone, Hermes' approval.respond / request.answer).
 import { extendsPreview } from '../../chat/reply-text.js';
 import { pageMessages } from '../../chat/history-pages.js';
-import fs from 'node:fs/promises';
+import { mountedFiles, nativeBytes, fileNote, fileEcho } from '../file-drop.js';
+import { filesCall } from './files.js';
 import path from 'node:path';
 import { RunTranslator, approvalOf, questionsOf, answerFor, DECISION_TO_CHOICE, historyOf, modelsOf, sessionOf, commandsOf, parseModelRef, stepsOf } from './translate.js';
 import { nativeCall, nativeResult, sideOf, controlOf } from './native.js';
@@ -265,8 +266,10 @@ export class LinkChat {
     const list = this.turns.get(key) || [];
     list.push(runId); this.turns.set(key, list);
     let text = String(p.input || '');
+    const counts={native:0,shared:0};
+    let echo;
     try {
-      text = await this.files(sid, profile, p.attachments || [], text);
+      text = await this.files(sid, profile, p.attachments || [], text,p.canStageFiles,counts);
       // (Hermes Desktop's Enter while a turn runs: redirect it — the turn stops at a safe point and goes on with these
       // words, recorded as the person's message after what it wrote so far. Hermes queues it for the next turn while the
       // turn is still being built; one it can't redirect goes as an ordinary message, queued for the next turn.)
@@ -282,6 +285,12 @@ export class LinkChat {
       if (!sent) sent = await l.request('prompt.submit', { session_id: sid, profile, text, ...(busy && p.queue ? { queued: true } : {}), ...rewind })
         .catch(e => (e.rpcCode === 4028 && rewind.confirm_truncate ? l.request('prompt.submit', { session_id: sid, profile, text, ...rewind, confirm_empty_truncate: true }) : Promise.reject(e)));
       const st = sent && sent.status;
+      if (counts.native+counts.shared) {
+        if (st === 'rejected') throw fail('attachment_refused','Hermes rejected this message.');
+        if (!['queued','steered','redirected','streaming','started','ok','accepted'].includes(st) && !Number.isFinite(sent?.user_row_id))
+          throw fail('run_uncertain','Hermes did not confirm this message. Check the conversation before sending again.');
+        echo=fileEcho(text);
+      }
       if (sent && Number.isFinite(sent.user_row_id)) r.userRow = sent.user_row_id;
       if (st === 'steered' || st === 'redirected') {
         // (redirected: what the turn wrote so far is a section of its own — the person's words come after it, the rest
@@ -309,7 +318,7 @@ export class LinkChat {
       if (st !== 'queued' && !busy) r.started = true;
     } catch (e) { this.drop(r); throw e; }
     this.emit({ ...base, type: 'run.start', ...(p.input ? { input: String(p.input) } : {}) });
-    return { runId, sessionKey: key };
+    return { runId, sessionKey: key, ...(!r.started ? {queued:true} : counts.native+counts.shared ? {fileDelivery:counts,fileEcho:echo} : {}) };
   }
   fromRun(r, e) {
     if (e.type === 'run.end') { this.finish(r, e); return; }
@@ -343,17 +352,31 @@ export class LinkChat {
   }
   /** The person's files, as Hermes takes them from a remote client: pictures queued for the turn (image.attach_bytes),
    *  any other file staged into the session's workspace (file.attach), its @file: reference added to the message. */
-  async files(sid, profile, list, text) {
-    const refs = [];
-    for (const f of list.slice(0, 10)) {
-      const buf = await fs.readFile(f.path);
+  async files(sid, profile, list, text,canStageFiles=false,counts={}) {
+    const frame=256*1048576, oversized=list.filter(f=>f.size>frame);
+    const staged=await mountedFiles({files:oversized,canStageFiles,
+      prove:async ({path,secret})=>{
+        const r=await filesCall(this.link,'read',{path});
+        return r.content===Buffer.from(secret).toString('base64');
+      },
+      verify:async (entries,dir)=>{
+        const result=await filesCall(this.link,'list',{path:dir});
+        return entries.every(e=>result.entries.some(x=>!x.dir && x.name===e.name && x.size===e.size));
+      }});
+    const refs = staged.length ? [fileNote(staged)] : [];
+    counts.shared=staged.length;
+    counts.native=list.length-staged.length;
+    for (const f of list) {
+      if (f.size>frame) continue;
+      const buf = await nativeBytes(f,frame);
       if (IMAGE.test(f.mime || '')) {
         const r = await this.link.request('image.attach_bytes', { session_id: sid, profile, content_base64: buf.toString('base64'), filename: f.name, ext: path.extname(f.name || '').replace('.', '') || undefined }, { timeoutMs: 60000 });
-        if (r && r.attached === false) throw fail('attachment_refused', `Hermes did not take ${f.name}${r.message ? `: ${r.message}` : ''}`);
+        if (r?.attached !== true) throw fail('attachment_refused', 'Hermes did not accept the picture.');
       } else {
         const r = await this.link.request('file.attach', { session_id: sid, profile, name: f.name, data_url: `data:${f.mime || 'application/octet-stream'};base64,${buf.toString('base64')}` }, { timeoutMs: 120000 });
         if (!r || r.attached === false) throw fail('attachment_refused', `Hermes did not take ${f.name}`);
-        if (r.ref_text) refs.push(String(r.ref_text));
+        if (typeof r.ref_text!=='string' || !r.ref_text.trim()) throw fail('attachment_refused','Hermes did not return a file reference. No turn was sent.');
+        refs.push(r.ref_text);
       }
     }
     return refs.length ? `${text}${text ? '\n\n' : ''}${refs.join('\n')}` : text;

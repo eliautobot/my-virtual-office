@@ -249,7 +249,10 @@ class UpdatesHttpTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="vo-v101-updates-case-")
         self.store = vo_access.AccessStore(self.temp.name, env={})
-        self.fake = FakeGitHub(release("v0.18.0"))
+        # Always simulate a newer release, including on the day a new minor ships.
+        base, patch = server.VO_VERSION.rsplit(".", 1)
+        self.next_version = f"{base}.{int(patch) + 1}"
+        self.fake = FakeGitHub(release("v" + self.next_version))
         self.patches = [
             mock.patch.object(server, "ACCESS_STORE", self.store),
             mock.patch.object(server, "UPDATE_CHECKER", vc.UpdateChecker(server.VO_VERSION, fetch=self.fake, env={})),
@@ -283,17 +286,17 @@ class UpdatesHttpTests(unittest.TestCase):
         return res.status, json.loads(payload.decode() or "null")
 
     def test_version_is_one_source(self):
-        self.assertEqual("0.17.1", server.VO_VERSION)
+        self.assertEqual("0.18.0", server.VO_VERSION)
         status, data = self.get("/api/version")
         self.assertEqual(200, status)
-        self.assertEqual({"current": "0.17.1", "version": "0.17.1"}, {k: data[k] for k in ("current", "version")})
+        self.assertEqual({"current": "0.18.0", "version": "0.18.0"}, {k: data[k] for k in ("current", "version")})
         self.assertTrue((PROJECT_ROOT / "docs" / f"RELEASE-NOTES-{server.VO_VERSION}.md").is_file())
 
     def test_updates_route_and_check_now(self):
         status, data = self.get("/api/version/updates")
         self.assertEqual(200, status)
         self.assertTrue(data["newer"])
-        self.assertEqual("0.18.0", data["latest"])
+        self.assertEqual(self.next_version, data["latest"])
         self.get("/api/version/updates")
         self.assertEqual(1, len(self.fake.calls))
         status, data = self.get("/api/version/updates?refresh=1")
@@ -332,8 +335,8 @@ class UpdatesHttpTests(unittest.TestCase):
     def test_release_notes_served_locally(self):
         status, data = self.get("/api/version/notes")
         self.assertEqual(200, status)
-        self.assertEqual("0.17.1", data["version"])
-        self.assertTrue(data["markdown"].startswith("# My Virtual Office v0.17.1"))
+        self.assertEqual("0.18.0", data["version"])
+        self.assertTrue(data["markdown"].startswith("# My Virtual Office v0.18.0"))
         self.assertEqual(({"ok": False, "error": "bad_version"}, 400), server._release_notes_answer("../x"))
 
     def test_image_copy_of_release_notes_matches_docs(self):

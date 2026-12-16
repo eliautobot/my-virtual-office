@@ -104,9 +104,13 @@ export function createClaudeAdapter({ root = process.env.VO_PROVIDER_DATA, runti
     async run(p) {
       const l = await link(p);
       if (p.agentKey !== 'main' || !p.runId) throw fail('bad_agent', 'No such Claude Code desk.');
+      if (l.runs.has(p.runId) || [...l.runs.values()].some(t => t.key === p.sessionKey)) throw fail('busy', 'This Claude Code chat is still answering.');
       let content;
-      try { content = await blocksOf(p); }
-      catch (e) { throw e.safe ? e : fail('bad_attachment', 'Could not read the attachment. Attach it again.'); }
+      try { content = await blocksOf(p,l.work); }
+      catch (e) {
+        if (['drop_space','attachment_refused'].includes(e.code)) throw fail(e.code,e.message);
+        throw e.safe ? e : fail('bad_attachment', 'Could not read the attachment. Attach it again.');
+      }
       if (find(p) !== l) throw offline();
       if (l.runs.has(p.runId) || [...l.runs.values()].some(t => t.key === p.sessionKey)) throw fail('busy', 'This Claude Code chat is still answering.');
       const base = { agentKey: String(p.agent || p.agentKey), runId: p.runId };

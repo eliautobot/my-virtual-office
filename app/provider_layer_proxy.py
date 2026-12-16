@@ -287,6 +287,7 @@ class ProviderLayer:
     def _spawn(self):
         env = {k: v for k, v in self.env.items() if k in {"PATH", "HOME", "LANG", "LC_ALL", "TZ", "NODE_EXTRA_CA_CERTS",
                                                          "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
+                                                         "VO_OPENCLAW_PATH", "VO_PROVIDER_USER_HOME",  # trusted roots for verified provider file drops
                                                          "VO_GATEWAY_URL", "VO_PL_FIND",   # (Agent Providers' Find)
                                                          "VO_PL_OFFICE_URL",   # (the office bridge: kind office)
                                                          "VO_WHISPER_URL",   # (vo-voice.mjs)

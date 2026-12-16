@@ -16,6 +16,15 @@ import { BUILTIN_MANIFESTS } from '../manifest.js';
 import { privateAddress } from '../models.js';
 import { GatewayLink, KIND, dialUrl } from './link.js';
 import { LinkChat } from './chat.js';
+import { canReview } from './reviews.js';
+import { nativeProjects, createProjectChat } from './projects.js';
+import { projectCall, PROJECT_CALLS } from './project-manager.js';
+import { profileCall } from './profiles.js';
+import { branchCall } from './branches.js';
+import { publicationCall } from './publication.js';
+import { workspaceCall, WORKSPACE_WRITES } from './workspace.js';
+import { maintenance } from './maintenance.js';
+import { inspectSession } from './inspect.js';
 import { LinkActivity } from './activity.js';
 import { LinkTasks } from './tasks.js';
 import { LinkBrowser } from './browser.js';
@@ -181,6 +190,23 @@ const adapter = {
   async approve(p) { return (await linkFor(p)).chat.approve(p); },
   async history(p) { return (await linkFor(p)).chat.history(p); },
   async models(p) { return (await linkFor(p)).chat.models(p); },
+  async branch(p) { return (await linkFor(p)).chat.branch(p); },
+  async archive(p) { return (await linkFor(p)).chat.archive(p); },
+  async stopObserved(p) { return (await linkFor(p)).chat.stopObserved(p); },
+  async steerNow(p) { return (await linkFor(p)).chat.steerNow(p); },
+  async dismissInput(p) { return (await linkFor(p)).chat.dismissInput(p); },
+  async nativeProjects(p) { return nativeProjects(await linkFor(p), p); },
+  async createProjectChat(p) { return createProjectChat(await linkFor(p), p); },
+  async features(p) {
+    const link = await linkFor(p);
+    if (!link.hello) return null;
+    const can = m => link.offers(m);
+    return { nativeProjects: p.config?.access !== 'chat' && link.grants('operator.admin') &&
+        ['projects.list','sessions.create','sessions.describe'].every(can),
+      branch: can('sessions.describe') && can('sessions.create'), archive: can('sessions.describe') && can('sessions.patch'), titles: can('sessions.describe') && can('sessions.patch'),
+      stop: can('chat.abort'), models: can('models.list') && can('sessions.patch'), effort: can('sessions.patch'),
+      commands: can('commands.list'), observe: can('sessions.messages.subscribe'), queue: can('chat.send') };
+  },
   async sessions(p) { return (await linkFor(p)).chat.sessions(p); },
   async patchSession(p) { return (await linkFor(p)).chat.patchSession(p); },
   async deleteSession(p) { return (await linkFor(p)).chat.deleteSession(p); },
@@ -232,7 +258,20 @@ const adapter = {
 
   // ---------------------------------------------------------------- the sub-menu (./menu.js)
   /** One of the sub-menu's calls: { method, params } — only the listed ones; no secret's value comes back. */
-  async menu(p) { return menuCall(await linkFor(p), String(p.method || ''), p.params || {}); },
+  async menu(p) {
+    const link = await linkFor(p);
+    if (PROJECT_CALLS.includes(p.method)) return projectCall(link, p.method, p.params || {}, p.config?.access);
+    if (p.method === 'profile.list' || p.method === 'profile.rename') return profileCall(link, p.method, p.params || {}, p.config?.access);
+    if (p.method === 'session.listBranches' || p.method === 'session.switchBranch') return branchCall(link, p.method, p.params || {}, p.config?.access);
+    if (p.method === 'session.publishStatus') return publicationCall(link, p.method, p.params || {}, p.config?.access);
+    if (p.method === 'session.readFile' || WORKSPACE_WRITES.includes(p.method)) {
+      return workspaceCall(link, p.method, p.params || {}, p.config?.access);
+    }
+    if (p.method === 'system.maintenance') return maintenance(link, p.config?.access);
+    if (p.method === 'session.inspect') return inspectSession(link, p.params || {});
+    if (p.method === 'connection.info') return { ...link.snapshot().gateway, review: canReview(link), available: link.hello?.features?.methods || [] };
+    return menuCall(link, String(p.method || ''), p.params || {});
+  },
   /** The office server's own call (./menu.js OFFICE_CALLS): { method, params, timeoutMs }. A change needs Full access. */
   async office(p) {
     const method = String(p.method || '');

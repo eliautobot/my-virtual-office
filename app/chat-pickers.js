@@ -413,7 +413,7 @@
   }
 
   const AGENT_PROVIDER_NAMES = {
-    openclaw: 'OpenClaw', hermes: 'Hermes', codex: 'Codex', 'claude-code': 'Claude Code', opencode: 'OpenCode',
+    openclaw: 'OpenClaw', hermes: 'Hermes', mausbot: 'MausBot', codex: 'Codex', 'claude-code': 'Claude Code', opencode: 'OpenCode',
     antigravity: 'Antigravity'
   };
 

@@ -1,6 +1,7 @@
 // My Virtual Office. Copyright (c) 2026 My Virtual Office. Licensed under the GNU AGPL-3.0 (see LICENSE).
 // Optional, lazy Claude Agent SDK. No npm install, sign-in, prompt, or access to a user's CLI profile at office startup.
 import fs from 'node:fs/promises';
+import { stageFiles, fileNote, nativeBytes } from '../file-drop.js';
 import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
@@ -131,20 +132,40 @@ export function modelsOf(init, catalog) {
 }
 
 // The office supplies only previously confirmed attachments belonging to this account. Do not expose file paths.
-export async function blocksOf(p) {
+export async function blocksOf(p,work) {
   const blocks = [];
   let bytes = 0;
+  const copies=[];
   for (const file of p.attachments || []) {
     const mime = file.mime;
     const image = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(mime);
     const pdf = mime === 'application/pdf';
-    if (!image && !pdf && !/^text\/|^application\/(json|xml)$/.test(mime)) throw fail('unsupported_file', 'Attach an image, PDF or plain text file.');
+    const canCopy=p.canStageFiles===true && work?.access==='edit';
+    if (!image && !pdf && !/^text\/|^application\/(json|xml)$/.test(mime)) {
+      if (canCopy) { copies.push(file); continue; }
+      throw fail('unsupported_file', 'This format needs an editable Claude Code workspace. Only images, PDF and plain text are native.');
+    }
     const size = (await fs.stat(file.path)).size;
-    if ((bytes += size) > 12 * 1024 * 1024 || (image && size > 5 * 1024 * 1024) || (!image && !pdf && size > 250000))
-      throw fail('attachment_size', 'Use up to 12 MB total, 5 MB per image and 250 KB per text file.');
-    const data = await fs.readFile(file.path);
+    if (!size || bytes+size > 12 * 1024 * 1024 || (image && size > 5 * 1024 * 1024) || (!image && !pdf && size > 250000)) {
+      if (canCopy) { copies.push(file); continue; }
+      throw fail('attachment_size', 'Use up to 12 MB total, 5 MB per image and 250 KB per text file, or an editable workspace.');
+    }
+    const data = await nativeBytes({...file,size},12*1024*1024);
+    if (!image && !pdf && (!data.equals(Buffer.from(data.toString('utf8'))) || data.includes(0))) {
+      if (canCopy) { copies.push(file); continue; }
+      throw fail('unsupported_file','This text file contains binary data. Use an editable workspace to preserve the original.');
+    }
+    bytes+=size;
     blocks.push(image || pdf ? { type: image ? 'image' : 'document', source: { type: 'base64', media_type: mime, data: data.toString('base64') } }
       : { type: 'text', text: 'Attached file: ' + file.name + '\n' + data.toString('utf8') });
+  }
+  if (copies.length) {
+    // This SDK runs here. Check the very same read policy as the agent's tool, not just file existence.
+    const entries=await stageFiles({root:work.cwd,files:copies,
+      prove:async ({path:relative,secret})=>await eligible(work,'Read',{file_path:relative}) &&
+        (await fs.readFile(path.join(work.cwd,relative),'utf8'))===secret,
+      verify:async ({entries})=>(await Promise.all(entries.map(e=>eligible(work,'Read',{file_path:e.path})))).every(Boolean)});
+    blocks.push({type:'text',text:fileNote(entries)});
   }
   if (p.input) blocks.push({ type: 'text', text: p.input });
   return blocks;

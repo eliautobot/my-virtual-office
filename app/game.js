@@ -5499,10 +5499,14 @@ function _spawnStandSpots(count, people) {
 
 // Fetch roster from server
 var _rosterLoaded = false;
+var _rosterRequest = 0;
 function _fetchRoster() {
     if (document.hidden && _rosterLoaded) return;
+    var request = ++_rosterRequest;
     fetch('/api/agents').then(function(r) { return r.json(); }).then(function(data) {
-        if (data.agents && data.agents.length > 0) {
+        // A delayed poll must not undo a newer provider update. An empty, valid list retires the last desk.
+        if (request !== _rosterRequest) return;
+        if (Array.isArray(data.agents) && (_rosterLoaded || data.agents.length > 0)) {
             AGENT_DEFS = _buildAgentDefs(data.agents);
             _autoAssignDesks(AGENT_DEFS);
             if (!_rosterLoaded) {
@@ -5513,7 +5517,8 @@ function _fetchRoster() {
                 AGENT_DEFS.forEach(function(def) {
                     var current = agents.find(function(agent) { return agent.id === def.id; });
                     if (current) {
-                        ['statusKey','providerKind','providerType','providerAgentId','provider','capabilities','workspace','model','available','connectionState','lastSeenAt','offlineSince'].forEach(function(key) {
+                        // _buildAgentDefs already applies saved office name, emoji and role overrides.
+                        ['name','emoji','role','statusKey','providerKind','providerType','providerAgentId','provider','capabilities','workspace','model','available','connectionState','lastSeenAt','offlineSince'].forEach(function(key) {
                             current[key] = def[key];
                         });
                     } else {
@@ -11077,6 +11082,7 @@ function _initAgentsFromDefs() {
 
 // Kick off roster fetch immediately
 _fetchRoster();
+window.addEventListener('vo:provider-roster', _fetchRoster);
 setInterval(_fetchRoster, 30000);
 let selectedAgent = null;
 const dismissedNotify = new Set();  // track dismissed notifications to prevent poll re-enabling
@@ -17676,7 +17682,7 @@ function _runAgentCharacterAction(agent, action) {
 // provider's own display name from the roster, else a title-cased kind;
 // they are never mislabelled as OpenClaw.
 var PROVIDER_KIND_LABELS = {
-    'openclaw': 'OpenClaw', 'hermes': 'Hermes', 'codex': 'Codex', 'claude-code': 'Claude Code',
+    'openclaw': 'OpenClaw', 'hermes': 'Hermes', 'mausbot': 'MausBot', 'codex': 'Codex', 'claude-code': 'Claude Code',
     'opencode': 'OpenCode', 'antigravity': 'Antigravity', 'acp': 'ACP', 'builtin': 'Built-in', 'built-in': 'Built-in'
 };
 function _providerKindDisplay(providerKind, agent) {
@@ -25717,8 +25723,8 @@ window.addEventListener('vo:graphics-change', function() { _mmGraphicsSync(); })
 
 // Settings > Connections: a read-only summary of the native connections in
 // Agent Providers (its window owns adding, editing, sign-in, testing and every provider's settings).
-var _MM_AP_KINDS = ['openclaw', 'hermes', 'codex', 'claude-code'];
-var _MM_AP_LABELS = { openclaw: 'OpenClaw', hermes: 'Hermes', codex: 'Codex', 'claude-code': 'Claude Code' };
+var _MM_AP_KINDS = ['openclaw', 'hermes', 'mausbot', 'codex', 'claude-code'];
+var _MM_AP_LABELS = { openclaw: 'OpenClaw', hermes: 'Hermes', mausbot: 'MausBot', codex: 'Codex', 'claude-code': 'Claude Code' };
 var _MM_AP_STATE_WORDS = { connected: 'Connected', connecting: 'Connecting...', checking: 'Checking...', pairing: 'Waiting for approval', error: 'Needs attention', offline: 'Offline', off: 'Switched off' };
 
 function _mmProviderStateOf(row) {

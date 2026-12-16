@@ -164,8 +164,8 @@ try {
     'Hermes serve row (hidden agents not counted)', JSON.stringify(s.hm));
   check(/^Astra · Switched off · 1 agent · older API server$/.test(s.hm[1][1]) && /\binfo\b/.test(s.hm[1][0]),
     'legacy Hermes row is marked and switched off', JSON.stringify(s.hm[1]));
-  // (the More menu's Agent Providers item, then Settings > Connections: the window itself, OpenClaw, Codex, Claude Code, Hermes)
-  check(s.manage.join(' ') === '/?agent-providers= /?agent-providers= /?agent-providers=openclaw /?agent-providers=codex /?agent-providers=claude-code /?agent-providers=hermes',
+  // (the More menu's Agent Providers item, then Settings > Connections: the window itself, OpenClaw, MausBot, Codex, Claude Code, Hermes)
+  check(s.manage.join(' ') === '/?agent-providers= /?agent-providers= /?agent-providers=openclaw /?agent-providers=mausbot /?agent-providers=codex /?agent-providers=claude-code /?agent-providers=hermes',
     'Manage in Agent Providers links', s.manage.join(' '));
 
   // Only office changed: no hermes, no openclaw.
@@ -267,7 +267,7 @@ try {
       clip: box && last ? { x: Math.max(0, box.left), y: Math.max(0, box.top), width: Math.min(412, box.width), height: Math.min(915 - Math.max(0, box.top), last.bottom - box.top) } : null };
   });
   check(geo.visible >= 2 && geo.over <= 1 && geo.docOver <= 1, 'phone: Connections fits without sideways scroll', JSON.stringify(geo));
-  check(geo.buttons.length === 5 && geo.buttons.every(hgt => hgt >= 40), 'phone: Manage buttons are tap-sized (Agent Providers, OpenClaw, Codex, Claude Code, Hermes)', geo.buttons.join(','));
+  check(geo.buttons.length === 6 && geo.buttons.every(hgt => hgt >= 40), 'phone: Manage buttons are tap-sized (Agent Providers, OpenClaw, MausBot, Codex, Claude Code, Hermes)', geo.buttons.join(','));
   if (process.env.HP_OFFICE_SHOT && geo.clip) {
     await phone.page.screenshot({ path: process.env.HP_OFFICE_SHOT, type: 'jpeg', quality: 60, clip: geo.clip });
     console.log(`shot: ${process.env.HP_OFFICE_SHOT}`);

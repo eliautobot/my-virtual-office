@@ -1,0 +1,90 @@
+/* My Virtual Office. Copyright (c) 2026 My Virtual Office. Licensed under the GNU AGPL-3.0 (see LICENSE). */
+/* Connection-specific rail. Office themes supply the surface, accent and text colours. */
+.ap-back .ap-pane.oc-console { padding:0; display:grid; grid-template-columns:154px minmax(0,1fr); grid-template-rows:minmax(0,1fr); overflow:hidden; min-height:0; }
+.oc-console .ap-tabbody { min-width:0; padding:18px 20px; overflow:auto; scrollbar-gutter:stable; container: oc-panel / inline-size; }
+.oc-console .ap-tabs { overflow:auto; padding:16px 10px; border:0; border-right:1px solid var(--line); margin:0; display:block; background:color-mix(in srgb,var(--bg2) 55%,transparent); }
+.ap-back .oc-console .ap-tabs .btn.tab { display:block; margin:2px 0; padding:8px 10px; font:500 13px/1.3 var(--vo-font-ui, system-ui); text-transform:none; letter-spacing:normal; width:100%; text-align:left; border-radius:8px; box-shadow:none; }
+.ap-back .oc-console .ap-tabs .btn.tab:not(.on) { background:transparent; border:1px solid transparent; color:var(--text); }
+.ap-back .oc-console .ap-tabs .btn.tab:not(.on):hover { background:var(--btn); border-color:var(--line); }
+.oc-console .oc-brand { display:grid; gap:3px; padding:0 10px; font-size:15px; overflow-wrap:anywhere; }
+.oc-brand small, .oc-heading small, .oc-group, .oc-pager span { color:var(--dim); }
+.oc-console .oc-group { display:block; padding:15px 10px 5px; font:bold 10px/1.2 system-ui; text-transform:uppercase; letter-spacing:1px; }
+.oc-console select.oc-jump, .oc-console [hidden] { display:none!important; }
+.oc-console .oc-heading { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:16px; border-bottom:1px solid var(--line); padding-bottom:14px; overflow-wrap:anywhere; }
+.oc-console .oc-heading h3 { font:650 22px/1.25 system-ui; margin:4px 0; }
+.oc-console .oc-heading p { margin:0; }
+.oc-console .oc-page { font:14px/1.45 var(--vo-font-ui,system-ui); overflow-wrap:anywhere; min-width:0; }
+.oc-console .oc-page :is(.op-row,.op-main,.op-acts,.ap-card,.op-form,.op-pick,.op-grid > *,input,select,textarea) { min-width:0; max-width:100%; }
+.oc-console .oc-page :is(.op-main,.op-row,.ap-card) { overflow-wrap:anywhere; }
+.oc-console .oc-page :is(.op-row,.op-acts,.op-policy,.op-form,.op-pick,.row) { flex-wrap:wrap; }
+.oc-console .oc-page .op-main { flex:1 1 170px; }
+.oc-console .oc-page .op-main small { white-space:normal; }
+.oc-console .oc-page .op-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(265px,100%),1fr)); gap:10px; }
+.oc-console .oc-page .op-grid .ap-card { margin:0; }
+.oc-console .oc-page .op-acts { gap:5px; }
+.oc-console .oc-page .op-row { padding:12px; }
+.oc-console .oc-page .op-main .tag { margin-left:5px; }
+.oc-filter, .oc-search { margin-bottom:10px; width:100%; }
+.oc-search, .oc-pager, .oc-buttons { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.oc-console .oc-search .input { width:auto; flex:1 1 100px; }
+.oc-console .oc-search input.input { flex:2 1 160px; }
+.oc-pager { font-size:12px; margin:10px 0; }
+.oc-pager span { margin-right:auto; }
+.oc-buttons { margin:10px 0; }
+.oc-detail,.oc-runs,.oc-notice { padding:12px 14px; font-size:13px; border-radius:9px; border:1px solid var(--line); margin:5px 0 10px; background:var(--bg2); }
+.oc-disconnected::before { content:'Gateway offline · Draft retained. Reconnect before saving.'; color:var(--warn); grid-column:1/-1; padding:6px; }
+.ap-back .ap-pane.oc-console.oc-disconnected { grid-template-rows:auto minmax(0,1fr); }
+.oc-console :is(input,select,button):focus-visible { outline:2px solid var(--ac); outline-offset:2px; }
+.cw-oc-inputs { max-height: min(150px,22vh); overflow:auto; font-size:12px; }
+.cw-oc-inputs > div { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:5px; }
+.cw-oc-inputs :is(span,b) { flex:1 1 100px; overflow-wrap:anywhere; }
+@media (max-width:1080px) {
+  .ap-back .ap-pane.oc-console { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
+  .ap-back .ap-pane.oc-console.oc-disconnected { grid-template-rows:auto auto minmax(0,1fr); }
+  .oc-console .ap-tabs { border-right:0; border-bottom:1px solid var(--line); padding:8px 12px; display:flex; align-items:center; justify-content:space-between; flex-wrap:nowrap; gap:8px; }
+  .oc-console .oc-brand { padding:0; min-width:0; }
+  .oc-console .oc-brand small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .oc-console .ap-tabs :is(.oc-group,.tab) { display:none!important; }
+  .oc-console select.oc-jump { display:block!important; max-width:65%; width:auto; min-height:36px; }
+  .oc-console .ap-tabbody { padding:12px; scrollbar-gutter:auto; }
+}
+@container oc-panel (max-width:470px) {
+  .oc-console .oc-heading { margin-bottom:8px; padding-bottom:8px; }
+  .oc-console .oc-heading :is(small,p) { display:none; }
+  .oc-console .oc-heading h3 { font-size:18px; }
+  .oc-console .oc-page .op-row { gap:8px; }
+  .oc-console .oc-page .op-acts { justify-content:flex-start; }
+  .oc-console .oc-page .op-policy { display:grid; grid-template-columns:minmax(0,1fr); }
+  .oc-console .oc-page .btn { min-height:34px; }
+}
+.oc-runtime { display:grid; gap:9px; }
+.oc-runtime label { display:grid; gap:4px; }
+.oc-runtime .btn { justify-self:start; }
+/* Don't spend half of a phone screen on the generic description and stacked provider groups. */
+@media (max-width:760px) {
+  .ap-back .ap:has(.oc-console) .ap-head { padding:7px 12px; gap:8px; }
+  .ap-back .ap:has(.oc-console) .ap-head :is(.ap-mark,.ap-kicker,.ap-sub) { display:none; }
+  .ap-back .ap:has(.oc-console) .ap-side { padding:7px; align-items:stretch; }
+  .ap-back .ap:has(.oc-console) .ap-side .ap-hapi { display:contents; }
+  .ap-back .ap:has(.oc-console) .ap-side .ap-hapi-t { display:none; }
+  .ap-back .oc-console .ap-tabs { padding-block:5px; }
+  .ap-back .oc-console .oc-brand { white-space:nowrap; }
+}
+/* Native session workspace */
+.oc-workspace { border-top:1px solid var(--line); padding-top:10px; margin-top:10px; }
+.oc-workspace header, .oc-browse, .oc-ws-list > div { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.oc-workspace header { justify-content:space-between; margin-bottom:8px; }
+.oc-workspace header b { min-width:0; overflow-wrap:anywhere; }
+.oc-console .oc-browse input.input { flex:1 1 120px; width:auto; }
+.oc-ws-list { max-height:min(48vh,500px); overflow:auto; }
+.oc-ws-list > div { border-bottom:1px solid var(--line); padding:8px 0; }
+.oc-ws-list > div > div { flex:1 1 150px; min-width:0; }
+.oc-ws-list small { display:block; color:var(--dim); font-size:12px; }
+.oc-editor textarea { box-sizing:border-box; border:1px solid var(--line); border-radius:8px; font:13px/1.5 var(--vo-font-mono,monospace); color:var(--text); background:var(--bg); width:100%; padding:9px; resize:vertical; min-height:165px; height:min(320px,42vh); white-space:pre; tab-size:2; }
+.oc-editor textarea:not([readonly]) { border-color:var(--ac); }
+.oc-editor [role=alert] { color:var(--warn); }
+.oc-workspace .op-err { display:block; }
+.chat-layer .cw-native-projects { display:grid; gap:8px; min-width:0; padding:10px; border-radius:10px; border:1px solid var(--line); }
+.chat-layer .cw-native-projects .input { min-width:0; width:100%; height:auto; min-height:34px; }
+.chat-layer .cw-native-projects .btn { min-width:0; white-space:normal; padding-block:7px; }
+.chat-layer .cw-native-hint { font-size:12px; line-height:1.4; overflow-wrap:anywhere; }

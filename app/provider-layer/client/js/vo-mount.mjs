@@ -25,18 +25,19 @@ import { mountProviderBrowser } from './ui/provider-browser.js';
 
 // (the kinds the layer connects natively — an office row of one is the layer's agent; SCREEN_KINDS: those whose own
 // computer has a screen or a browser the Agent PC shows)
-const KINDS = new Set(['openclaw', 'hermes', 'codex', 'claude-code']);
+const KINDS = new Set(['openclaw', 'hermes', 'mausbot', 'codex', 'claude-code']);
 const SCREEN_KINDS = new Set(['openclaw', 'hermes']);
 const PLACE_KEY = 'mvw.chat.place';   // (chat-window.js GEO_KEY)
-const STYLES = ['/pl/css/chat.css', '/pl/css/agent-providers.css', '/pl/css/pl-office.css', '/pl/css/pl-voice.css'];   // (pl-voice: uV-voice)
+const STYLES = ['/pl/css/chat.css', '/pl/css/agent-providers.css', '/pl/css/pl-office.css', '/pl/css/pl-voice.css', '/pl/css/oc-office.css', '/pl/css/oc-settings.css'];   // (pl-voice: uV-voice)
 const office = { rows: [], byNeedle: new Map() };   // the office roster (/agents-list): who sits at which desk
 let mounted = null;
 
 /** Loads the copied window's styles after the office's own (so the office layer in pl-office.css wins). */
 function styles() {
+  const revision = new URL(import.meta.url).searchParams.get('v') || '20261216-oc';
   return Promise.all(STYLES.map(href => new Promise(done => {
     if (document.querySelector(`link[data-pl-css="${href}"]`)) return done();
-    const l = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: `${href}?v=20261212-ui18` });
+    const l = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: `${href}?v=${encodeURIComponent(revision)}` });
     l.dataset.plCss = href;
     l.onload = l.onerror = () => done();
     document.head.appendChild(l);
@@ -137,8 +138,8 @@ function layerAgent(needle) {
   //    whose connection is not the layer's pl-<id>, is the office's own agent even when a layer profile has the same
   //    name; it is a layer agent only as kind `office`, found above)
   if (row && ['hermes', 'claude-code'].includes(kindOfRow(row)) && !String(row.providerConnectionId || '').startsWith('pl-')) return null;
-  // 'main' is not a global identity: never route a legacy desk or a second workspace to the first one.
-  if (row && kindOfRow(row) === 'claude-code') return list.find(x => kindOf(x) === 'claude-code'
+  // Native ids are not global: never route a legacy desk or a second workspace to the first one.
+  if (row && ['claude-code', 'mausbot'].includes(kindOfRow(row))) return list.find(x => kindOf(x) === kindOfRow(row)
     && 'pl-' + x.provider.connectionId === row.providerConnectionId && nativeOf(x) === row.providerAgentId) || null;
   if (row && KINDS.has(kindOfRow(row))) {
     const kind = String(row.providerKind).toLowerCase(), native = String(row.providerAgentId || row.agentId || '');
@@ -219,7 +220,8 @@ function officeIdFor(layerId) {
   if (!a) return null;
   if (a.officeId) return String(a.officeId);
   const kind = kindOf(a), native = nativeOf(a);
-  const row = office.rows.find(r => String(r.providerKind || '').toLowerCase() === kind && String(r.providerAgentId || r.agentId || '') === native);
+  const row = office.rows.find(r => kindOfRow(r) === kind && String(r.providerAgentId || r.agentId || '') === native
+    && (kind !== 'mausbot' || r.providerConnectionId === 'pl-' + a.provider.connectionId));
   return row ? String(row.statusKey || row.key || row.agentId) : (kind === 'openclaw' ? native : null);
 }
 
@@ -432,7 +434,15 @@ export async function mount({ page = 'office' } = {}) {
     if (page === 'office') initAmbient(app,officeIdFor,net);
     net.connect();
     let again = null;
-    const reload = () => { clearTimeout(again); again = setTimeout(() => loadOffice().then(loadAgents), 400); };
+    const reload = () => {
+      clearTimeout(again);
+      again = setTimeout(async () => {
+        await loadOffice();
+        await loadAgents();
+        // Bring the visible desks up to date with the chat roster, without waiting for the fallback poll.
+        if (page === 'office') fire('vo:provider-roster');
+      }, 400);
+    };
     bus.on('msg:agents', reload);
     bus.on('msg:provider', m => { if (m?.status?.state === 'connected') reload(); });
     await loadOffice();

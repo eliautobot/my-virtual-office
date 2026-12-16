@@ -39,6 +39,8 @@ export function checkConfig(manifest, config, { partial = false } = {}) {
       let u; try { u = new URL(String(v)); } catch { throw new ConnectionError(400, 'bad_setting', `${f.label} is not a web address`); }
       if (!['http:', 'https:', 'ws:', 'wss:'].includes(u.protocol)) throw new ConnectionError(400, 'bad_setting', `${f.label} must start with http, https, ws or wss`);
       if (u.username || u.password) throw new ConnectionError(400, 'bad_setting', `${f.label} must not contain a name or password; use the credential field`);
+      if (f.originOnly && (!['https:', 'http:'].includes(u.protocol) || u.pathname !== '/' || u.search || u.hash))
+        throw new ConnectionError(400, 'bad_setting', 'Use the server address only. Enter the pairing code in the separate protected field.');
       out[k] = u.toString();
     } else out[k] = clean(v, 500);
   }
@@ -276,6 +278,13 @@ export class Connections {
     if (c.scope === 'installation' && connectionKindFor(m, cfg) !== this.kindOf(c) && !this.can(P, 'connections.manage')) throw new ConnectionError(403, 'forbidden', 'Only an administrator may change how it connects');
     const label = patch.label !== undefined ? (clean(patch.label, 60) || c.label) : c.label;
     const enabled = patch.enabled !== undefined ? !!patch.enabled : c.enabled;
+    // A one-time code is itself confidential. Never reuse even a pending code at another server.
+    for (const f of m.fields) {
+      if (!f.rePairWith || cfg[f.key] === c.config[f.key]) continue;
+      const code = patch.secrets?.[f.rePairWith];
+      if (!cfg[f.key] || typeof code !== 'string' || !code.trim())
+        throw new ConnectionError(400, 'bad_setting', 'Changing the server requires an address and a new pairing code.');
+    }
     // (credentials are checked against the new settings before anything is stored: a switch to password sign-in needs the password)
     if (patch.secrets || patch.config !== undefined) this.setSecrets(c.id, m, patch.secrets || {}, withDefaults(m, cfg));
     this.q.upd.run({ w: this.w, id: c.id, label, config: JSON.stringify(cfg), enabled: enabled ? 1 : 0, now: this.now() });

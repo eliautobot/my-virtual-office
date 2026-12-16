@@ -50,7 +50,7 @@ import { BusState } from './vo-bus-state.mjs';
 import { OfficeAgents } from './vo-agents-bridge.mjs';
 import { OfficeBridge, OFFICE_KIND, OFFICE_LABEL, withCaller } from './server/office-bridge.mjs';
 
-export const KINDS = Object.freeze(['openclaw', 'hermes', 'codex', 'claude-code', 'voice']);   // (voice: Settings → Voice's services, vo-voice.mjs; codex: its app server, server/providers/codex/)
+export const KINDS = Object.freeze(['openclaw', 'hermes', 'mausbot', 'codex', 'claude-code', 'voice']);   // (voice: Settings → Voice's services, vo-voice.mjs; codex: its app server, server/providers/codex/)
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WS_PATH = '/api/pl/ws';
 
@@ -107,7 +107,7 @@ export async function createHost({ data, secret, keyFile = null, officeDir = nul
   }
   const inproc = officeBridge ? { [OFFICE_KIND]: officeBridge.handler } : {};
   const adapterPath = f => path.join(HERE, 'server', 'providers', f);
-  const host = new ProviderHost({ providerData: path.join(path.resolve(data), 'agent-data'), adapters: adapters || [adapterPath('openclaw/adapter.js'), adapterPath('hermes/adapter.js'), adapterPath('codex/adapter.js'), adapterPath('claude-code/adapter.js'), adapterPath('voice.js'), ...(test ? [adapterPath('mock.js')] : [])], bus: providerBus, registry, log });
+  const host = new ProviderHost({ providerData: path.join(path.resolve(data), 'agent-data'), adapters: adapters || [adapterPath('openclaw/adapter.js'), adapterPath('hermes/adapter.js'), adapterPath('mausbot/adapter.js'), adapterPath('codex/adapter.js'), adapterPath('claude-code/adapter.js'), adapterPath('voice.js'), ...(test ? [adapterPath('mock.js')] : [])], bus: providerBus, registry, log });
   host.start().catch(e => log.warn('[providers] the helper did not start:', e.message));
   const audit = auditLog(path.join(officeDir || path.dirname(path.resolve(data)), 'provider-audit.log'));
   const connections = new Connections(dbs, { box, registry, host, can: (P, cap) => perms.allowed(P, cap), log, audit });
@@ -144,8 +144,15 @@ export async function createHost({ data, secret, keyFile = null, officeDir = nul
     }
   }
   const attachments = new Attachments(dbs, path.join(data, 'attachments'), {
-    limits: () => ({ maxBytes: Number(perms.setting('chat.attachmentMaxMb', '25')) * 1048576, quotaBytes: Number(perms.setting('chat.attachmentQuotaMb', '2048')) * 1048576 }),
+    // No additional per-file limit unless explicitly set. Quotas and physical disk still apply.
+    limits: () => {
+      const cap = Number(perms.setting('chat.attachmentMaxMb')) * 1048576;
+      return { maxBytes:Number.isSafeInteger(cap) && cap > 0 ? cap : null,
+        quotaBytes:Number(perms.setting('chat.attachmentQuotaMb', '2048')) * 1048576 };
+    },
   });
+  const sweepUploads = setInterval(() => attachments.expire(), 5 * 60 * 1000);
+  sweepUploads.unref();
   const references = new References(dbs);
   const providerMedia = new ProviderMedia({ dbs, box, dir: path.join(data, 'provider-media'), log });
   // (the office: every agent may chat, no Work modes, nothing the server answers itself)
@@ -291,6 +298,7 @@ export async function createHost({ data, secret, keyFile = null, officeDir = nul
     for (const ws of wss.clients) { try { ws.close(1001, 'office stopping'); } catch { /* gone */ } }
     if (officeBridge) officeBridge.close();
     clearTimeout(agentsSoon);
+    clearInterval(sweepUploads);
     agentProviders.stop();
     await host.stop().catch(() => {});
     await new Promise(r => server.close(() => r()));
