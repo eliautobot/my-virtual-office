@@ -39,6 +39,7 @@ export class AgentProviders {
     this.inproc = inproc || {};
     this.body = null;           // the city's body hooks, once the city is up (useBodies)
     this.kinds = new Map();     // connection id → kind, for closing one that is gone
+    this.reconnecting = new Map(); // manual checks: one per connection, invalidated by a concurrent edit
     this.syncing = new Map();   // connection id → a pending agent sync
   }
   start() {
@@ -79,6 +80,10 @@ export class AgentProviders {
     return this.host.call(kind, method, params, opts);
   }
   onChange(id, why) {
+    if (why === 'update' || why === 'remove') {
+      const attempt = this.reconnecting.get(Number(id));
+      if (attempt) attempt.changed = true;
+    }
     const c = this.connections.get(id);
     const kind = c ? c.kind : this.kinds.get(Number(id));
     // removed: its device takes itself off the provider where it may (the adapter's forget), then the link closes
@@ -356,8 +361,47 @@ export class AgentProviders {
   async reconnect(P, id) {
     const c = this.connections.need(P, id, 'manage');
     if (!this.isLive(c)) throw new ProviderError(400, 'not_live', 'This connection is not an agent provider');
-    await this.close(c.id, c.kind);
-    if (c.enabled) await this.open(c);
-    return { ok: true };
+    // Pairing-based providers can complete asynchronously. For an authenticated API or
+    // nanobot socket, wait for the actual handshake and agent list, not an open request.
+    if (!this.manifestOf(c).verifyReconnect) {
+      await this.close(c.id, c.kind);
+      if (c.enabled) await this.open(c);
+      return { ok: true };
+    }
+    if (!c.enabled) throw new ProviderError(409, 'switched_off', 'Switch this connection on first.');
+    if (this.reconnecting.has(c.id) || this.isAnswering?.(c.id))
+      throw new ProviderError(409, 'busy', 'Wait for the current reply or connection check to finish before reconnecting.');
+    const attempt = { changed: false };
+    this.reconnecting.set(c.id, attempt);
+    const current = () => {
+      if (attempt.changed || !this.connections.need(P, c.id, 'manage').enabled)
+        throw new ProviderError(409, 'changed', 'The connection changed. Refresh before trying again.');
+    };
+    try {
+      // Drain any pending discovery from the previous link before replacing it.
+      await this.syncing.get(c.id);
+      current();
+      await this.close(c.id, c.kind);
+      current();
+      this.kinds.set(c.id, c.kind);
+      this.setStatus(c, { state: 'connecting', detail: 'Checking access…' });
+      const result = this.connections.scrub(await this.call(c.kind, 'test', this.params(c), { timeoutMs: 35000 }), c.id);
+      current();
+      if (!result.ok || result.state !== 'connected')
+        throw new ProviderError(502, result.code || 'not_connected', result.error || result.detail || 'Could not verify access.');
+      const listed = await this.syncSoon(c.id);
+      current();
+      const status = this.connections.get(c.id).status;
+      if (!listed || status?.state !== 'connected')
+        throw new ProviderError(502, status?.code || 'not_connected', status?.error || 'Could not confirm the agent list. Check access and reconnect.');
+      return { ok: true, state: 'connected', agents: listed.filter(a => a.enabled).length };
+    } catch (e) {
+      current();
+      const { code, detail } = this.connections.scrub({ code: e.code || 'not_connected', detail: e.message || 'Could not reconnect.' }, c.id);
+      this.setStatus(c, { state: 'error', code, detail });
+      throw new ProviderError(502, code, detail);
+    } finally {
+      this.reconnecting.delete(c.id);
+    }
   }
 }

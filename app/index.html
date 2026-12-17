@@ -44,7 +44,7 @@
     <link rel="stylesheet" href="ui-tokens.css?v=20261101-v08">
     <link rel="stylesheet" href="style.css?v=20261208-v0161b">
     <link rel="stylesheet" href="projects.css?v=20260722-1">
-    <link rel="stylesheet" href="ui-modern.css?v=20261216-v0180">
+    <link rel="stylesheet" href="ui-modern.css?v=20261217-v0190">
     <link rel="stylesheet" href="vo-apps.css?v=20261208-v0161d">
     <link rel="stylesheet" href="vo-window-frame.css?v=20261208-v0161d">
     <link rel="stylesheet" href="ui-themes.css?v=20261207-v0141">
@@ -452,7 +452,7 @@
             <!-- Connections -->
             <div class="mm-section" data-category="connections">
                 <h3 class="mm-section-title">Agent Providers</h3>
-                <p class="mm-hint">Every provider's connection and settings are in one place: add OpenClaw, Hermes, MausBot, Codex or Claude Code there. Existing built-in providers stay available.</p>
+                <p class="mm-hint">Every provider's connection and settings are in one place: add OpenClaw, Hermes, MausBot, nanobot, Agent Zero, Paperclip, Letta, Codex or Claude Code there. Existing built-in providers stay available.</p>
                 <a href="/?agent-providers=" class="mm-btn mm-btn-primary" data-ap-manage="">Open Agent Providers</a>
             </div>
             <div class="mm-section" data-category="connections">
@@ -466,6 +466,30 @@
                 <p class="mm-hint">Pair your MausBot server once to bring its bots and conversations into the office.</p>
                 <div class="mm-ap-list" id="mm-ap-mausbot-list" data-ap-kind="mausbot" role="status" aria-live="polite"><div class="mm-status info">Loading connections…</div></div>
                 <a href="/?agent-providers=mausbot" class="mm-btn mm-btn-primary" data-ap-manage="mausbot">Manage in Agent Providers</a>
+            </div>
+            <div class="mm-section" data-category="connections">
+                <h3 class="mm-section-title">nanobot connections</h3>
+                <p class="mm-hint">Connect your nanobot WebUI gateway to bring its chats and model presets into the office.</p>
+                <div class="mm-ap-list" id="mm-ap-nanobot-list" data-ap-kind="nanobot" role="status" aria-live="polite"><div class="mm-status info">Loading connections…</div></div>
+                <a href="/?agent-providers=nanobot" class="mm-btn mm-btn-primary" data-ap-manage="nanobot">Manage in Agent Providers</a>
+            </div>
+            <div class="mm-section" data-category="connections">
+                <h3 class="mm-section-title">Agent Zero connections</h3>
+                <p class="mm-hint">Connect Agent Zero with its API key to chat, attach files and resume a context by ID.</p>
+                <div class="mm-ap-list" id="mm-ap-agent-zero-list" data-ap-kind="agent-zero" role="status" aria-live="polite"><div class="mm-status info">Loading connections…</div></div>
+                <a href="/?agent-providers=agent-zero" class="mm-btn mm-btn-primary" data-ap-manage="agent-zero">Manage in Agent Providers</a>
+            </div>
+            <div class="mm-section" data-category="connections">
+                <h3 class="mm-section-title">Letta connections</h3>
+                <p class="mm-hint">Connect a Letta server to use its agents, shared memory and separate conversations.</p>
+                <div class="mm-ap-list" id="mm-ap-letta-list" data-ap-kind="letta" role="status" aria-live="polite"><div class="mm-status info">Loading connections…</div></div>
+                <a href="/?agent-providers=letta" class="mm-btn mm-btn-primary" data-ap-manage="letta">Manage in Agent Providers</a>
+            </div>
+            <div class="mm-section" data-category="connections">
+                <h3 class="mm-section-title">Paperclip connections</h3>
+                <p class="mm-hint">Connect your Paperclip team and continue each agent’s board chat in the office.</p>
+                <div class="mm-ap-list" id="mm-ap-paperclip-list" data-ap-kind="paperclip" role="status" aria-live="polite"><div class="mm-status info">Loading connections…</div></div>
+                <a href="/?agent-providers=paperclip" class="mm-btn mm-btn-primary" data-ap-manage="paperclip">Manage in Agent Providers</a>
             </div>
             <div class="mm-section" data-category="connections">
                 <h3 class="mm-section-title">Codex connections</h3>
@@ -1110,7 +1134,7 @@
     <script src="furniture-variants/boss-desk.js?v=20261113-v13"></script>
     <!-- Graphics setting (Classic 2D, 3D Retro or 3D High): the loader is small and always here;
          it loads the 3D files (stack/*.js, see stack/README.md) only when 3D is used -->
-    <script src="stack/stack-loader.js?v=20261216-v0180"></script>
+    <script src="stack/stack-loader.js?v=20261217-v0190"></script>
     <script src="office-score.js?v=20261207-v0150"></script>
     <script src="office-sound.js?v=20261208-v0161b"></script>
     <script src="office-sound-world.js?v=20261207-v0160"></script>
@@ -1118,7 +1142,7 @@
     <script src="radio/radio-core.js?v=20261208-v0160b"></script>
     <script src="radio/radio-moves.js?v=20261208-v0160b"></script>
     <script src="radio/radio-studio.js?v=20261208-v0160b"></script>
-    <script src="game.js?v=20261216-v0180"></script>
+    <script src="game.js?v=20261217-v0190"></script>
     <!-- Office editor UI (v10-editor.js) and Agent Studio (v10-studio.js + CSS) load on first use (Q-13):
          game.js puts each file where its rel="x-vo-lazy" link is (an unknown rel fetches nothing). -->
     <link rel="x-vo-lazy" data-part="editor" href="v10-editor.js?v=20261103-v10">
@@ -1279,7 +1303,7 @@
     };
     // Only OpenClaw agents pick a model here. Other providers keep their model in
     // their own settings, so the dialog points there instead (CH-37).
-    var MODEL_PROVIDER_LABELS = { hermes: 'Hermes', mausbot: 'MausBot', codex: 'Codex', 'claude-code': 'Claude Code', opencode: 'OpenCode', antigravity: 'Antigravity', builtin: 'Built-in', 'built-in': 'Built-in' };
+    var MODEL_PROVIDER_LABELS = { hermes: 'Hermes', mausbot: 'MausBot', nanobot: 'nanobot', 'paperclip': 'Paperclip', 'letta': 'Letta', 'agent-zero': 'Agent Zero', codex: 'Codex', 'claude-code': 'Claude Code', opencode: 'OpenCode', antigravity: 'Antigravity', builtin: 'Built-in', 'built-in': 'Built-in' };
     function _agentProviderKind(agent) {
         return String((agent && agent.providerKind) || 'openclaw').toLowerCase();
     }
@@ -1421,7 +1445,7 @@
     <script src="chat-cards.js?v=20261107-ptcore"></script>
     <script src="chat-permissions.js?v=20261207-v0141"></script>
     <script src="chat-queue.js?v=20261101-hp-c2"></script>
-    <script src="chat-pickers.js?v=20261216-v0180"></script>
+    <script src="chat-pickers.js?v=20261217-v0190"></script>
     <script src="chat-media.js?v=20261101-hp-d1"></script>
     <script src="chat-sidepanel.js?v=20261207-v0141"></script>
     <script src="chat-windows.js?v=20261102-chat-ux"></script>
@@ -1431,7 +1455,7 @@
     <script src="sms-panel.js?v=20261208-v0161"></script>
     <script src="pc-monitor.js?v=0"></script>
     <script src="api-usage.js?v=20260610-native-usage"></script>
-    <script src="ui-modern.js?v=20261216-v0180"></script>
+    <script src="ui-modern.js?v=20261217-v0190"></script>
     <script src="vo-apps.js?v=20261208-v0161e"></script>
     <link rel="x-vo-lazy" data-part="studio" href="v10-studio.js?v=20261207-v0160">
     <script src="ui-themes.js?v=20261101-v08"></script>

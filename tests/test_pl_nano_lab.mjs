@@ -1,0 +1,170 @@
+// My Virtual Office. Copyright (c) 2026 My Virtual Office. Licensed under the GNU AGPL-3.0 (see LICENSE).
+// NANOBOT_PYTHON=/path/to/venv/bin/python node tests/test_pl_nano_lab.mjs (nanobot-ai==0.5.1).
+// Real office proxy, helper and native WebUI gateway. No user config, provider credentials or outside calls.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
+import { setTimeout as wait } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+
+if (!process.env.NANOBOT_PYTHON) {
+  console.log('SKIP nanobot lab: set NANOBOT_PYTHON to a venv Python with nanobot-ai==0.5.1');
+  process.exit(0);
+}
+const secret = randomUUID(), children = [];
+async function until(fn, label) {
+  const limit = Date.now() + 35000;
+  while (Date.now() < limit) {
+    for (const c of children) assert(!c.error && c.proc.exitCode == null && !c.proc.signalCode,
+      c.error?.message || c.name + ' exited before ' + label);
+    const result = await fn();
+    if (result) return result;
+    await wait(120);
+  }
+  throw Error('Timed out waiting for ' + label);
+}
+async function launch(name, python, fixture, nano = false) {
+  const home = await mkdtemp(join(tmpdir(), 'office-nanobot-'));
+  const script = fileURLToPath(new URL('fixtures/' + fixture, import.meta.url));
+  const proc = spawn(python, [...(nano ? ['-I'] : []), '-B', '-u', script, ...(nano ? ['--named-order'] : [])], {
+    cwd: home, env: { HOME: home, TMPDIR: home, PATH: process.env.PATH, VO_UPDATE_CHECK: '0', LOGURU_LEVEL: 'WARNING',
+      ...(!nano && { PYTHONPATH: process.env.PYTHONPATH }) }, stdio: ['pipe', 'pipe', 'inherit'],
+  });
+  const c = { name, proc, home };
+  children.push(c);
+  c.end = new Promise(done => proc.once('close', done));
+  proc.once('error', e => { c.error = e; });
+  createInterface({input:proc.stdout}).on('line', line => {
+    if (line.startsWith('PORT=')) c.url = 'http://127.0.0.1:' + Number(line.slice(5));
+    if (line === 'RESTARTED') c.restarted = true;
+  });
+  proc.stdin.on('error', e => { c.error = e; });
+  if (nano) proc.stdin.write(secret + '\n');
+  await until(() => c.url, name);
+  return c;
+}
+let socket;
+try {
+  const nano = await launch('nanobot', resolve(process.env.NANOBOT_PYTHON), 'nanobot/gateway.py', true);
+  const office = await launch('office', 'python3', 'mausbot/office.py');
+  await until(async () => {
+    const response = await fetch(nano.url + '/webui/bootstrap', { redirect:'error',
+      headers:{ Authorization:'Bearer ' + secret }, signal:AbortSignal.timeout(2000) }).catch(() => null);
+    return response?.ok && (await response.json()).api_token;
+  }, 'native WebUI');
+  async function call(path, body, status = 200) {
+    const raw = Buffer.isBuffer(body);
+    const res = await fetch(office.url + '/api/' + path, { method: body ? 'POST' : 'GET', redirect: 'error',
+      headers:{ 'Content-Type':raw ? 'application/octet-stream' : 'application/json' },
+      body:raw ? body : JSON.stringify(body), signal:AbortSignal.timeout(30000) });
+    const text = await res.text();
+    assert(!text.includes(secret) && !text.includes('nbwt_'), 'credential in office response');
+    assert.equal(res.status, status, path + ' ' + res.status + ': ' + text.slice(0,220));
+    return JSON.parse(text);
+  }
+  const list = () => call('agent-providers');
+  assert((await list()).kinds.some(k => k.id === 'nanobot' && k.implemented && k.addable));
+  const { id } = await call('connections', { kind:'nanobot', scope:'installation', label:'Lab',
+    config:{ url:nano.url, access:'full' }, secrets:{ secret } });
+  const ready = () => until(async () => {
+    const p = (await list()).providers.find(x => x.id === id);
+    if (p?.status?.state === 'error') throw Error(p.status.detail);
+    return p?.status?.state === 'connected' && p.agents.length && p;
+  }, 'nanobot desk');
+  const p = await ready();
+  assert.deepEqual(p.agents.map(a => a.nativeId), ['main']);
+  const agent = p.agents[0].id;
+  const menu = (method, params = {}, status) => call('agent-providers/call', { id, method, params }, status);
+  const overview = await menu('overview');
+  assert(overview.uploads && overview.models.some(m => m.id === 'fast'));
+  const s = overview.settings;
+  assert.deepEqual(s.order.map(i => overview.models[i].id), ['primary','fast']);
+  assert.deepEqual([s.outputTokens, s.contextTokens, s.temperature], [2048, 32768, 0.25]);
+  assert.equal(s.workspaceRestriction, true);
+  assert.equal(s.heartbeat, false);
+  assert.equal(s.mcpServers, 0);
+  for (const key of ['supportsImages','imageFallback','shell','web']) assert.equal(typeof s[key], 'boolean', key);
+  for (const key of ['toolIterations','concurrentSubagents']) assert(Number.isInteger(s[key]), key);
+  assert(!JSON.stringify(overview).includes(secret));
+  const skill = (await menu('skills')).skills.find(s => s.toggle && s.available);
+  assert(skill);
+  for (const enabled of [!skill.enabled, skill.enabled]) {
+    await menu('skill.toggle', { name:skill.name, enabled });
+    assert.equal((await menu('skills')).skills.find(s => s.name === skill.name).enabled, enabled);
+  }
+  console.log('PASS nanobot authentication, assistant, native defaults, fallback order, presets and skill round-trip');
+
+  const { session: { id:session } } = await call('chat-sessions/create', { agent, label:'Lab' });
+  const frames = [];
+  socket = new WebSocket(office.url.replace('http:', 'ws:') + '/api/pl/ws');
+  socket.onmessage = event => frames.push(JSON.parse(event.data));
+  await until(() => frames.some(f => f.t === 'hello'), 'office socket');
+  const send = (input, opts) => call('providers/runs', { agent, session, input, ...opts });
+  async function finish({runId}, status = 'ok') {
+    const events = await until(async () => {
+      const batch = await call('providers/runs/events?run=' + runId + '&since=0');
+      return batch.done && batch.events.map(e => e.event);
+    }, 'native reply');
+    const ends = events.filter(e => e.type === 'run.end');
+    assert.equal(ends.length, 1);
+    assert.equal(ends[0].status, status, ends[0].error);
+    if (status === 'ok') {
+      await until(() => frames.some(f => f.run === runId && f.event?.type === 'run.end'), 'socket end');
+      assert.equal(frames.filter(f => f.run === runId && f.delta?.text).map(f => f.delta.text).join(''), ends[0].text);
+    }
+    return ends[0].text;
+  }
+  assert.equal(await finish(await send('hello', {model:'fast'})), 'Lab: hello');
+  const chats = async () => (await menu('sessions')).sessions;
+  const [chat] = await chats();
+  assert.equal(chat.model, 'fast');
+  const bytes = Buffer.from('File contents ' + randomUUID());
+  const {attachment} = await call('chat/attachments?name=sample.txt', bytes);
+  const sent = await send('verify', {attachments:[attachment.id]});
+  assert.deepEqual(sent.fileDelivery, {native:1,shared:0});
+  assert.equal(await finish(sent), 'Lab: ' + createHash('sha256').update(bytes).digest('hex'));
+  const history = async () => (await call('providers/history?agent=' + agent + '&session=' + session)).messages;
+  const log = await history();
+  assert(log.some(m => m.text === 'Lab: hello'));
+  assert(log.some(m => m.text === 'verify' && m.meta?.fileDelivery?.native === 1));
+  const hold = await send('LAB_HOLD');
+  await wait(400);
+  await call('providers/interrupt', { run:hold.runId });
+  await finish(hold, 'stopped');
+  console.log('PASS native stream, history, verified file handoff and cancellation');
+
+  assert(!JSON.stringify(frames).includes(secret) && !JSON.stringify(frames).includes('nbwt_'));
+  socket.close();
+  office.proc.stdin.write('restart\n');
+  await until(() => office.restarted, 'helper restart');
+  await ready();
+  assert((await history()).some(m => m.text === 'Lab: hello'));
+  await call('providers/archive', { agent, session });
+  assert((await chats()).some(s => s.key === chat.key && s.archived));
+  await call('chat-sessions/open', { agent, key:chat.key }, 404);
+  await menu('sessions.restore', { key:chat.key });
+  const {session:restored} = await call('chat-sessions/open', { agent, key:chat.key });
+  assert.equal(restored.key, chat.key);
+  await call('chat-sessions/delete', { agent, session:restored.id });
+  assert(!(await chats()).some(s => s.key === chat.key));
+  await call('connections/update', { id, config:{ access:'chat' } });
+  await ready();
+  assert(!Object.hasOwn(await menu('overview'), 'settings'));
+  await menu('skill.toggle', { name:skill.name, enabled:!skill.enabled }, 403);
+  await call('agent-providers/remove', { id });
+  assert(!(await list()).providers.some(p => p.id === id));
+  console.log('PASS helper restart, archive, restore, exact open, deletion, access gate and removal');
+} finally {
+  if (socket?.readyState === WebSocket.OPEN) socket.close();
+  for (const c of children.reverse()) {
+    c.proc.stdin.end();
+    const timer = setTimeout(() => c.proc.kill('SIGKILL'), 10000);
+    await c.end;
+    clearTimeout(timer);
+    await rm(c.home, {recursive:true,force:true,maxRetries:3});
+  }
+}

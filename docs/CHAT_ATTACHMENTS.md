@@ -40,6 +40,10 @@ contents, or automatically retries a chat through a different route after submis
 | Codex | Write to the Codex file service, confirm metadata, then use a local image or file mention | Above the 45 MiB inline budget, require a verified shared path and Full management access. |
 | Hermes | Native picture or file attachment and the returned file reference | Above the 256 MiB inline budget, require Full management access and a verified shared folder visible through Hermes Files. |
 | Claude Code | Supported images, PDF and UTF-8 text within the adapter's limits | Only a manager with Edit access and a readable workspace can share other originals. The SDK starts asynchronously; MVO does not claim a confirmed turn on its behalf. |
+| [Agent Zero](AGENT_ZERO_PROVIDER.md) | Native JSON file attachments, 24 MiB combined per message | Checks the user log for every unique upload name. No shared directory assumed. |
+| [Letta](LETTA_PROVIDER.md) | Native images: up to 4 original PNG, JPEG or WebP files, 8 MiB combined | Other files block sending. No automatic import to shared memory. |
+| [Paperclip](PAPERCLIP_PROVIDER.md) | Native multipart upload: up to 10 nonempty files under 10 MiB each | Checks SHA-256, uploader, chat and final comment bindings. No automatic resend. |
+| [nanobot](NANOBOT_PROVIDER.md) | WebUI binary uploads: up to 4 supported documents/images (6 MiB each, 24 MiB total) plus 1 MP4, WebM or MOV (20 MiB) | No shared directory assumed. Empty files, ZIP, 3D models and other unsupported types block sending. |
 | MausBot | Native file upload up to 100 MiB, images up to 10 MiB each and 40 MiB total | Reject larger batches before sending. No shared-folder access is assumed. |
 | Legacy office bridge | Up to 50 MiB per file, subject to the particular agent's supported inputs | No unchecked shared path. Agents without attachment support cannot be sent a file. |
 

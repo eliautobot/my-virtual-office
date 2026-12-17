@@ -25,7 +25,7 @@ import { mountProviderBrowser } from './ui/provider-browser.js';
 
 // (the kinds the layer connects natively — an office row of one is the layer's agent; SCREEN_KINDS: those whose own
 // computer has a screen or a browser the Agent PC shows)
-const KINDS = new Set(['openclaw', 'hermes', 'mausbot', 'codex', 'claude-code']);
+const KINDS = new Set(['openclaw', 'hermes', 'mausbot', 'nanobot', 'agent-zero', 'paperclip', 'letta', 'codex', 'claude-code']);
 const SCREEN_KINDS = new Set(['openclaw', 'hermes']);
 const PLACE_KEY = 'mvw.chat.place';   // (chat-window.js GEO_KEY)
 const STYLES = ['/pl/css/chat.css', '/pl/css/agent-providers.css', '/pl/css/pl-office.css', '/pl/css/pl-voice.css', '/pl/css/oc-office.css', '/pl/css/oc-settings.css'];   // (pl-voice: uV-voice)
@@ -139,7 +139,7 @@ function layerAgent(needle) {
   //    name; it is a layer agent only as kind `office`, found above)
   if (row && ['hermes', 'claude-code'].includes(kindOfRow(row)) && !String(row.providerConnectionId || '').startsWith('pl-')) return null;
   // Native ids are not global: never route a legacy desk or a second workspace to the first one.
-  if (row && ['claude-code', 'mausbot'].includes(kindOfRow(row))) return list.find(x => kindOf(x) === kindOfRow(row)
+  if (row && ['claude-code', 'mausbot', 'agent-zero', 'letta', 'paperclip', 'nanobot'].includes(kindOfRow(row))) return list.find(x => kindOf(x) === kindOfRow(row)
     && 'pl-' + x.provider.connectionId === row.providerConnectionId && nativeOf(x) === row.providerAgentId) || null;
   if (row && KINDS.has(kindOfRow(row))) {
     const kind = String(row.providerKind).toLowerCase(), native = String(row.providerAgentId || row.agentId || '');
@@ -221,7 +221,7 @@ function officeIdFor(layerId) {
   if (a.officeId) return String(a.officeId);
   const kind = kindOf(a), native = nativeOf(a);
   const row = office.rows.find(r => kindOfRow(r) === kind && String(r.providerAgentId || r.agentId || '') === native
-    && (kind !== 'mausbot' || r.providerConnectionId === 'pl-' + a.provider.connectionId));
+    && (!['mausbot', 'agent-zero', 'letta', 'paperclip', 'nanobot'].includes(kind) || r.providerConnectionId === 'pl-' + a.provider.connectionId));
   return row ? String(row.statusKey || row.key || row.agentId) : (kind === 'openclaw' ? native : null);
 }
 

@@ -50,7 +50,7 @@ import { BusState } from './vo-bus-state.mjs';
 import { OfficeAgents } from './vo-agents-bridge.mjs';
 import { OfficeBridge, OFFICE_KIND, OFFICE_LABEL, withCaller } from './server/office-bridge.mjs';
 
-export const KINDS = Object.freeze(['openclaw', 'hermes', 'mausbot', 'codex', 'claude-code', 'voice']);   // (voice: Settings → Voice's services, vo-voice.mjs; codex: its app server, server/providers/codex/)
+export const KINDS = Object.freeze(['openclaw', 'hermes', 'mausbot', 'nanobot', 'agent-zero', 'paperclip', 'letta', 'codex', 'claude-code', 'voice']);   // (voice: Settings → Voice's services, vo-voice.mjs; codex: its app server, server/providers/codex/)
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WS_PATH = '/api/pl/ws';
 
@@ -107,7 +107,7 @@ export async function createHost({ data, secret, keyFile = null, officeDir = nul
   }
   const inproc = officeBridge ? { [OFFICE_KIND]: officeBridge.handler } : {};
   const adapterPath = f => path.join(HERE, 'server', 'providers', f);
-  const host = new ProviderHost({ providerData: path.join(path.resolve(data), 'agent-data'), adapters: adapters || [adapterPath('openclaw/adapter.js'), adapterPath('hermes/adapter.js'), adapterPath('mausbot/adapter.js'), adapterPath('codex/adapter.js'), adapterPath('claude-code/adapter.js'), adapterPath('voice.js'), ...(test ? [adapterPath('mock.js')] : [])], bus: providerBus, registry, log });
+  const host = new ProviderHost({ providerData: path.join(path.resolve(data), 'agent-data'), adapters: adapters || [adapterPath('openclaw/adapter.js'), adapterPath('hermes/adapter.js'), adapterPath('mausbot/adapter.js'), adapterPath('nanobot/adapter.js'), adapterPath('paperclip/adapter.js'), adapterPath('letta/adapter.js'), adapterPath('agent-zero/adapter.js'), adapterPath('codex/adapter.js'), adapterPath('claude-code/adapter.js'), adapterPath('voice.js'), ...(test ? [adapterPath('mock.js')] : [])], bus: providerBus, registry, log });
   host.start().catch(e => log.warn('[providers] the helper did not start:', e.message));
   const audit = auditLog(path.join(officeDir || path.dirname(path.resolve(data)), 'provider-audit.log'));
   const connections = new Connections(dbs, { box, registry, host, can: (P, cap) => perms.allowed(P, cap), log, audit });
@@ -158,6 +158,9 @@ export async function createHost({ data, secret, keyFile = null, officeDir = nul
   // (the office: every agent may chat, no Work modes, nothing the server answers itself)
   const chat = new Chat({ media: providerMedia, agents, connections, registry, host, bus: providerBus, sessions: new Sessions(dbs), transcripts: new Transcripts(dbs, { root: path.join(data, 'chat'), log }), attachments, references, projects: new Projects(dbs),
     agentOk: () => true, agentShown: () => true, send: sendToAccount, log, inproc });
+  // Keep a manual reconnect from cutting off a live reply, or starting a new one mid-handshake.
+  agentProviders.isAnswering = id => [...chat.runs.values()].some(r => r.connectionId === String(id) && !r.done && !r.uncertain);
+  chat.reconnecting = agentProviders.reconnecting;
   // the voice (My Virtual World's server/voice/, vo-voice.mjs): Settings → Voice's services, each agent's own voice. As for
   // chat, every agent may be heard by whoever may chat (agentOk above); only the office's owners manage an agent's voice.
   const voiceAgents = { get: id => agents.get(id), list: () => agents.list(), update: (id, patch, actor) => agents.update(id, patch, actor),

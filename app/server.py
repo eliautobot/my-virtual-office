@@ -71,7 +71,7 @@ except Exception:
     yaml = None
 
 GATEWAY_PROTOCOL_VERSION = 4
-VO_VERSION = "0.18.0"
+VO_VERSION = "0.19.0"
 
 
 def _pl_layer_chat(agent):
@@ -4732,7 +4732,7 @@ def _forget_discovered_agent(provider_kind, provider_agent_id):
 
 # The office's provider order: its roster lists each provider's agents in this order (OpenClaw first) and a limited office
 # shows one agent of each, first to last. Kinds the office does not name here follow in the order they are registered.
-PROVIDER_ORDER = ("openclaw", "hermes", "mausbot", "codex", "claude-code", "opencode", "antigravity")
+PROVIDER_ORDER = ("openclaw", "hermes", "mausbot", "nanobot", "agent-zero", "paperclip", "letta", "codex", "claude-code", "opencode", "antigravity")
 
 
 def _discover_roster():
@@ -10402,7 +10402,7 @@ def _handle_agent_platform_comm_send(body):
     provider_prefixes = {
         "openclaw": "OpenClaw",
         "hermes": "Hermes",
-        "mausbot": "MausBot",
+        "mausbot": "MausBot", "nanobot": "nanobot", "paperclip": "Paperclip", "letta": "Letta", "agent-zero": "Agent Zero",
         "codex": "Codex",
         "claude-code": "Claude Code",
     }
@@ -11848,6 +11848,18 @@ def _handle_agent_create(body):
     if provider_id == "openclaw":
         _hp_require_full("openclaw")
     if provider_id in provider_layer_ids.LAYER_ONLY_KINDS:
+        if provider_id == "agent-zero":
+            return {"error": "Connect Agent Zero in Agent Providers to add its desks.",
+                    "code": "use_agent_providers", "providerKind": provider_id, "_status": 409}
+        if provider_id == "letta":
+            return {"error": "Connect Letta in Agent Providers to add its desks.",
+                    "code": "use_agent_providers", "providerKind": provider_id, "_status": 409}
+        if provider_id == "paperclip":
+            return {"error": "Connect Paperclip in Agent Providers to add its desks.",
+                    "code": "use_agent_providers", "providerKind": provider_id, "_status": 409}
+        if provider_id == "nanobot":
+            return {"error": "Connect a nanobot gateway in Agent Providers to add its desk.",
+                    "code": "use_agent_providers", "providerKind": provider_id, "_status": 409}
         if provider_id == "mausbot":
             return {"error": "Add a bot in Agent Providers on your MausBot connection.",
                     "code": "use_agent_providers", "providerKind": provider_id, "_status": 409}

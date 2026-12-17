@@ -21,7 +21,7 @@ const STATE = {
   connected: { cls: 'ok', word: 'Connected' }, connecting: { cls: 'busy', word: 'Connecting…' }, pairing: { cls: 'wait', word: 'Waiting for approval' },
   error: { cls: 'bad', word: 'Needs attention' }, offline: { cls: 'off', word: 'Offline' },
 };
-const stateOf = p => (p.enabled ? (p.status && STATE[p.status.state] ? p.status.state : 'offline') : 'offline');
+const stateOf = p => (p.enabled ? (p.status && STATE[p.status.state] ? p.status.state : p.status?.ok === false ? 'error' : 'offline') : 'offline');
 
 /** Remove's texts, true to the device: only a connection whose device was paired (a stored device token, p.paired) has
  *  one listed in the provider; a token connection on the same machine never paired and has nothing there to revoke.
@@ -118,7 +118,7 @@ export async function open(target = null) {
   if (!W) {
     const el = (document.getElementById('ui') || document.body).appendChild(h(`<div class="modal-back ap-back"><div class="ap panel" role="dialog" aria-modal="true" aria-label="Agent Providers" tabindex="-1">
       <div class="ap-head"><span class="ap-mark" aria-hidden="true">🧩</span><div class="ap-id"><span class="ap-kicker">Agent Providers</span><h2>Your agent platforms</h2>
-        <div class="ap-sub">Connect OpenClaw, Hermes, MausBot, Codex or Claude Code. Manage existing desks and built-in providers here.</div></div>
+        <div class="ap-sub">Connect OpenClaw, Hermes, MausBot, nanobot, Agent Zero, Paperclip, Letta, Codex or Claude Code. Manage existing desks and built-in providers here.</div></div>
         <span class="spacer"></span><button type="button" class="btn icon ap-x" title="Close (Esc)" aria-label="Close">✕</button></div>
       <div class="ap-main"><nav class="ap-side" aria-label="Providers"></nav><section class="ap-pane" aria-live="polite"></section>
         <button type="button" class="ap-more l" tabindex="-1" aria-hidden="true" title="More providers">‹</button><button type="button" class="ap-more r" tabindex="-1" aria-hidden="true" title="More providers">›</button></div></div></div>`));
@@ -349,6 +349,7 @@ function ctxFor(p) {
   return {
     call,
     access: p.config?.access === 'chat' ? 'chat' : 'full',
+    defaults: p.kind === 'agent-zero' ? { profile: p.config?.profile, project: p.config?.project, lifetime: p.config?.lifetime } : undefined,
     gateway: p.status?.gateway, connectionLabel: p.label,
     navigate: tab => { if (W?.sel === p.id) W.el.querySelector(`.ap-tabs [data-tab="${tab}"]`)?.click(); },
     confirm: opts => W?.sel === p.id ? confirmChange(opts) : Promise.resolve(false),
@@ -363,7 +364,7 @@ function ctxFor(p) {
         } catch { /* give the person a retry below */ }
       }
       if (!a) return app.toast?.('That agent is not in the chat yet: List its agents again on the Connection tab', 'bad');
-      if (p.kind === 'openclaw' && sessionKey) {
+      if (['openclaw','agent-zero', 'letta', 'paperclip', 'nanobot'].includes(p.kind) && sessionKey) {
         if (!app.chat) return app.toast?.('The chat window is unavailable. Please reload.', 'bad');
         close();
         return app.chat.open(a.id, { session: { nativeKey: sessionKey } });
@@ -456,6 +457,17 @@ function hapiHtml(q) {
 }
 
 // ------------------------------------------------------------------ one provider's page
+// Setup prerequisites, not promises of provider capabilities or workspace access.
+const nativeSetup = {
+  nanobot: ['Enable the WebUI and its authenticated WebSocket. Use the address reachable from the office server, not your browser’s localhost. Keep the default client ID unless your gateway restricts it.',
+    'Supported documents and images (4 × 6 MiB) plus one video up to 20 MiB. No ZIP or 3D files.'],
+  'agent-zero': ['Start Agent Zero, then copy the API key from Settings → External Services. You can leave profile and project blank. The chat lifetime also applies when you resume a chat.',
+    'Up to 24 MiB combined per message.'],
+  letta: ['For Letta Cloud, keep the server address and enter your project key. Add one agent ID or leave it blank to list the agents available to that key.',
+    'Up to four JPEG, PNG or WebP images, 8 MiB combined.'],
+  paperclip: ['Use a board operator key and the company UUID. Grant access to agents, chats, comments and run details. Managers use the same board conversations.',
+    'Up to ten nonempty files, each under 10 MiB. Requires attachment access.'],
+};
 function providerHtml(p) {
   const k = D.kinds.find(x => x.id === p.kind) || { label: p.kind };
   const s = stateOf(p), st = p.status || {}, mgr = p.level === 'manage';
@@ -466,10 +478,10 @@ function providerHtml(p) {
         <p class="hint">It connects by itself as soon as it is approved.</p></div>`
     : s === 'connected' && st.code === 'scope_limited' && k.id === 'mausbot'
       ? '<div class="ap-card wait">This device can chat. To manage the workspace, pair again with full access in MausBot.</div>'
-    : s === 'error' ? `<div class="ap-card bad"><h4>⚠️ ${esc(st.detail || 'Something is wrong')}</h4>${st.fix ? `<p>${esc(st.fix)}</p>` : ''}
-        ${mgr && /^(repair_needed|not_configured|AUTH_|auth_rejected|signin_needed|bad_credentials|signin_engaged)/.test(st.code || '') ? '<div class="row"><button type="button" class="btn small primary ap-edit">Enter the credentials</button></div>' : ''}
+    : s === 'error' ? `<div class="ap-card bad"><h4>⚠️ ${esc(st.detail || st.error || 'Check the connection settings.')}</h4>${st.fix ? `<p>${esc(st.fix)}</p>` : ''}
+        ${mgr && /^(repair_needed|not_configured|AUTH_|auth_rejected|unauthorized|signin_needed|bad_credentials|signin_engaged)/.test(st.code || '') ? '<div class="row"><button type="button" class="btn small primary ap-edit">Enter the credentials</button></div>' : ''}
         ${mgr && k.statusActions && st.code && k.statusActions[st.code] ? `<div class="row"><button type="button" class="btn small ap-status-act" data-code="${esc(st.code)}">${esc(k.statusActions[st.code].label)}</button></div>` : ''}</div>`
-    : s === 'offline' ? `<div class="ap-card"><h4>Offline</h4><p>${esc(st.detail || 'Not connected.')}</p>${st.fix ? `<p class="hint">${esc(st.fix)}</p>` : ''}</div>`
+    : s === 'offline' ? `<div class="ap-card"><h4>Offline</h4><p>${esc(st.detail || st.error || 'Not connected.')}</p>${st.fix ? `<p class="hint">${esc(st.fix)}</p>` : ''}</div>`
     : s === 'connecting' ? '<div class="ap-card"><h4>Connecting…</h4></div>' : '';
   const agents = (p.agents || []).length
     ? `<div class="ap-agents">${p.agents.map(a => `<div class="ap-agent"><span class="ap-av" aria-hidden="true">${esc(a.emoji || '🤖')}</span><span class="ap-an"><b>${esc(a.name)}</b><small>${esc(a.nativeId || '')}</small></span>
@@ -479,13 +491,15 @@ function providerHtml(p) {
   return `<div class="ap-ph"><div><span class="ap-kicker">${esc(k.label)}</span><h3>${esc(p.label)}</h3>
       <span class="ap-pill ${STATE[s].cls}"><i></i>${esc(p.enabled ? (s === 'connected' && st.version ? `Connected · ${k.label} ${st.version}` : STATE[s].word) : 'Switched off')}</span>
       ${k.managerRuns ? '<span class="tag">Manager only</span>' : p.scope === 'installation' ? '<span class="tag">Shared</span>' : '<span class="tag">Only you</span>'}</div>
-    ${mgr ? `<div class="ap-acts"><button type="button" class="btn small ap-reconnect"${p.enabled ? '' : ' disabled'}>↻ Reconnect</button><button type="button" class="btn small ap-edit">Edit</button>
+    ${mgr ? `<div class="ap-acts">${k.verifyReconnect && p.enabled ? '<button type="button" class="btn small ap-test">Test connection</button>' : ''}<button type="button" class="btn small ap-reconnect"${p.enabled ? '' : ' disabled'}>↻ Reconnect</button><button type="button" class="btn small ap-edit">Edit</button>
       <button type="button" class="btn small ap-toggle">${p.enabled ? 'Switch off' : 'Switch on'}</button><button type="button" class="btn small danger ap-remove">Remove</button></div>` : ''}</div>
     ${card}
+    ${mgr && k.verifyReconnect && s === 'connected' && st.action === 'test' && st.ok ? '<p role="status" class="hint ap-tested">Connection test passed. No message was sent.</p>' : ''}
+    ${mgr && nativeSetup[k.id] ? `<p class="hint"><b>Files:</b> ${esc(nativeSetup[k.id][1])}</p>` : ''}
     <h4 class="ap-h">Agents</h4>${agents}
     ${mgr && s === 'connected' && p.capabilities?.agents ? '<div class="row"><button type="button" class="btn small ap-sync">List its agents again</button></div>' : ''}
     ${cfg ? `<h4 class="ap-h">Connection</h4>${cfg.mode && labelOf(k, 'mode', cfg.mode) !== cfg.mode ? `<div class="kv2"><span>Where</span><b>${esc(labelOf(k, 'mode', cfg.mode))}</b></div>` : ''}<div class="kv2"><span>${k.id === 'claude-code' ? 'Workspace' : 'Address'}</span><b class="mono">${esc(k.id === 'claude-code' ? (!cfg.access || cfg.access === 'chat' || !cfg.folder ? 'Private workspace' : cfg.folder) : addressOf(cfg))}</b></div>
-      <div class="kv2"><span>Access</span><b>${esc(labelOf(k, 'access', cfg.access) || '')}</b></div>
+      <div class="kv2"><span>Access</span><b>${esc(labelOf(k, 'access', cfg.access) || (k.managerRuns ? 'Managers only' : 'Provider default'))}</b></div>
       <div class="kv2"><span>Signs in</span><b>${esc(signsIn(k, p, cfg))}</b></div>` : ''}
     ${mgr ? '' : '<p class="hint">Shared with you to chat with its agents. Its owner manages the connection.</p>'}
     <div class="err hidden" role="alert"></div>
@@ -501,6 +515,10 @@ function addressOf(cfg) {
 }
 function signsIn(k, p, cfg) {
   if (k.id === 'claude-code') return 'Anthropic API key';
+  if (k.id === 'agent-zero') return 'External API · contexts and files';
+  if (k.id === 'letta') return 'Native agents · conversations and memory';
+  if (k.id === 'paperclip') return 'Board API · company team and agent chats';
+  if (k.id === 'nanobot') return 'WebUI secret · short-lived sessions';
   if (k.id === 'mausbot') return p.paired ? 'Paired device · revoke in MausBot → Settings → Devices' : 'One-time pairing code';
   if (k.pairs) return p.paired ? 'As a paired device, with its own key' : 'With the gateway\'s token, to pair';
   if (!(k.fields || []).some(f => f.key === 'auth')) return cfg.mode === 'ssh' ? 'With an SSH key, the computer\'s host key checked' : cfg.mode === 'websocket' ? 'With the app server\'s capability token' : cfg.mode === 'local' ? 'As this computer\'s user' : '';
@@ -522,9 +540,13 @@ function paintForm(pane) {
     ${edit ? '' : `<div class="ap-kinds" role="radiogroup" aria-label="Provider">${kinds.map(x => `<button type="button" class="ap-kind${x.id === k.id ? ' on' : ''}" role="radio" aria-checked="${x.id === k.id}" data-kind="${esc(x.id)}">
       <b>${esc(x.label)}</b></button>`).join('')}</div>`}
     ${k.setup ? `<div class="ap-card wait" role="status"><h4>Set up ${esc(k.label)}</h4><p>${esc(k.setup)}</p></div>` : ''}
+    ${nativeSetup[k.id] ? `<div class="ap-card ap-setup"><h4>Connect ${esc(k.label)}</h4><p>${esc(nativeSetup[k.id][0])}</p>
+      <small class="hint">Saving checks access without sending a chat. Computers on a private network require an administrator and “This installation”.</small></div>` : ''}
     <label>Name<input class="input ap-label" maxlength="60" placeholder="${esc(k.label)}" value="${esc(edit ? edit.label : '')}"></label>
-    ${k.managerRuns ? '<input type="hidden" class="ap-scope" value="installation"><small class="hint">Only the connection manager can send messages from this desk.</small>' : !edit && admin ? `<label>For<select class="input ap-scope"><option value="installation">This installation (shared with whom you choose)</option><option value="account">Only me</option></select>
+    ${k.managerRuns && !['agent-zero', 'letta', 'paperclip', 'nanobot'].includes(k.id) ? '<input type="hidden" class="ap-scope" value="installation"><small class="hint">Only the connection manager can send messages from this desk.</small>' : !edit && admin ? `<label>For<select class="input ap-scope"><option value="installation">This installation (shared with whom you choose)</option><option value="account">Only me</option></select>
       <small class="hint">A provider on this machine or your local network must be the installation's.</small></label>` : ''}
+    ${k.managerRuns && k.connectionKind === 'remote' && k.id !== 'nanobot' ? '<small class="hint">Managers only. This API key may grant access to tools and private work. Connect only a server you trust.</small>' : ''}
+    ${k.id === 'nanobot' ? '<small class="hint">One gateway adds one manager-only desk. It shares the assistant’s tools and memory. Connect only your own trusted gateway.</small>' : ''}
     <div class="ap-fields${k.managerRuns ? ' ap-managed-fields' : ''}">${k.setup && !edit ? '' : k.fields.map(f => fieldHtml(f, edit)).join('')}</div>
     <div class="err hidden" role="alert"></div>
     <div class="row end">${edit || D.providers.length ? '<button type="button" class="btn ap-cancel">Cancel</button>' : ''}<button class="btn primary" type="submit"${k.setup && !edit ? ' disabled' : ''}>${edit ? 'Save' : `Connect ${esc(k.label)}`}</button></div>
@@ -573,7 +595,7 @@ function fieldHtml(f, edit) {
     return `<label class="ap-f"${show}>${esc(f.label)}<select class="input apf" id="${id}" data-key="${esc(f.key)}">${f.options.map(o => `<option value="${esc(o)}"${(v ?? f.default) === o ? ' selected' : ''}>${esc((f.labels && f.labels[o]) || o)}</option>`).join('')}</select>${hint}</label>`;
   }
   if (f.type === 'boolean') return `<label class="check ap-f"${show}><input class="apf" id="${id}" data-key="${esc(f.key)}" data-bool="1" type="checkbox"${(v ?? f.default) ? ' checked' : ''}> ${esc(f.label)}${hint}</label>`;
-  const find = f.type === 'url' && f.key === 'url' && auth.can('connections.manage') ? '<button type="button" class="btn small ap-find" title="Look for one on this machine">🔎 Find</button>' : '';
+  const find = f.type === 'url' && f.key === 'url' && !['agent-zero', 'letta', 'paperclip', 'nanobot'].includes(W.kind) && auth.can('connections.manage') ? '<button type="button" class="btn small ap-find" title="Look for one on this machine">🔎 Find</button>' : '';
   return `<label class="ap-f"${show}>${esc(f.label)}<span class="ap-inrow"><input class="input apf" id="${id}" data-key="${esc(f.key)}" type="${f.type === 'number' ? 'number' : 'text'}" maxlength="500" spellcheck="false" value="${esc(v ?? f.default ?? '')}">${find}</span><span class="ap-found"></span>${hint}</label>`;
 }
 /** A field shown only with another field's value (showIf: { auth: 'token' }). */
@@ -632,6 +654,7 @@ async function onClick(e) {
   const p = D.providers.find(x => x.id === W.sel);
   if (!p) return;
   if (t.closest('.ap-edit')) { W.view = 'edit'; W.el.querySelector('.ap-pane').innerHTML = ''; paint(); return; }
+  if (t.closest('.ap-test')) return act(t, () => post('/api/connections/test', { id: p.id }));
   if (t.closest('.ap-reconnect')) return act(t, () => post('/api/agent-providers/reconnect', { id: p.id }));
   if (t.closest('.ap-status-act')) {
     const kind = D.kinds.find(x => x.id === p.kind), a = kind && kind.statusActions && kind.statusActions[t.closest('.ap-status-act').dataset.code];
@@ -674,10 +697,18 @@ function editHapi(page) {
 }
 async function act(button, fn) {
   if (W.busy) return;
-  W.busy = true; button.disabled = true; err('');
-  try { await fn(); await load(); paint(); paintDot(); }
-  catch (x) { if (!x.quiet) err(x.message); button.disabled = false; }
-  finally { W.busy = false; }
+  const win = W, selected = W.sel, view = W.view;
+  win.busy = true; button.disabled = true; err('');
+  try { await fn(); await load(); if (W === win) paint(); paintDot(); }
+  catch (x) {
+    // Failed handshakes also change the saved status. Refresh even without a socket.
+    if (button.closest('.ap-reconnect, .ap-test')) {
+      try { await load(); if (W === win) paint(); paintDot(); } catch { /* show the original failure */ }
+    }
+    if (W === win && W.sel === selected && W.view === view && !x.quiet) err(x.message);
+    button.disabled = false;
+  }
+  finally { win.busy = false; }
 }
 function onChange(e) {
   if (e.target.closest('.ap-form')) showFields(e.target.closest('.ap-form'));

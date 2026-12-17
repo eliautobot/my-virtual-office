@@ -235,3 +235,25 @@
   .ap-form.ap-mausbot { grid-template-columns: 1fr 1fr; }
   .ap-form.ap-mausbot > :not(label) { grid-column: 1 / -1; }
 }
+
+/* nanobot: its gateway supplies user-controlled names, model IDs and chat titles. */
+.ap .nb-menu { min-width: 0; overflow-wrap: anywhere; }
+.nb-menu :is(.nb-heading, .nb-filter, .nb-name, .nb-actions) { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.nb-menu .nb-heading, .nb-menu .nb-filter { margin-bottom: 12px; }
+.nb-menu .nb-heading h3 { flex: 1 1 120px; min-width: 0; margin: 0; }
+.nb-menu .op-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); }
+.nb-menu .ap-card h4 { margin: 0 0 8px; }
+.nb-menu .kv2 { padding: 3px 0; }
+.nb-menu .nb-actions { margin-top: 10px; }
+.nb-menu .nb-filter .input { min-width: 0; width: auto; max-width: 100%; }
+.nb-menu .nb-filter input { flex: 1 1 150px; }
+.nb-menu .nb-filter small { color: var(--dim); }
+.nb-menu .nb-name { max-width: 100%; gap: 4px 8px; }
+.nb-menu .op-main { gap: 4px; }
+.nb-menu .op-row button { flex: none; }
+@media (max-width: 540px) {
+  .nb-menu .nb-heading h3 { flex-basis: 100%; }
+  .nb-menu .nb-filter input { flex-basis: 100%; }
+  .nb-menu .nb-filter select { flex: 1; }
+  .nb-menu .btn.small { min-height: 36px; }
+}

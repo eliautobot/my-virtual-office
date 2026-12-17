@@ -17682,7 +17682,7 @@ function _runAgentCharacterAction(agent, action) {
 // provider's own display name from the roster, else a title-cased kind;
 // they are never mislabelled as OpenClaw.
 var PROVIDER_KIND_LABELS = {
-    'openclaw': 'OpenClaw', 'hermes': 'Hermes', 'mausbot': 'MausBot', 'codex': 'Codex', 'claude-code': 'Claude Code',
+    'openclaw': 'OpenClaw', 'hermes': 'Hermes', 'mausbot': 'MausBot', 'nanobot': 'nanobot', 'paperclip': 'Paperclip', 'letta': 'Letta', 'agent-zero': 'Agent Zero', 'codex': 'Codex', 'claude-code': 'Claude Code',
     'opencode': 'OpenCode', 'antigravity': 'Antigravity', 'acp': 'ACP', 'builtin': 'Built-in', 'built-in': 'Built-in'
 };
 function _providerKindDisplay(providerKind, agent) {
@@ -25723,8 +25723,8 @@ window.addEventListener('vo:graphics-change', function() { _mmGraphicsSync(); })
 
 // Settings > Connections: a read-only summary of the native connections in
 // Agent Providers (its window owns adding, editing, sign-in, testing and every provider's settings).
-var _MM_AP_KINDS = ['openclaw', 'hermes', 'mausbot', 'codex', 'claude-code'];
-var _MM_AP_LABELS = { openclaw: 'OpenClaw', hermes: 'Hermes', mausbot: 'MausBot', codex: 'Codex', 'claude-code': 'Claude Code' };
+var _MM_AP_KINDS = ['openclaw', 'hermes', 'mausbot', 'nanobot', 'agent-zero', 'paperclip', 'letta', 'codex', 'claude-code'];
+var _MM_AP_LABELS = { openclaw: 'OpenClaw', hermes: 'Hermes', mausbot: 'MausBot', nanobot: 'nanobot', 'paperclip': 'Paperclip', 'letta': 'Letta', 'agent-zero': 'Agent Zero', codex: 'Codex', 'claude-code': 'Claude Code' };
 var _MM_AP_STATE_WORDS = { connected: 'Connected', connecting: 'Connecting...', checking: 'Checking...', pairing: 'Waiting for approval', error: 'Needs attention', offline: 'Offline', off: 'Switched off' };
 
 function _mmProviderStateOf(row) {

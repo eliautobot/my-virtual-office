@@ -40,7 +40,7 @@ export function checkConfig(manifest, config, { partial = false } = {}) {
       if (!['http:', 'https:', 'ws:', 'wss:'].includes(u.protocol)) throw new ConnectionError(400, 'bad_setting', `${f.label} must start with http, https, ws or wss`);
       if (u.username || u.password) throw new ConnectionError(400, 'bad_setting', `${f.label} must not contain a name or password; use the credential field`);
       if (f.originOnly && (!['https:', 'http:'].includes(u.protocol) || u.pathname !== '/' || u.search || u.hash))
-        throw new ConnectionError(400, 'bad_setting', 'Use the server address only. Enter the pairing code in the separate protected field.');
+        throw new ConnectionError(400, 'bad_setting', f.rePairWith === 'secret' && manifest.id !== 'nanobot' ? 'Use the direct server address without a path, credentials or query.' : manifest.id === 'nanobot' ? 'Use only the WebUI address (http or https). Enter the secret separately.' : 'Use the server address only. Enter the pairing code in the separate protected field.');
       out[k] = u.toString();
     } else out[k] = clean(v, 500);
   }
@@ -283,7 +283,7 @@ export class Connections {
       if (!f.rePairWith || cfg[f.key] === c.config[f.key]) continue;
       const code = patch.secrets?.[f.rePairWith];
       if (!cfg[f.key] || typeof code !== 'string' || !code.trim())
-        throw new ConnectionError(400, 'bad_setting', 'Changing the server requires an address and a new pairing code.');
+        throw new ConnectionError(400, 'bad_setting', f.rePairWith === 'secret' && m.id !== 'nanobot' ? 'Re-enter the API key when changing the server address.' : m.id === 'nanobot' ? 'Re-enter the WebUI password when changing the nanobot address.' : 'Changing the server requires an address and a new pairing code.');
     }
     // (credentials are checked against the new settings before anything is stored: a switch to password sign-in needs the password)
     if (patch.secrets || patch.config !== undefined) this.setSecrets(c.id, m, patch.secrets || {}, withDefaults(m, cfg));

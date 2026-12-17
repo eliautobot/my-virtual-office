@@ -2471,7 +2471,7 @@ export function create(a, mgr, o = {}) {
     $w('.cw-queue').classList.add('hidden');
     // (while it works: with words written, the button sends them — into this answer for a provider that takes them, else
     // queued until it ends; with nothing written, it stops the answer)
-    const stopping = busy && !ready;
+    const stopping = busy && !ready && W.can?.caps?.stop !== false;
     b.classList.toggle('stop', stopping);
     b.textContent = stopping ? '⏹' : '↑';
     b.title = stopping ? 'Stop' : busy ? (W.can?.caps?.queue ? 'Send now (Enter) — or after this answer (Ctrl+Enter)' : 'Queue it: sent when this answer ends (Enter)') : 'Send (Enter)';
@@ -3125,7 +3125,7 @@ export function create(a, mgr, o = {}) {
   }
   function abandonRun(w = W) { if (w?.run) { clearInterval(w.run.timer); w.run.gone = true; w.run = null; } w?.el?.querySelector('.chatwin > .hv-ovl:not(.confirm)')?.remove(); }
   async function stop() {
-    if (!W?.run) return;
+    if (!W?.run || W.can?.caps?.stop === false) return;
     const id = W.run.id;
     W.run.stopAsked = true;   // (the person stopped it: what they queued waits — the end may come as 'stopped' or not)
     $w('.cw-send').disabled = true;

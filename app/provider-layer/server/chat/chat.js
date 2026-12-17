@@ -52,8 +52,33 @@ const PUBLIC = ['type', 'ts', 'text', 'historyPreview', 'thinking', 'pct', 'stat
   // (VO unify: a step's whole arguments as JSON text — the office's Agent PC preview reads them, vo:agent-tool-preview)
   'raw',
   // (a provider's own stream for its chat view: one operation, rebuilt by its own whitelist on the bus)
-  'ev'];
+  'ev', 'fileDelivery'];
 const pub = e => Object.fromEntries(PUBLIC.filter(k => e[k] !== undefined).map(k => [k, e[k]]));
+const zeroRecovery = 'Agent Zero did not confirm the original context. Check Agent Zero and open the original ID under Agent Providers → Contexts, or choose New chat to start separately.';
+
+// Restore only this session's uploads before paging or merging a partial log.
+// Identical (or identically shortened) messages must not share a receipt.
+function zeroUploads(rows, mirror) {
+  const uploads = new Map(), legacy = [];
+  for (const m of mirror) if (m.role === 'user' && m.meta?.attachments) {
+    if (m.meta.fileEcho) uploads.set(m.meta.fileEcho, m);
+    else legacy.push(m);
+  }
+  return rows.map(({ fileEcho, ...row }) => {
+    if (row.role !== 'user' || !fileEcho) return row;
+    const sent = uploads.get(fileEcho);
+    if (!sent) {
+      // Keep old local file chips in their original order, never a delivery
+      // confirmation inferred from message text rather than the upload digest.
+      const i = legacy.findIndex(x => x.text === row.text);
+      if (i < 0) return row;
+      return { ...row, meta:{ attachments:legacy.splice(i, 1)[0].meta.attachments } };
+    }
+    uploads.delete(fileEcho);
+    const { attachments, fileDelivery } = sent.meta;
+    return { ...row, text:sent.text, meta:{ attachments, fileDelivery } };
+  });
+}
 
 export class Chat {
   /**
@@ -79,6 +104,11 @@ export class Chat {
   agentFor(P, id) {
     const a = this.agents.get(id);
     if (!P || !P.account || !a || !a.enabled || !this.agents.canUse(P, a)) throw new ChatError(404, 'not_found', 'No such agent');
+    // A remote API credential may grant access to the whole personal workspace. Never
+    // let a desk share grant access to its native history, controls or model choices.
+    const c = a.connectionId && this.connections?.get?.(a.connectionId);
+    if (['agent-zero', 'letta', 'paperclip', 'nanobot'].includes(c?.kind) && this.connections.level(P, c) !== 'manage')
+      throw new ChatError(403, 'forbidden', 'Only the connection manager can use this private desk.');
     return a;
   }
   need(P, agentId, sessionId) {
@@ -148,6 +178,14 @@ export class Chat {
     if (s && !s.kind && key === undefined) return { session: { ...s, ...this.ocRows?.get(s.id) } };
     if (session != null || typeof key !== 'string' || !key.trim() || key.length > 300 || key === LAZY_KEY) throw new ChatError(404, 'not_found', 'No such chat');
     const c = this.linkOf(a);
+    if (['agent-zero', 'letta', 'paperclip', 'nanobot'].includes(c.kind)) {
+      const result = await this.call(c, 'sessions', { agentKey: a.nativeId, sessionKey: key });
+      const row = result?.sessions?.find(x => x.key === key && !x.archived);
+      if (!row) throw new ChatError(404, 'not_found', 'This native conversation is no longer available.');
+      const session = this.sessions.byKey(P.account.id, a.id, key) ||
+        this.sessions.adopt(P.account.id, a.id, key, (row.title || 'Chat').slice(0, 60), row.updatedAt || this.now());
+      return { session };
+    }
     if (c.kind !== 'openclaw' || !this.ocAccess(P, c).manage) {
       const own = this.sessions.byKey(P.account.id, a.id, key);
       if (own) return { session: own };
@@ -191,7 +229,7 @@ export class Chat {
   async syncProvider(P, a) {
     const c = a.connectionId ? this.connections.get(a.connectionId) : null;
     const m = c && this.registry.manifest(c.kind);
-    if (!c || !c.enabled || !m || !m.live || !this.capsOf(a, c, m).sessions || !this.registry.implemented(c.kind) || !this.agentOk(a.key)) return;
+    if (!c || !c.enabled || !m || !m.live || (c.kind !== 'paperclip' && !this.capsOf(a, c, m).sessions) || !this.registry.implemented(c.kind) || !this.agentOk(a.key)) return;
     if (this.connections.level(P, c) !== 'manage') return;
     this.synced = this.synced || new Map();
     const k = `${P.account.id}:${a.id}`, token = { at: this.now() }, previous = this.synced.get(k);
@@ -205,7 +243,9 @@ export class Chat {
       if (c.kind === 'openclaw') { this.ocMirror(P, a, x); continue; }
       const s = this.sessions.byKey(P.account.id, a.id, x.key);
       const title = String(x.title || '').slice(0, 60) || 'Chat';
-      if (!s) this.sessions.adopt(P.account.id, a.id, x.key, title, Number(x.updatedAt) || this.now());
+      const draft = !s && c.kind === 'paperclip' && this.sessions.byKey(P.account.id, a.id, LAZY_KEY);
+      if (draft) this.sessions.setKey(draft.id, x.key);
+      else if (!s) this.sessions.adopt(P.account.id, a.id, x.key, title, Number(x.updatedAt) || this.now());
       // (a provider whose own titles are the record — Hermes, which names its sessions and renames them as they go —: its
       // title; else only a chat still unnamed here takes it)
       else if (title !== 'Chat' && title !== s.label && (DEFAULT_LABEL.test(s.label) || m.capabilities?.titles)) this.sessions.rename(P.account.id, s.id, title);
@@ -308,7 +348,17 @@ export class Chat {
     }
   }
   /** New Session is lazy and non-destructive: the platform's own session is created with the first run. */
-  createSession(P, agentId, label) { const { a } = this.need(P, agentId); return this.sessions.create(P.account.id, a.id, LAZY_KEY, label); }
+  createSession(P, agentId, label) {
+    const { a } = this.need(P, agentId);
+    // Paperclip has exactly one agent chat per board identity. Never present a second
+    // local session as a fresh conversation with independent history.
+    if (a.connectionId && this.connections.get(a.connectionId)?.kind === 'paperclip') {
+      const existing = this.sessions.list(P.account.id, a.id)[0];
+      if (existing) return existing;
+      label = 'Paperclip · ' + a.name;
+    }
+    return this.sessions.create(P.account.id, a.id, LAZY_KEY, label);
+  }
   switchSession(P, agentId, sessionId) { const { s } = this.need(P, agentId, sessionId); this.sessions.touch(s.id); return { session: this.sessions.get(P.account.id, s.id) }; }
   /** Renames a chat; a provider that keeps its own sessions is told too (its own list shows the same name). */
   async renameSession(P, agentId, sessionId, label, observed) {
@@ -347,6 +397,12 @@ export class Chat {
       if (!r?.deleted) throw new ChatError(502, 'provider_error', 'OpenClaw did not confirm deletion. Your local copy was kept.');
       this.synced?.delete(`${P.account.id}:${a.id}`);
       this.ocRows?.delete(s.id);
+    } else if (s.key !== LAZY_KEY && this.connections.get(a.connectionId)?.kind === 'nanobot') {
+      const c = this.linkOf(a);
+      if (c.config?.access !== 'full') throw new ChatError(403, 'chat_only', 'Deleting nanobot chats requires Chat and management.');
+      if (!recentAuth) throw new ChatError(403, 'reauth_required', 'Confirm the office passcode to delete this nanobot chat.');
+      const r = await this.call(c, 'deleteSession', { agentKey: a.nativeId, sessionKey: s.key });
+      if (r?.deleted !== true) throw new ChatError(502, 'provider_error', 'nanobot did not confirm deletion. Your local copy was kept.');
     } else if (s.key !== LAZY_KEY && this.connections.get(a.connectionId)?.kind === 'mausbot') {
       // A failed native deletion must not discard the local conversation or claim success.
       const r = await this.call(this.linkOf(a), 'deleteSession', { agentKey: a.nativeId || a.key, sessionKey: s.key });
@@ -370,6 +426,7 @@ export class Chat {
     const { a, s } = talk ? { a: talk.a, s: talk.s } : this.need(P, agent, session);
     if (!s) throw new ChatError(400, 'bad_request', 'Which session?');
     const c = this.linkOf(a);
+    if (this.reconnecting?.has(c.id)) throw new ChatError(409, 'busy', 'This provider is reconnecting. Wait for it to connect before sending.');
     // (a provider that takes messages while its agent works — OpenClaw: into the running turn, or after it — gets them;
     // anything else answers one message at a time. Writing again or editing waits for the answer either way.)
     const busy = [...this.runs.values()].some(r => r.sessionId === s.id && !r.done && !r.uncertain);
@@ -377,6 +434,12 @@ export class Chat {
     // A personal paid runtime must not turn a desk share, a visitor, or an agent token into an API-key grant.
     if (m?.managerRuns && (talk || this.connections.level(P, c) !== 'manage')) throw new ChatError(403, 'forbidden', 'Only the connection manager can run this agent');
     if (busy && (!m || !m.capabilities?.queue || regenerate || (editFrom !== null && editFrom !== undefined) || (rewind !== null && rewind !== undefined))) throw new ChatError(409, 'busy', 'This session is still answering; stop it or wait');
+    // Agent Zero assigns a new context only in the reply. Never silently POST
+    // into a second context when the original reply may have been lost.
+    const newZero = c.kind === 'agent-zero' && s.key === LAZY_KEY;
+    if (newZero && this.transcripts.read(P.account.id, a.id, s.id, 4).some(row => row.status === 'awaiting_context'))
+      throw new ChatError(409, 'context_unconfirmed', 'Nothing else was sent. ' + zeroRecovery);
+    if (newZero && regenerate) throw new ChatError(400, 'bad_request', 'There is no confirmed Agent Zero context to regenerate.');
     // (rewind: the provider's own record, rewound to before one of the person's messages — its row there — and this message
     // sent from that point: an edit, a checkpoint restored, an answer written again, as Hermes Desktop does them)
     if (rewind !== null && rewind !== undefined && (!m?.capabilities?.rewind || !(Number.isInteger(rewind) && rewind >= 0) || talk || s.key === LAZY_KEY)) throw new ChatError(400, 'bad_request', 'That message can\'t be gone back to');
@@ -429,7 +492,9 @@ export class Chat {
       visitor: !!talk || (isExtKey(a.key) && !this.agents.isOwner(P, a)), ownerId: a.ownerId, approvals: new Map(), talk: !!talk };
     this.runs.set(runId, run);
     const meta = files.length ? { attachments: files.map(f => ({ id: f.id, name: f.name, mime: f.mime, size: f.size })) } : null;
-    if (!regenerate) run.userMessage = this.transcripts.append(P.account.id, a.id, s.id, { role: 'user', text, runId, meta });
+    // Persist before dispatch, so a restart during the first API call is safe.
+    if (!regenerate) run.userMessage = this.transcripts.append(P.account.id, a.id, s.id, { role: 'user', text, runId, meta,
+      ...(newZero ? { status:'awaiting_context' } : {}) });
     this.sessions.touch(s.id);
     try {
       // a kind the server answers for itself also gets who wrote, which agent, and the conversation so far (the mirror,
@@ -466,6 +531,10 @@ export class Chat {
       if (out && out.sessionKey && s.key === LAZY_KEY) { this.sessions.setKey(s.id, out.sessionKey); this.lazyPrefs.delete(s.id); }
       this.tellRun(run);
     } catch (e) {
+      // ZeroChat.run only rejects during preflight. After dispatch the adapter
+      // reports via run.end; lost helper submissions are always run_uncertain.
+      if (newZero && e.code !== 'run_uncertain' && run.userMessage?.id)
+        this.transcripts.update(P.account.id, s.id, run.userMessage.id, { status:null });
       if (e.code === 'run_uncertain') {
         run.uncertain = true;
         this.transcripts.append(P.account.id, a.id, s.id, { role: 'system', text: 'Delivery of this message is uncertain. It may or may not have reached the agent. Check before sending it again.', runId, status: 'uncertain' });
@@ -523,6 +592,32 @@ export class Chat {
       return;
     }
     if (e.type === 'run.end') {
+      const zeroFirst = run.kind === 'agent-zero' && e.kind === run.kind && e.connectionId === run.connectionId &&
+        run.userMessage?.status === 'awaiting_context';
+      if (zeroFirst && e.status === 'error' && e.refused === true)
+        this.transcripts.update(run.accountId, run.sessionId, run.userMessage.id, { status:null });
+      // Letta confirms image delivery with its reply. Agent Zero also returns its new context ID at that point.
+      // Only bind the original account, desk and run. A failed upload can still have created a chat.
+      if (['agent-zero', 'letta'].includes(run.kind) && e.kind === run.kind && e.connectionId === run.connectionId &&
+          typeof e.sessionKey === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(e.sessionKey)) {
+        const s = this.sessions.get(run.accountId, run.sessionId);
+        if (s && s.agentId === run.agentId && (s.key === LAZY_KEY || s.key === e.sessionKey)) {
+          if (s.key === LAZY_KEY) {
+            this.sessions.setKey(s.id, e.sessionKey);
+            this.lazyPrefs.delete(s.id);
+          }
+          const fileDelivery = e.fileDelivery, msg = run.userMessage;
+          if (zeroFirst) this.transcripts.update(run.accountId, s.id, msg.id, { status:null });
+          if (e.status === 'ok' && msg?.meta?.attachments?.length && fileDelivery?.shared === 0 &&
+              fileDelivery.native === msg.meta.attachments.length) {
+            run.fileDelivery = fileDelivery;
+            const saved = { ...msg.meta, fileDelivery };
+            if (run.kind === 'agent-zero' && /^[0-9a-f]{64}$/.test(e.fileEcho || '')) saved.fileEcho = e.fileEcho;
+            try { this.transcripts.update(run.accountId, s.id, msg.id, { meta:saved }); }
+            catch { this.log?.warn?.('Could not save the native attachment receipt'); }
+          }
+        }
+      }
       // (the media it attached, as the page gets them: signed addresses here, never the provider's own references)
       const media = e.media && this.media ? this.media.view(run.agentId, run.sessionId, e.media) : [];
       e = { ...e, media: media.length ? media : undefined };
@@ -542,7 +637,8 @@ export class Chat {
       // whatever the agent wrote is the person's to read, however the run ended (the product owner 19:27: a listener sent its answer and ended the run 'interrupted')
       const written = e.text || (e.status !== 'ok' ? run.partial : '');
       if (e.status !== 'ok' && written) this.transcripts.append(run.accountId, run.agentId, run.sessionId, { role: 'assistant', text: written, runId: e.runId, status: e.status, meta: m });
-      const text = e.status === 'ok' ? (e.text || (media.length ? '' : 'The agent finished without sending an answer.')) : e.status === 'interrupted' ? (e.error || !written ? `The answer was interrupted: ${e.error || 'no reason was given'}. Send it again if you still want it.` : 'The agent ended the run before finishing.') : e.status === 'stopped' ? (written ? '' : 'Stopped.') : `The agent could not answer: ${e.error || 'unknown error'}`;
+      const text = zeroFirst && e.status === 'interrupted' ? zeroRecovery :
+        e.status === 'ok' ? (e.text || (media.length ? '' : 'The agent finished without sending an answer.')) : e.status === 'interrupted' ? (e.error || !written ? `The answer was interrupted: ${e.error || 'no reason was given'}. Send it again if you still want it.` : 'The agent ended the run before finishing.') : e.status === 'stopped' ? (written ? '' : 'Stopped.') : `The agent could not answer: ${e.error || 'unknown error'}`;
       if (text || media.length) this.transcripts.append(run.accountId, run.agentId, run.sessionId, { role, text, runId: e.runId, status: e.status, meta: role === 'assistant' ? m : null });
       // the first answer names a new chat (the agent's own short title for it)
       if (e.title && (DEFAULT_LABEL.test(run.label || '') || this.registry.manifest(run.kind)?.capabilities?.titles)) { try { this.sessions.rename(run.accountId, run.sessionId, e.title); } catch { /* the session went */ } }
@@ -921,6 +1017,7 @@ export class Chat {
     const run = this.ownRun(P, runId);
     const { a } = this.need(P, run.agentId);
     const c = this.linkOf(a), reply = await this.call(c, 'stop', { runId });
+    if (c.kind === 'nanobot' && reply?.aborted !== true) throw new ChatError(409, 'stale', 'nanobot could not confirm the stop. Refresh the conversation.');
     if (c.kind === 'openclaw' && reply?.aborted !== true) throw new ChatError(409, 'stale', 'OpenClaw could not confirm the stop. Refresh the conversation.');
     return { ok: true };
   }
@@ -1027,10 +1124,11 @@ export class Chat {
       const messages = result.messages.map(m => m.historyKey ? m : { ...m, historyKey: historyKey(m) });
       return { messages, before: continuation(this, scope, source, result.historyPage?.next), historySource: source };
     };
-    let out = null, unavailable = false;
+    let out = null, unavailable = false, zero = false;
     if (s.key !== LAZY_KEY && prev?.source !== 'mirror') {
       try {
         const c = this.linkOf(a);
+        zero = c.kind === 'agent-zero';
         out = await this.call(c, 'history', { agentKey: a.nativeId || a.key, sessionKey: s.key,
           ...(c.kind === 'openclaw' && this.ocAccess(P, c).manage ? { includeForkPoints: true } : {}),
           ...(page ? { historyPage: prev?.source === 'merged' ? { ...page, before: null } : page } : {}) });
@@ -1040,18 +1138,19 @@ export class Chat {
         unavailable = true;
       }
     }
-    const provider = Array.isArray(out?.messages) ? out.messages : [];
+    let provider = Array.isArray(out?.messages) ? out.messages : [];
     // a provider whose history is the record (Agent Providers: OpenClaw keeps every turn, its steps and reasoning): its
     // messages, with only this installation's own notes after them (a message that could not be sent)
     if (out && out.authoritative) {
-      const result = out.historyPage ? out : pageMessages(provider, page);
       const mirror = this.transcripts.extras ? this.transcripts.extras(...ids) : this.transcripts.read(...ids);
+      if (zero) provider = zeroUploads(provider, mirror);
+      const result = out.historyPage ? out : pageMessages(provider, page);
       const last = provider.reduce((t, m) => Math.max(t, Number(m.ts) || 0), 0);
       // (the files a person sent are this installation's — the provider keeps its own copies apart: each of the person's
       // messages gets back the files it went with, matched in order by its words)
       const sent = mirror.filter(m => m.role === 'user' && m.meta && m.meta.attachments);
       const withFiles = m => {
-        if (m.role !== 'user' || !sent.length) return m;
+        if (zero || m.role !== 'user' || !sent.length) return m;
         const echo = fileEcho(m.text || '');
         let k = sent.findIndex(x => x.meta.fileEcho === echo);
         if (k < 0) k = sent.findIndex(x => x.text === m.text);
@@ -1075,7 +1174,12 @@ export class Chat {
       check('mirror');
       return { ...finish('mirror', this.transcripts.page(...ids, page)), ...(unavailable ? { unavailable: true } : {}), ...live };
     }
-    const rows = mergeHistory(provider, this.transcripts.read(...ids));
+    const mirror = this.transcripts.read(...ids);
+    if (zero) provider = zeroUploads(provider, mirror);
+    const rows = mergeHistory(provider, mirror);
+    // mergeHistory deliberately drops untrusted provider metadata. These file
+    // records came from our own transcript and correspond to its provider prefix.
+    if (zero) provider.forEach((m, i) => { if (m.meta?.attachments) rows[i].meta = m.meta; });
     return { ...finish(provider.length ? 'merged' : 'mirror', pageMessages(rows, page)), ...live };
   }
   /**

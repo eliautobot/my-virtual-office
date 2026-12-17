@@ -180,7 +180,7 @@ class OfficeIds:
                     or not r.get("connectionEnabled", True):
                 continue
             kind = str(r.get("kind") or "")
-            label = {"openclaw": "OpenClaw", "hermes": "Hermes", "mausbot": "MausBot", "codex": "Codex", "claude-code": "Claude Code"}.get(kind, kind or "Agent")
+            label = {"openclaw": "OpenClaw", "hermes": "Hermes", "mausbot": "MausBot", "nanobot": "nanobot", "paperclip": "Paperclip", "letta": "Letta", "agent-zero": "Agent Zero", "codex": "Codex", "claude-code": "Claude Code"}.get(kind, kind or "Agent")
             # (its connection's state from the layer's bus; none heard yet: taken as up, so a start never flickers)
             state = str(self.conn_state.get(str(r.get("connectionId"))) or "connected")
             out.append({
@@ -198,7 +198,7 @@ class OfficeIds:
 
 
 # The kinds only the layer connects (their agents come from its connections alone: Codex through its app server).
-LAYER_ONLY_KINDS = frozenset({"codex", "mausbot"})
+LAYER_ONLY_KINDS = frozenset({"codex", "mausbot", "agent-zero", "letta", "paperclip", "nanobot"})
 
 
 def _shape(rows):
