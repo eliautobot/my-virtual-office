@@ -91,7 +91,7 @@ export async function movePanel(host,ctx,s,onMoved) {
         'Only an idle chat in the general workspace can move. Check workspace access and any running work.';
       return;
     }
-    node.innerHTML = `<h4>Move into a project</h4>
+    node.innerHTML = `<h4 data-i18n>Move into a project</h4>
       <p class="hint">This chat can move once. Its history stays here. Future work uses a new checkout in the selected project.</p>
       <label>Project<select class="input" name="destination"><option value="">Choose a project…</option>
       ${projects.map((p,i)=>`<option value="${i}">${safe(label(p))}</option>`).join('')}</select></label>

@@ -21,7 +21,7 @@ export async function sessions(el, ctx) {
   el.innerHTML = `<form class="oc-search">
     <input type="search" class="input" maxlength="200" placeholder="Search titles and keys" aria-label="Search sessions">
     <select class="input" name="agent" aria-label="Agent"><option value="">All agents</option>${(agents.agents || []).map(a => `<option value="${safe(a.id)}">${safe(a.identity?.name || a.name || a.id)}</option>`).join('')}</select>
-    <select name="archive" class="input" aria-label="Show sessions"><option>Active</option><option>Archived</option><option>All</option></select>
+    <select name="archive" class="input" aria-label="Show sessions"><option value="Active">Active</option><option value="Archived">Archived</option><option value="All">All</option></select>
     <select class="input" name="pinned" aria-label="Pin filter"><option value="">All pins</option><option value="yes">Pinned</option><option value="no">Not pinned</option></select>
     <button class="btn small primary" type="submit">Search</button></form>
     <div class="oc-catalog"></div>`;
@@ -139,7 +139,7 @@ export async function sessions(el, ctx) {
             const opts = [ ['responseUsage', 'Usage in replies', [['off','Off'],['tokens','Token counts'],['full','Full usage']]] ];
             if (model?.supportsFastMode) opts.push(['fastMode', 'Fast mode', [[true,'On'],[false,'Off']]]);
             if (model?.contextWindows?.length) opts.push(['contextWindow','Context window',model.contextWindows.map(x=>[x.id,x.label || x.id])]);
-            view.innerHTML = `<form class="oc-runtime"><h4>Session runtime</h4>${opts.map(([prop,label,values]) =>
+            view.innerHTML = `<form class="oc-runtime"><h4 data-i18n>Session runtime</h4>${opts.map(([prop,label,values]) =>
               `<label>${label}<select name="${prop}" class="input"><option value="">Keep current${s[prop] != null ? ' · ' + safe(s[prop]) : ''}</option>
               <option value="-1">Inherit default</option>${values.map(([,name],i)=>`<option value="${i}">${safe(name)}</option>`).join('')}</select></label>`).join('')}
               <button type="submit" class="btn small primary">Review changes</button></form>`;

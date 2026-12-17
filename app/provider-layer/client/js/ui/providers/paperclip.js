@@ -122,7 +122,7 @@ export async function render(tab, el, ctx) {
   const reload = () => render(tab, el, ctx);
   const error = (target, e, retry) => {
     target.innerHTML = `<section class="ap-card bad" role="alert">
-      <h4>Could not read Paperclip</h4>${hint(e.message)}${button('retry','Retry')}</section>`;
+      <h4 data-i18n>Could not read Paperclip</h4>${hint(e.message)}${button('retry','Retry')}</section>`;
     target.querySelector('button').onclick = retry;
   };
   root.innerHTML = `<div class="ap-cmd">
@@ -262,7 +262,7 @@ function settings(root,agent,data,save,ctx) {
 
 function tasks(root,agent,rows,save,ctx) {
   root.innerHTML=`<section class="ap-card">
-    <h4>Add to this agent’s backlog</h4>
+    <h4 data-i18n>Add to this agent’s backlog</h4>
     ${field('Task title','title','',240)}${area('Description','description')}
     ${choose('Priority','priority',['critical','high','medium','low'],'medium')}
     ${button('add','Add to backlog',true)}</section>
@@ -407,7 +407,7 @@ function approvals(root,agent,{items,status,page,total},save,ctx,select) {
 }
 function budget(root,agent,b,save,ctx) {
   const toggle=(label,k)=>choose(label,k,['on','off'],b[k]?'on':'off');
-  root.innerHTML=`<section class="ap-card"><h4>Monthly spending policy</h4>
+  root.innerHTML=`<section class="ap-card"><h4 data-i18n>Monthly spending policy</h4>
     ${hint((b.isActive?'Active':'Not active')+' · UTC calendar month'+(b.spent==null?'':' · '+b.spent+' cents recorded'))}
     ${b.paused?hint('Agent paused. Make sure you understand the cause before changing the policy.'):''}
     ${b.blocked?hint('Unpriced usage is blocking work. Review costs in Paperclip.'):''}

@@ -457,6 +457,7 @@
         </section>
     </main>
 
+<script src="vo-i18n.js?v=1"></script>
     <script src="agent-providers.js?v=20261207-v0141"></script>
     <script>
     (function () {
@@ -1005,7 +1006,7 @@
                 // (VO_OPENCLAW_PATH, Docker's mounted folder, wins over the folder typed here)
                 var where = f.path && typed && typed !== String(f.path).replace(/\/+$/, '') ? '<br><span class="sub">The office reads OpenClaw from <code>' + escapeHtml(f.path) + '</code> (set when it was started, for example the folder Docker mounts).</span>' : '';
                 if (!f.found) {
-                    box(statusEl, 'warn', WARN + 'No <code>openclaw.json</code> in this folder. Check the tips below, or enter a different path and try again.' + where);
+                    box(statusEl, 'warn', WARN + 'Could not find <code>openclaw.json</code> in this folder. Check the tips below, or enter a different path and try again.' + where);
                     $('no-agents-help').hidden = false;
                 } else if (!f.readable) {
                     box(statusEl, 'warn', WARN + 'Found <code>openclaw.json</code>, but the office cannot read it. Check the tips below.' + where);

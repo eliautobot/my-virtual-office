@@ -252,6 +252,7 @@ body.ui-office-editing .vo-app-tray { display: none; }
 .vo-apps-notice-text strong { font-weight: 800; }
 .vo-apps-notice-fine { margin: 0; color: var(--vo-text-2); font-size: var(--vo-text-sm); line-height: 1.45; }
 .vo-apps-notice .vo-btn { align-self: flex-start; }
+.vo-apps-card .vo-btn { max-width: 100%; height: auto; white-space: normal; overflow-wrap: anywhere; }
 .vo-apps-card { display: flex; flex-direction: column; gap: var(--vo-space-2); padding: var(--vo-space-3); border: var(--vo-border-w) solid var(--vo-border-subtle); border-radius: var(--vo-radius-md); background: var(--vo-surface-1); }
 .vo-apps-card h4 { margin: var(--vo-space-3) 0 0; }
 .vo-apps-card-head { display: flex; align-items: center; gap: var(--vo-space-3); }

@@ -198,7 +198,7 @@ function fieldCard(f, i, draft, readOnly) {
   const wide = ['json', 'array', 'lines'].includes(f.kind);
   const status = f.secret ? 'Protected' : f.configured ? 'Configured' : '';
   return `<div class="ocs-item${wide ? ' ocs-wide' : ''}" data-index="${i}" data-field="${esc(f.path)}">
-    <div class="ocs-info"><strong>${esc(f.label)}</strong>${status ? `<span class="ocs-tag">${status}</span>` : ''}
+    <div class="ocs-info"><strong${COMMON.includes(f.path) ? ' data-i18n' : ''}>${esc(f.label)}</strong>${status ? `<span class="ocs-tag">${status}</span>` : ''}
       <code>${esc(f.path)}</code>${f.help ? `<div class="ocs-help">${esc(f.help)}</div>` : ''}</div>
     <div class="ocs-control">${inputFor(f, draft, locked)}
       <div class="ocs-actions">${f.configured && !locked && f.kind !== 'record' ? button('reset', 'Reset') : ''}${button('undo', 'Undo')}</div>
@@ -229,7 +229,7 @@ export async function settings(el, ctx) {
   let busy = false, stale = false, readOnly = false;
 
   el.innerHTML = `<div class="oc-settings">
-    <div class="ocs-header"><div><h3>Gateway settings</h3><small class="ocs-version"></small></div>${button('reload', 'Reload')}</div>
+    <div class="ocs-header"><div><h3 data-i18n>Gateway settings</h3><small class="ocs-version"></small></div>${button('reload', 'Reload')}</div>
     <div class="ocs-notice" role="status"></div><div class="ocs-message" role="status"></div>
     <div class="ocs-tools">
       <input type="search" aria-label="Search settings" placeholder="Search settings or paths">
@@ -310,7 +310,16 @@ export async function settings(el, ctx) {
     } else if (!global && current) {
       results = fields.filter(f => f.parts[0] === section);
     } else {
-      results = fields.filter(f => query.every(q => f.search.includes(q))
+      // Preserve native paths and identifiers; the displayed translation is an additional alias.
+      const locale = globalThis.VOI18n;
+      const matches = f => {
+        if (!query.length || !locale || locale.language === 'en' || !COMMON.includes(f.path)) {
+          return query.every(q => f.search.includes(q));
+        }
+        const alias = normalize(locale.t(f.label));
+        return query.every(q => f.search.includes(q) || alias.includes(q));
+      };
+      results = fields.filter(f => matches(f)
         && (filter.value === 'configured' ? f.configured : filter.value === 'changed' ? draft.has(f.id) : true));
       if (query.length) {
         const score = f => (normalize(f.path).includes(query.join(' ')) ? 2 : 0) + (normalize(f.label).includes(query.join(' ')) ? 1 : 0);

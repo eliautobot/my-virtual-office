@@ -14,12 +14,12 @@ function assistant(ctx) {
   const { profile, project, lifetime = 24 } = ctx.defaults || {};
   return `<h3>${esc(ctx.connectionLabel || 'Agent Zero')}</h3>
     <section class="ap-card">
-      <h4>Chat with Agent Zero</h4>
+      <h4 data-i18n>Chat with Agent Zero</h4>
       <p class="hint">Open this desk to continue a conversation or start a new chat. Already have an Agent Zero context ID? Look it up to resume that chat here.</p>
       <div class="ap-cmd">${button('chat', 'Open chat', true)}${button('contexts', 'Find a context')}</div>
     </section>
     <section class="ap-card">
-      <h4>Connection defaults</h4>
+      <h4 data-i18n>Connection defaults</h4>
       ${fact('Agent profile', profile || 'Agent Zero default')}
       ${fact('Project', project || 'None selected')}
       ${fact('Context lifetime', lifetime + (Number(lifetime) === 1 ? ' hour' : ' hours'))}
@@ -27,7 +27,7 @@ function assistant(ctx) {
       <div class="ap-cmd">${button('connection', 'Connection settings')}</div>
     </section>
     ${ctx.defaults?.enhanced === 'on'
-      ? `<section class="ap-card"><h4>Enhanced controls</h4><p class="hint">Live response updates and Stop are available in chat. Select a saved preset in the chat model picker. Presets can also switch utility, vision and embedding models for that chat.</p><div data-native>Checking Agent Zero…</div></section>`
+      ? `<section class="ap-card"><h4 data-i18n>Enhanced controls</h4><p class="hint">Live response updates and Stop are available in chat. Select a saved preset in the chat model picker. Presets can also switch utility, vision and embedding models for that chat.</p><div data-native>Checking Agent Zero…</div></section>`
       : `<p class="hint">Standard access: new chats return the reply when complete. Existing chats can also show live response updates when Agent Zero provides them. Use Agent Zero itself to stop a turn.</p>
         <details class="ap-card"><summary>Enable enhanced controls</summary><p class="hint">On a trusted, private Agent Zero v2.16 server, the operator can install the MVO extension (integrations/agent-zero/mvo.py → usr/api/mvo.py). This grants your External Services key access to user chat lists, profiles and presets. Then select Enhanced in Connection and test access.</p></details>`}`;
 }
@@ -40,19 +40,19 @@ function summary(data) {
       <small>${esc([item.heading && item.type, time].filter(Boolean).join(' · '))}</small></div></div>`;
   }).join('');
   return `<section class="ap-card">
-      <h4>Context found</h4>
+      <h4 data-i18n>Context found</h4>
       <div class="ap-cmd"><code>${esc(data.id)}</code></div>
       ${fact('Progress', data.active ? 'Active' : 'No active progress reported')}
       ${fact('Log entries', data.total)}
       <div class="ap-cmd">${button('open', 'Open this chat', true)}</div>
     </section>
-    <h4>Recent activity</h4>
+    <h4 data-i18n>Recent activity</h4>
     <p class="hint">${activity ? 'Showing ' + esc(data.returned) + ' of ' + esc(data.total) + ' entries, newest first.' : 'No activity to show.'}</p>
     <div class="op-list">${activity}</div>`;
 }
 
 function contexts(root, ctx) {
-  root.innerHTML = `<h3>Find a context</h3>
+  root.innerHTML = `<h3 data-i18n>Find a context</h3>
     <form class="ap-card" novalidate>
       <label for="a0-context"><b>Agent Zero context ID</b></label>
       <p class="hint" id="a0-how">Paste the exact context_id from Agent Zero. ${ctx.defaults?.enhanced === 'on' ? 'Or select a recent user chat below.' : 'Standard access cannot list all chats.'} If the first reply was interrupted, check Agent Zero before sending again. Open the original ID here to resume it, or choose New chat at the desk to start separately.</p>
@@ -63,7 +63,7 @@ function contexts(root, ctx) {
       </div>
     </form>
     <div role="status" aria-live="polite"></div>
-    ${ctx.defaults?.enhanced === 'on' ? '<section class="ap-card"><h4>Recent user chats</h4><div data-native></div></section>' : ''}`;
+    ${ctx.defaults?.enhanced === 'on' ? '<section class="ap-card"><h4 data-i18n>Recent user chats</h4><div data-native></div></section>' : ''}`;
   const input = root.querySelector('input'), submit = root.querySelector('button');
   const result = root.querySelector('[role="status"]');
   let generation = 0;
@@ -112,7 +112,7 @@ function contexts(root, ctx) {
       };
     } catch (e) {
       if (!current()) return;
-      result.innerHTML = `<div class="ap-card bad" role="alert"><h4>Could not verify this context</h4><p>${esc(e.message)}</p></div>`;
+      result.innerHTML = `<div class="ap-card bad" role="alert"><h4 data-i18n>Could not verify this context</h4><p>${esc(e.message)}</p></div>`;
       submit.textContent = 'Retry';
     } finally { if (current()) submit.disabled = false; }
   };
@@ -156,7 +156,7 @@ async function profileEditor(el,ctx,id) {
     const {context:c,profiles,projects,effective,usage} = await ctx.call('context.details',{id});
     if (!el.isConnected) return;
     if (c?.key !== id) throw new Error('Agent Zero returned a different context.');
-    el.innerHTML = '<h4>Chat settings</h4>' + fact('Project',c.project || 'None') +
+    el.innerHTML = '<h4 data-i18n>Chat settings</h4>' + fact('Project',c.project || 'None') +
       fact('Model preset',effective || 'Default') + fact('Current profile',c.profile) +
       (usage ? fact('Context tokens',usage.used+' / '+usage.size) : '');
     if (c.running || ctx.access === 'chat') return;
@@ -203,7 +203,7 @@ async function profileEditor(el,ctx,id) {
     bind(holder.firstChild,async()=>{
       const {skills} = await ctx.call('context.skills',{id});
       if (!holder.isConnected) return;
-      holder.innerHTML = '<h4>Chat skills</h4><p class="hint">Visible skills only. Inherited or ambiguous entries are read-only.</p>' +
+      holder.innerHTML = '<h4 data-i18n>Chat skills</h4><p class="hint">Visible skills only. Inherited or ambiguous entries are read-only.</p>' +
         (skills.map((r,i)=>`<div class="op-row"><div class="op-main"><b>${esc(r.name)}</b><small>${r.active?'Active':'Available'}</small></div>
           ${r.locked?'':`<button class="btn small" data-skill="${i}" type="button">${r.active?'Deactivate':'Activate'}</button>`}</div>`).join('') ||
           '<p class="hint">No available skills.</p>');

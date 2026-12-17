@@ -393,7 +393,7 @@ async function inspect(view,ctx,{id,key,label,action,back}) {
 
 function runRow(r,i) {
   const when=r.at?new Date(r.at).toLocaleString():'';
-  return '<section class="ap-card" data-index="'+i+'"><h4>'+esc(r.status)+(r.background?' · background':'')+'</h4>'+
+  return '<section class="ap-card" data-index="'+i+'"><h4 data-i18n>'+esc(r.status)+(r.background?' · background':'')+'</h4>'+
     hint([when,r.id,r.conversation||'Default conversation'].filter(Boolean).join(' · '))+
     (r.needsApproval && r.conversation?button('approval','Review approval'):
       r.needsApproval?hint('Review this default conversation in Letta.'):'')+
@@ -407,7 +407,7 @@ function runRow(r,i) {
 async function reviewApproval(view,ctx,target,back) {
   const editor=document.createElement('section');
   editor.className='ap-card';
-  editor.innerHTML=button('back','Back')+'<h4>Tool approval</h4>'+hint(target.agentId+' · '+target.key)+
+  editor.innerHTML=button('back','Back')+'<h4 data-i18n>Tool approval</h4>'+hint(target.agentId+' · '+target.key)+
     '<div class="editor">'+hint('Checking the latest request…')+'</div>';
   view.replaceChildren(editor);
   editor.querySelector('button').onclick=back;

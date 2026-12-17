@@ -26,13 +26,13 @@ const switchable = skill => skill.toggle === true && (skill.available || skill.e
 const onOff = v => typeof v === 'boolean' ? v ? 'On' : 'Off' : null;
 const tokens = v => Number.isInteger(v) ? v.toLocaleString() : null;
 function defaults(s) {
-  return `<section class="ap-card"><h4>Model defaults</h4>
+  return `<section class="ap-card"><h4 data-i18n>Model defaults</h4>
     ${fact('Context tokens', tokens(s.contextTokens))}${fact('Max output tokens', tokens(s.outputTokens))}
     ${fact('Temperature', s.temperature)}${fact('Image input', onOff(s.supportsImages))}
     ${fact('Image fallback', s.imageFallback == null ? null : s.imageFallback ? 'Configured' : 'Not configured')}
     ${hint('Change supported defaults in Gateway settings, then refresh here. A chat can use a different preset.')}
   </section>
-  <section class="ap-card"><h4>Tools and runtime</h4>
+  <section class="ap-card"><h4 data-i18n>Tools and runtime</h4>
     ${fact('Max tool iterations', s.toolIterations)}${fact('Max concurrent subagents', s.concurrentSubagents)}
     ${fact('Web tools', onOff(s.web))}${fact('Shell commands', onOff(s.shell))}
     ${fact('Restrict to workspace', onOff(s.workspaceRestriction))}
@@ -47,19 +47,19 @@ function modelOrder(d) {
     const model = d.models[index];
     return fact(step ? 'Fallback ' + step : 'Primary', model.label || preset(model.id));
   }).join('') : hint('No named preset order reported. Check nanobot for other fallback settings.');
-  return `<section class="ap-card"><h4>Default call order</h4>${rows}</section>`;
+  return `<section class="ap-card"><h4 data-i18n>Default call order</h4>${rows}</section>`;
 }
 
 function assistant(d, full) {
   return `<div class="op-grid">
-    <section class="ap-card"><h4>Assistant</h4>
+    <section class="ap-card"><h4 data-i18n>Assistant</h4>
       ${fact('Default model', d.model || null)}
       ${fact('Access', full ? 'Chat and management' : 'Chat and history')}
       ${fact('Current chats', d.sessionCount)}
       ${hint('Open chat to start a conversation, or browse chats to pick up an existing one.')}
       <div class="nb-actions">${button('chats', 'Browse chats')}${button('models', 'View models')}</div>
     </section>
-    <section class="ap-card"><h4>Gateway</h4>
+    <section class="ap-card"><h4 data-i18n>Gateway</h4>
       ${fact('Version', d.version || null)}${fact('Client ID', d.clientId || null)}
       ${fact('Streaming', d.streaming == null ? null : d.streaming ? 'On' : 'Off')}
       ${fact('File uploads', d.uploads ? 'Supported' : 'Unavailable')}
@@ -115,7 +115,7 @@ function list(tab, items, full, root) {
   const query = root.querySelector('input');
   const select = root.querySelector('select');
   if (filters.length) {
-    select.innerHTML = filters.map(name => `<option>${esc(name)}</option>`).join('');
+    select.innerHTML = filters.map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('');
   } else select.remove();
   function filter() {
     const search = query.value.trim().toLowerCase();
@@ -140,7 +140,7 @@ function list(tab, items, full, root) {
 function approvals(items) {
   return hint('Channel pairing grants a sender ongoing access to this gateway. Verify the exact account independently. These are not individual tool approvals.')+
     (items.length ? items.map((item,i)=>`<section class="ap-card" data-index="${i}">
-      <h4>Pending channel request</h4>
+      <h4 data-i18n>Pending channel request</h4>
       ${fact('Channel',item.channel)}${fact('Sender ID',item.sender)}
       ${fact('Requested',new Date(item.created).toLocaleString())}${fact('Expires',new Date(item.expires).toLocaleString())}
       <div class="nb-actions">${button('deny','Deny')}${button('approve','Approve')}</div>
@@ -244,7 +244,7 @@ export async function render(tab, el, ctx) {
       finally { pending = b.disabled = false; }
     };
   } catch (err) {
-    root.innerHTML = `<div role="alert" class="ap-card bad"><h4>Could not read nanobot</h4>${hint(err.message)}${button('retry', 'Retry')}</div>`;
+    root.innerHTML = `<div role="alert" class="ap-card bad"><h4 data-i18n>Could not read nanobot</h4>${hint(err.message)}${button('retry', 'Retry')}</div>`;
     root.querySelector('button').onclick = reload;
   }
 }

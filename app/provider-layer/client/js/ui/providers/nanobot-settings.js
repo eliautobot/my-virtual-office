@@ -5,9 +5,9 @@ const options=(items,value)=>items.map(x=>`<option value="${esc(x)}" ${x===value
 const show=v=>Array.isArray(v)?v.join(' → '):v===true?'On':v===false?'Off':String(v|| (v===0?'0':'Default'));
 function input(f,i) {
   const attr=`class="input" data-field="${i}"`;
-  if (f.type==='order') return '<h4>'+esc(f.label)+'</h4><div data-order></div>';
+  if (f.type==='order') return '<h4 data-i18n>'+esc(f.label)+'</h4><div data-order></div>';
   const control=f.type==='select'?`<select ${attr}>${options(f.options,f.value)}</select>`:
-    f.type==='boolean'?`<select ${attr}>${options(['On','Off'],show(f.value))}</select>`:
+    f.type==='boolean'?`<select ${attr} data-bool>${options(['On','Off'],show(f.value))}</select>`:
     `<input ${attr} required type="${f.type==='number'?'number':'text'}" value="${esc(String(f.value))}" ${f.type==='number'?`min="${f.min}" max="${f.max}" step="${f.step}"`:'maxlength="200"'}>`;
   return `<label class="nb-field"><span>${esc(f.label)}</span>${control}</label>`;
 }
@@ -25,7 +25,7 @@ function editor(root,d,remember,commit) {
     const s=d.sections[index];
     if (!s) {form.textContent='No editable settings reported.';return;}
     const create=s.key==='create';
-    form.innerHTML=`<h4>${esc(s.label)}</h4>${s.detail?`<small>${esc(s.detail)}</small>`:''}
+    form.innerHTML=`<h4${s.key.startsWith('model:') ? '' : ' data-i18n'}>${esc(s.label)}</h4>${s.detail?`<small>${esc(s.detail)}</small>`:''}
       ${s.fields.map(input).join('')}<div class="nb-actions">${btn('reset','Undo')}<button type="submit" class="btn small primary">Review changes</button></div>`;
     const order=form.querySelector('[data-order]'), field=s.fields[0];
     let rank=order?[...field.value]:null;
@@ -69,7 +69,7 @@ function editor(root,d,remember,commit) {
 }
 function services(host,d,commit) {
   const usage=d.usage;
-  host.innerHTML=`<section class="ap-card"><h4>Usage · 30 days</h4><b>${usage?.month?.toLocaleString()??'Unavailable'} tokens</b>
+  host.innerHTML=`<section class="ap-card"><h4 data-i18n>Usage · 30 days</h4><b>${usage?.month?.toLocaleString()??'Unavailable'} tokens</b>
     <p class="hint">Cached reads: ${usage?.cached?.toLocaleString()??'—'} · All time: ${usage?.total?.toLocaleString()??'—'}</p></section>
     <p class="hint">Manage channel credentials, pairing, installations and executable commands in nanobot.</p>`;
   for (const [key,label] of [['channels','Channels and features'],['mcp','MCP servers']]) {

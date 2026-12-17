@@ -19,7 +19,7 @@ const PAGES = { overview, agents, models, tools, skills, automations, mcp, sessi
 export async function render(tab, el, ctx) {
   el.innerHTML = '<p class="hint">Loading…</p>';
   try { await PAGES[tab](el, ctx); }
-  catch (e) { el.innerHTML = `<div class="ap-card bad"><h4>Could not read it</h4><p>${esc(e.message)}</p></div>`; }
+  catch (e) { el.innerHTML = `<div class="ap-card bad"><h4 data-i18n>Could not read it</h4><p>${esc(e.message)}</p></div>`; }
 }
 
 // ------------------------------------------------------------------ small helpers
@@ -52,13 +52,13 @@ async function overview(el, ctx) {
   const c = st.components || {}, m = st.memory || {}, d = st.disk || {};
   const tot = an && (an.totals || an.summary) || null;
   el.innerHTML = `<div class="op-grid">
-    <div class="ap-card"><h4>🤖 Hermes</h4>${kv('Version', st.version)}${kv('Released', st.release_date)}${kv('Overall', st.overall)}${kv('Sign-in', st.auth_required ? 'Engaged (username and password, or OAuth)' : 'This machine only (session token)')}
+    <div class="ap-card"><h4 data-i18n>🤖 Hermes</h4>${kv('Version', st.version)}${kv('Released', st.release_date)}${kv('Overall', st.overall)}${kv('Sign-in', st.auth_required ? 'Engaged (username and password, or OAuth)' : 'This machine only (session token)')}
       ${kv('Agents', Array.isArray(st.profiles) ? st.profiles.length : '')}${st.can_update_hermes && st.update_available ? '<p class="hint">An update is available: run <code>hermes update</code> on Hermes\' machine. My Virtual Office reconnects by itself afterwards.</p>' : ''}</div>
-    <div class="ap-card"><h4>📡 Messaging gateway</h4>${kv('Running', st.gateway_running ? 'Yes' : 'No')}${kv('State', st.gateway_state)}${kv('Mode', st.gateway_mode)}${kv('Agents at work', st.active_agents)}
+    <div class="ap-card"><h4 data-i18n>📡 Messaging gateway</h4>${kv('Running', st.gateway_running ? 'Yes' : 'No')}${kv('State', st.gateway_state)}${kv('Mode', st.gateway_mode)}${kv('Agents at work', st.active_agents)}
       ${kv('Channels', c.platforms ? `${c.platforms.connected ?? 0} of ${c.platforms.configured ?? 0} connected` : '')}${st.gateway_exit_reason ? `<p class="hint op-err">${esc(st.gateway_exit_reason)}</p>` : ''}</div>
-    <div class="ap-card"><h4>🖥️ Machine</h4>${kv('Memory', Number.isFinite(m.system_total_mb) ? `${mb(m.system_total_mb - (m.system_available_mb || 0))} of ${mb(m.system_total_mb)} in use` : m.pressure)}
+    <div class="ap-card"><h4 data-i18n>🖥️ Machine</h4>${kv('Memory', Number.isFinite(m.system_total_mb) ? `${mb(m.system_total_mb - (m.system_available_mb || 0))} of ${mb(m.system_total_mb)} in use` : m.pressure)}
       ${kv('Disk', Number.isFinite(d.total_mb) ? `${mb(d.free_mb)} free of ${mb(d.total_mb)} (${d.pressure})` : '')}${kv('Hermes home', st.hermes_home)}</div>
-    ${tot ? `<div class="ap-card"><h4>📈 Last 30 days</h4>${kv('Sessions', tot.sessions ?? tot.session_count)}${kv('Input tokens', tot.input_tokens)}${kv('Output tokens', tot.output_tokens)}${kv('Cost', Number.isFinite(tot.cost ?? tot.estimated_cost_usd) ? `$${(tot.cost ?? tot.estimated_cost_usd).toFixed(2)}` : '')}</div>` : ''}
+    ${tot ? `<div class="ap-card"><h4 data-i18n>📈 Last 30 days</h4>${kv('Sessions', tot.sessions ?? tot.session_count)}${kv('Input tokens', tot.input_tokens)}${kv('Output tokens', tot.output_tokens)}${kv('Cost', Number.isFinite(tot.cost ?? tot.estimated_cost_usd) ? `$${(tot.cost ?? tot.estimated_cost_usd).toFixed(2)}` : '')}</div>` : ''}
   </div>`;
 }
 
@@ -107,7 +107,7 @@ async function models(el, ctx) {
   const P = await withProfile(el, ctx);
   const r = await ctx.call('models.options', { profile: P.name });
   const provs = (r.providers || []).filter(p => p && (p.authenticated !== false || p.is_current));
-  el.innerHTML = `${P.picker}<div class="ap-card"><h4>In use</h4>${kv('Model', r.model)}${kv('Provider', r.provider)}<p class="hint">New chats of this agent use it; a chat may choose another in the chat window (for that chat only).</p></div>
+  el.innerHTML = `${P.picker}<div class="ap-card"><h4 data-i18n>In use</h4>${kv('Model', r.model)}${kv('Provider', r.provider)}<p class="hint">New chats of this agent use it; a chat may choose another in the chat window (for that chat only).</p></div>
     <input type="search" class="input op-search" placeholder="Search models"><div class="op-models"></div>
     <p class="hint">Sign in to more model providers in Hermes (<code>hermes model</code>, or its dashboard → Models).</p>`;
   const draw = q => {
@@ -307,7 +307,7 @@ async function settings(el, ctx) {
   const S = { cfg: cfg.config || {}, cat: null, pending: new Map() };
   const hint = at(S.cfg, 'platform_hints.myvirtualoffice');
   el.innerHTML = `${P.picker}
-    <div class="ap-card${hint ? '' : ' wait'}"><h4>This chat window, for Hermes</h4><p class="hint">Hermes tells an agent how each channel shows its answers. It has no hint of its own for My Virtual Office (its chats here are tagged "myvirtualoffice"): ${hint ? 'this agent has one.' : 'add one so the agent knows Markdown renders and files can be sent.'}</p>
+    <div class="ap-card${hint ? '' : ' wait'}"><h4 data-i18n>This chat window, for Hermes</h4><p class="hint">Hermes tells an agent how each channel shows its answers. It has no hint of its own for My Virtual Office (its chats here are tagged "myvirtualoffice"): ${hint ? 'this agent has one.' : 'add one so the agent knows Markdown renders and files can be sent.'}</p>
       ${hint ? '' : '<div class="row"><button type="button" class="btn small primary" data-do="hint">Add the hint</button></div>'}</div>
     <div class="op-set"><nav class="op-secs">${cats.map(c => `<button type="button" class="op-sec" data-do="sec" data-cat="${esc(c)}">${esc(words(c))}</button>`).join('')}</nav>
       <section class="op-pane"><p class="hint">Choose a section. Every change is shown to you before it is saved.</p></section></div>

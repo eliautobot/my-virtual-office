@@ -1210,6 +1210,7 @@
             nav.classList.toggle('vo-fade-end', max > 4 && max - nav.scrollLeft > 4);
         };
         nav.addEventListener('scroll', syncNavFade, { passive: true });
+        window.addEventListener('vo:languagechange', syncNavFade);
         window.addEventListener('resize', syncNavFade);
         settingsNavSync = syncNavFade;
 
@@ -1260,7 +1261,7 @@
                 for (var node = event.target; node; node = node.parentNode) path.push(node);
             }
             return path.some(function (node) {
-                return node && node.nodeType === 1 && (node.id === 'voAccessSettings' || node.id === 'voLifeSettings' || node.id === 'voVoiceSettings' || node.id === 'voSoundSettings' || node.id === 'voAgentVoice' ||
+                return node && node.nodeType === 1 && (node.id === 'mm-language' || node.id === 'voAccessSettings' || node.id === 'voLifeSettings' || node.id === 'voVoiceSettings' || node.id === 'voSoundSettings' || node.id === 'voAgentVoice' ||
                     (node.classList && node.classList.contains('ui-theme-suite')));
             });
         }
@@ -1325,7 +1326,7 @@
             function updateSummary() {
                 summary.textContent = (nameInput && nameInput.value.trim()) ||
                     (idInput && idInput.value.trim()) || 'Hermes connection';
-                var configured = keyInput && (keyInput.value || keyInput.placeholder.indexOf('Configured') >= 0);
+                var configured = keyInput && (keyInput.value || (window.VOI18n?.source(keyInput, 'placeholder') || keyInput.placeholder).indexOf('Configured') >= 0);
                 state.textContent = configured ? 'Key configured' : 'Needs key';
                 state.classList.toggle('is-missing', !configured);
             }
@@ -1337,7 +1338,7 @@
                 head.setAttribute('aria-expanded', body.hidden ? 'false' : 'true');
             });
             var remove = Array.prototype.slice.call(row.querySelectorAll('.mm-btn')).find(function (button) {
-                return button.textContent.trim() === 'Remove';
+                return (window.VOI18n?.source(button) || button.textContent).trim() === 'Remove';
             });
             if (remove) {
                 remove.removeAttribute('onclick');
@@ -1834,6 +1835,10 @@
                     var type = item.dataset.type || '';
                     var match = window.VOEditor && window.VOEditor.matches ? window.VOEditor.matches(type, query) :
                         (!query || item.textContent.toLowerCase().indexOf(query) >= 0 || type.toLowerCase().indexOf(query) >= 0);
+                    // Catalog searches accept the visible translation as well as the English asset key.
+                    if (!match && window.VOI18n?.language !== 'en') {
+                        match = item.textContent.toLowerCase().indexOf(query) >= 0;
+                    }
                     item.style.display = match ? '' : 'none';
                     if (match) visible += 1;
                 });

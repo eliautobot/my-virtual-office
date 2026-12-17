@@ -71,7 +71,7 @@ except Exception:
     yaml = None
 
 GATEWAY_PROTOCOL_VERSION = 4
-VO_VERSION = "0.20.0"
+VO_VERSION = "0.21.0"
 
 
 def _pl_layer_chat(agent):
@@ -18230,6 +18230,10 @@ _STATIC_EXTENSIONS = {
     ".woff", ".woff2", ".ttf", ".otf", ".mp3", ".wav", ".ogg", ".webm", ".mp4", ".txt",
 }
 _STATIC_ALLOWED_JSON = {"manifest.json"}
+_STATIC_LOCALES = {
+    "es.json", "pt-BR.json", "zh-Hans.json", "ja.json", "hi.json",
+    "de.json", "ko.json", "ru.json", "fr.json", "id.json", "th.json",
+}
 _STATIC_DENIED_PARTS = {"tests", "providers", "__pycache__", "backups", "node_modules", "provider-layer"}
 _ASSET_TOKEN_CACHE = {}
 _ASSET_TOKEN_LOCK = threading.Lock()
@@ -18250,10 +18254,14 @@ def _static_file_for_path(url_path):
         return None
     name = parts[-1]
     ext = os.path.splitext(name)[1].lower()
-    if ext not in _STATIC_EXTENSIONS and not (len(parts) == 1 and name in _STATIC_ALLOWED_JSON):
+    # Only public language dictionaries, never arbitrary JSON (including office config).
+    locale = len(parts) == 2 and parts[0] == "locales" and name in _STATIC_LOCALES
+    if ext not in _STATIC_EXTENSIONS and not locale and not (len(parts) == 1 and name in _STATIC_ALLOWED_JSON):
         return None
     root = os.path.realpath(APP_DIR)
     full = os.path.realpath(os.path.join(root, *parts))
+    if locale and full != os.path.join(root, *parts):
+        return None
     if not full.startswith(root + os.sep) or not os.path.isfile(full):
         return None
     return full

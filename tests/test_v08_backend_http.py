@@ -78,7 +78,7 @@ class ResponseLayerTests(HttpLayerBase):
     def test_health_reports_version(self):
         status, _h, data = self.json_request("GET", "/health")
         self.assertEqual(200, status)
-        self.assertEqual({"ok": True, "version": "0.20.0"}, {k: data[k] for k in ("ok", "version")})
+        self.assertEqual({"ok": True, "version": "0.21.0"}, {k: data[k] for k in ("ok", "version")})
 
     def test_route_exception_becomes_json_500(self):
         with mock.patch.object(server, "_get_normalized_presence_state", side_effect=RuntimeError("boom")):
@@ -114,6 +114,29 @@ class ResponseLayerTests(HttpLayerBase):
         self.assertEqual("not_found", data["error"])
         status, _h, _b = self.request("GET", "/manifest.json")
         self.assertEqual(200, status)
+
+    def test_public_locales_are_data_only(self):
+        status, headers, body = self.json_request("GET", "/locales/es.json")
+        self.assertEqual(200, status)
+        self.assertIn("application/json", headers["content-type"])
+        self.assertEqual("Configuración", body["Settings"])
+        for code in ("pt-BR", "zh-Hans", "ja", "hi", "de", "ko", "ru", "fr", "id", "th"):
+            status, headers, body = self.json_request("GET", f"/locales/{code}.json")
+            self.assertEqual(200, status, code)
+            self.assertIn("application/json", headers["content-type"])
+            self.assertNotEqual(body["Settings"], "Settings")
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(server, "APP_DIR", root):
+            locales = Path(root) / "locales"
+            locales.mkdir()
+            secret = Path(root) / "vo-config.json"
+            secret.write_text("{}")
+            (locales / "es.json").symlink_to(secret)
+            (locales / "vo-config.json").write_text("{}")
+            (locales / "it.json").write_text("{}")
+            self.assertIsNone(server._static_file_for_path("/locales/it.json"))
+            for path in ("/locales/es.json", "/locales/vo-config.json",
+                         "/locales/%2e%2e/vo-config.json", "/vo-config.json"):
+                self.assertIsNone(server._static_file_for_path(path), path)
 
     def test_query_string_does_not_break_polled_routes(self):
         for path in ("/status?x=1", "/agents-list?x=1", "/agent-chat?x=1"):

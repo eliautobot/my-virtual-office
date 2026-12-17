@@ -86,6 +86,10 @@
 
 /* ---- adding and editing */
 .ap-form { max-width: 620px; }
+/* A translated select label must not set the minimum width of the entire form. */
+.ap-form > *, .ap-form .ap-fields > *, .ap-form label > * { min-width: 0; }
+.ap-form :is(select, input, textarea) { max-width: 100%; box-sizing: border-box; }
+.ap-form .hint { overflow-wrap: anywhere; }
 .ap-form .ap-managed-fields { display: grid; gap: 12px; min-width: 0; }
 .ap-managed-fields .ap-f, .ap-managed-fields .ap-inrow { min-width: 0; }
 .ap-tabbody .kv2 b { min-width: 0; overflow-wrap: anywhere; }

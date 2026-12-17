@@ -31,9 +31,9 @@ function schedule(s) {
 }
 function overview(data) {
   return `<div class="op-grid">
-    <div class="ap-card"><h4>Workspace</h4>${kv('MausBot', data.version || 'Connected')}
+    <div class="ap-card"><h4 data-i18n>Workspace</h4>${kv('MausBot', data.version || 'Connected')}
       ${kv('Access', data.writable ? 'Chat and management' : 'Chat only')}${kv('Bots', data.bots)}${kv('Working', data.busy)}${kv('Channels', data.channels)}</div>
-    <div class="ap-card${data.problems.length ? ' wait' : ''}"><h4>Diagnostics</h4>
+    <div class="ap-card${data.problems.length ? ' wait' : ''}"><h4 data-i18n>Diagnostics</h4>
       ${data.checks === null ? hint('No startup checks reported.') : kv('Startup checks', data.checks) + kv('Problems', data.problems.join(', ') || 'None reported')}
       ${hint('Keep MausBot running. To revoke access, remove this device in MausBot → Settings → Devices.')}</div>
     </div>${access(data)}`;
@@ -82,7 +82,7 @@ export async function render(tab, el, ctx) {
       }
     };
   } catch (e) {
-    el.innerHTML = `<div class="ap-card bad"><h4>Could not read MausBot</h4>${hint(e.message)}${button('refresh', 'Retry')}</div>`;
+    el.innerHTML = `<div class="ap-card bad"><h4 data-i18n>Could not read MausBot</h4>${hint(e.message)}${button('refresh', 'Retry')}</div>`;
     el.querySelector('button').onclick = reload;
   }
 }

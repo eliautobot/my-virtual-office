@@ -18,6 +18,7 @@ const demo = {
     env: obj({ vars: { type: 'object', additionalProperties: { type: 'string' } } }),
   }), uiHints: { 'gateway.auth.token': { sensitive: true, label: 'Gateway token' }, gateway: { label: 'Gateway' } },
 };
+const languages = ['es', 'pt-BR', 'zh-Hans', 'ja', 'hi', 'de', 'ko', 'ru', 'fr', 'id', 'th'];
 const schema = process.env.OPENCLAW_SCHEMA_FIXTURE ? JSON.parse(fs.readFileSync(process.env.OPENCLAW_SCHEMA_FIXTURE, 'utf8')) : demo;
 const config = { gateway: { auth: { token: 'secret-fixture' } }, agents: { defaults: { timeoutSeconds: 30, fastModeDefault: 'auto',
   model: { primary: 'vendor/key', fallbacks: ['other/one', 'other/two'] } } }, browser: { enabled: false } };
@@ -28,7 +29,7 @@ const html = '<!doctype html><meta charset="utf-8"><meta name="viewport" content
   + ['ui-tokens', 'style', 'ui-modern', 'ui-themes', 'pl/css/agent-providers', 'pl/css/pl-office', 'pl/css/oc-office', 'pl/css/oc-settings']
     .map(f => '<link rel="stylesheet" href="/' + f + '.css">').join('')
   + '<body><div class="ap-back" style="display:block;position:static;height:100vh"><div class="ap-pane oc-console" style="height:100%"><div class="ap-tabs">Provider</div><div class="ap-tabbody" id="mount"></div></div></div>'
-  + '<script type="module" src="/test.js"></script>';
+  + '<script src="/vo-i18n.js"></script><script type="module" src="/test.js"></script>';
 const script = [
   "import { render } from '/pl/js/ui/providers/openclaw.js';",
   "const { outline, cfg } = await (await fetch('/fixture')).json();",
@@ -62,6 +63,9 @@ try {
       const u = new URL(route.request().url()), name = u.pathname;
       if (u.origin !== ORIGIN) return route.abort();
       if (name === '/') return route.fulfill({ contentType: 'text/html', body: html });
+      if (languages.some(lang => name === '/locales/' + lang + '.json') || name === '/vo-i18n.js') {
+        return route.fulfill({ path: path.join(APP, name) });
+      }
       if (name === '/fixture') return route.fulfill({ contentType: 'application/json', body: payload });
       if (name === '/test.js') return route.fulfill({ contentType: 'text/javascript', body: script });
       if (name.startsWith('/pl/') || /^\/[\w-]+\.css$/.test(name)) {
@@ -106,6 +110,23 @@ try {
     });
     assert.deepEqual(broken, [], 'all schema sections render without overflow');
     const timeout = 'agents.defaults.timeoutSeconds', fast = 'agents.defaults.fastModeDefault', fallback = 'agents.defaults.model.fallbacks';
+    if (!process.env.OPENCLAW_SCHEMA_FIXTURE) {
+      for (const lang of languages) {
+        const title = JSON.parse(fs.readFileSync(path.join(APP, 'locales', lang + '.json'), 'utf8'))['Timeout Seconds'];
+        await page.evaluate(code => VOI18n.setLanguage(code), lang);
+        for (const term of [lang === 'es' ? 'tiempo de espera' : title, timeout]) {
+          await search.fill(term);
+          await field(timeout).waitFor();
+          assert.equal(await field(timeout).locator('strong').innerText(), title);
+          assert.equal(await input(timeout).inputValue(), '30');
+          await fits();
+        }
+        await search.fill('');
+        await input(fast).waitFor();
+      }
+      await page.evaluate(() => VOI18n.setLanguage('en'));
+      assert.deepEqual(await writes(), []);
+    }
     await input(timeout).fill('-2');
     assert.ok(await action('review').isDisabled()); assert.ok(await field(timeout).locator('.ocs-error').textContent());
     await input(timeout).fill('45');

@@ -107,14 +107,14 @@ async function overview(el, ctx) {
   const [sys, upd] = await Promise.all([ctx.call('system.info').catch(() => ({})), ctx.call('update.status').catch(() => null)]);
   const ua = upd && upd.updateAvailable, g = ctx.gateway || {};
   el.innerHTML = `${g.review === false ? '<p class="oc-notice">Chat is available. Reviewing requests requires a paired device with approval access.</p>' : ''}<div class="op-grid">
-    <div class="ap-card"><h4>Connection</h4>${kv('Version', g.version)}${kv('Protocol', g.protocol)}${kv('Methods', g.methods)}${kv('Access', ctx.access === 'chat' ? 'Chat only' : 'Full requested')}${kv('Granted', (g.scopes || []).map(s => s.replace('operator.', '')).join(' · ') || 'Not reported')}</div>
-    <div class="ap-card"><h4>Gateway</h4>${Object.keys(sys).length ? '' : '<p class="hint">System information unavailable with this connection.</p>'}${kv('Uptime', Number.isFinite(sys.uptimeMs) ? span(sys.uptimeMs) : '')}${kv('Port', sys.port)}${kv('Process', sys.pid)}
+    <div class="ap-card"><h4 data-i18n>Connection</h4>${kv('Version', g.version)}${kv('Protocol', g.protocol)}${kv('Methods', g.methods)}${kv('Access', ctx.access === 'chat' ? 'Chat only' : 'Full requested')}${kv('Granted', (g.scopes || []).map(s => s.replace('operator.', '')).join(' · ') || 'Not reported')}</div>
+    <div class="ap-card"><h4 data-i18n>Gateway</h4>${Object.keys(sys).length ? '' : '<p class="hint">System information unavailable with this connection.</p>'}${kv('Uptime', Number.isFinite(sys.uptimeMs) ? span(sys.uptimeMs) : '')}${kv('Port', sys.port)}${kv('Process', sys.pid)}
       ${kv('Event loop', sys.eventLoop ? (sys.eventLoop.degraded ? `Degraded: ${(sys.eventLoop.reasons || []).join(', ')}` : `Healthy (p99 ${Math.round(sys.eventLoop.delayP99Ms || 0)} ms)`) : '')}
       ${kv('Memory used', sys.processMemory ? bytes(sys.processMemory.rssBytes) : '')}</div>
-    <div class="ap-card"><h4>Host</h4>${Object.keys(sys).length ? '' : '<p class="hint">No host information reported.</p>'}${kv('Machine', sys.machineName)}${kv('System', sys.osLabel || sys.platform)}${kv('Processor', sys.cpuModel ? `${sys.cpuModel} (${sys.cpuCount} cores)` : '')}
+    <div class="ap-card"><h4 data-i18n>Host</h4>${Object.keys(sys).length ? '' : '<p class="hint">No host information reported.</p>'}${kv('Machine', sys.machineName)}${kv('System', sys.osLabel || sys.platform)}${kv('Processor', sys.cpuModel ? `${sys.cpuModel} (${sys.cpuCount} cores)` : '')}
       ${kv('Memory', Number.isFinite(sys.memoryTotalBytes) ? `${bytes(sys.memoryTotalBytes - sys.memoryFreeBytes)} of ${bytes(sys.memoryTotalBytes)} in use` : '')}
       ${kv('Disk', Number.isFinite(sys.diskTotalBytes) ? `${bytes(sys.diskAvailableBytes)} free of ${bytes(sys.diskTotalBytes)}` : '')}${kv('Node.js', sys.nodeVersion)}</div>
-    <div class="ap-card${ua ? ' wait' : ''}"><h4>Updates</h4>${ua ? `${kv('Installed', ua.currentVersion)}${kv('Available', ua.latestVersion)}${kv('Channel', ua.channel)}
+    <div class="ap-card${ua ? ' wait' : ''}"><h4 data-i18n>Updates</h4>${ua ? `${kv('Installed', ua.currentVersion)}${kv('Available', ua.latestVersion)}${kv('Channel', ua.channel)}
       <p class="hint">Update OpenClaw on the gateway's machine: <code>openclaw update</code>. My Virtual Office reconnects by itself afterwards.</p>` : `<p class="hint">${upd ? 'No update reported.' : 'Update status unavailable.'}</p>`}
       ${upd && upd.schedule ? kv('Automatic updates', upd.schedule.autoEnabled ? 'On' : 'Off') : ''}</div>
   </div>`;
@@ -223,7 +223,7 @@ async function tools(el, ctx) {
   const count = groups.reduce((n, g) => n + (g.tools || []).length, 0);
   el.innerHTML = `${list.length > 1 ? `<label class="op-pick">Agent <select class="input op-agent">${list.map(a => `<option value="${esc(a.id)}"${a.id === id ? ' selected' : ''}>${esc(agentName(a))}</option>`).join('')}</select></label>` : ''}
     <div class="op-grid">
-      ${cfg.hash && allSc && choicesOf(allSc.schema) ? `<form class="ap-card op-prof" data-path="tools.profile" data-reload="${esc(allSc.reloadKind || '')}"><h4>Tool profile: all agents</h4><p class="hint">${esc((allSc.hint && allSc.hint.help) || '')}</p>
+      ${cfg.hash && allSc && choicesOf(allSc.schema) ? `<form class="ap-card op-prof" data-path="tools.profile" data-reload="${esc(allSc.reloadKind || '')}"><h4 data-i18n>Tool profile: all agents</h4><p class="hint">${esc((allSc.hint && allSc.hint.help) || '')}</p>
         <div class="row">${choice(allSc, all, all === undefined ? '(OpenClaw\'s default)' : '')}<button class="btn small primary" type="submit">Save</button></div></form>` : ''}
       ${cfg.hash && ownSc && choicesOf(ownSc.schema) ? `<form class="ap-card op-prof" data-path="${esc(own)}" data-reload="${esc(ownSc.reloadKind || '')}"><h4>Tool profile: ${esc(agentName(list.find(a => a.id === id) || { id }))}</h4><p class="hint">${esc((ownSc.hint && ownSc.hint.help) || '')}</p>
         <div class="row">${choice(ownSc, mine, `Same as all agents${all ? ` (${named(all)})` : ''}`)}<button class="btn small primary" type="submit">Save</button></div></form>` : ''}

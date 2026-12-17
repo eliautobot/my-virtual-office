@@ -43,7 +43,10 @@
 .pl-voice details > summary { cursor: pointer; color: var(--vo-text-1); padding: 4px 0; }
 .pl-voice .vs-add { border: 1px dashed var(--vo-border-strong); border-radius: var(--vo-radius-md, 8px); padding: 6px 10px; }
 .pl-voice .vs-form { margin-top: 6px; }
-.pl-voice .kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; font-size: .92em; }
+.pl-voice .kv {
+  display: grid; grid-template-columns: fit-content(46%) minmax(0, 1fr);
+  gap: 4px 12px; font-size: .92em; overflow-wrap: anywhere;
+}
 .pl-voice .kv .k { color: var(--vo-text-3, var(--vo-text-2)); }
 .pl-voice .vs-speed-v, .pl-voice .sv-speed-v { min-width: 3.2em; text-align: right; }
 /* the Agent Studio's Voice tab */

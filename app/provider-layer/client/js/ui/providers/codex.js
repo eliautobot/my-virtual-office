@@ -17,7 +17,7 @@ const PAGES = { overview, agents, settings, mcp, skills };
 export async function render(tab, el, ctx) {
   el.innerHTML = '<p class="hint">Loading…</p>';
   try { await PAGES[tab](el, ctx); }
-  catch (e) { el.innerHTML = `<div class="ap-card bad"><h4>Could not read it</h4><p>${esc(e.message)}</p></div>`; }
+  catch (e) { el.innerHTML = `<div class="ap-card bad"><h4 data-i18n>Could not read it</h4><p>${esc(e.message)}</p></div>`; }
 }
 
 // ------------------------------------------------------------------ small helpers
@@ -45,13 +45,13 @@ async function overview(el, ctx) {
   const lim = o.limits && o.limits.rateLimits;
   const where = o.mode === 'ssh' ? `Over SSH: ${o.host}` : o.mode === 'websocket' ? `App server: ${o.host}` : 'This computer (its background service)';
   el.innerHTML = `<div class="op-grid">
-    <div class="ap-card"><h4>🧠 Codex</h4>${kv('Version', o.version)}${kv('Where', where)}${kv('Codex home there', o.codexHome)}${kv('System', o.platform)}
+    <div class="ap-card"><h4 data-i18n>🧠 Codex</h4>${kv('Version', o.version)}${kv('Where', where)}${kv('Codex home there', o.codexHome)}${kv('System', o.platform)}
       <p class="hint">Chats here and Codex in a terminal on that computer share its background service: the same chats, live in both.</p></div>
-    <div class="ap-card"><h4>👤 Account</h4>${acct ? `${kv('Signed in', acct.type === 'chatgpt' ? `ChatGPT${acct.email ? ` · ${acct.email}` : ''}` : acct.type === 'apiKey' ? 'API key' : acct.type)}${kv('Plan', acct.planType)}${kv('Workspace', acct.workspaceName)}` : `<p>${needs ? 'Codex is not signed in: its agents can\'t answer until it is.' : 'No account needed for this Codex\'s model provider.'}</p>`}
+    <div class="ap-card"><h4 data-i18n>👤 Account</h4>${acct ? `${kv('Signed in', acct.type === 'chatgpt' ? `ChatGPT${acct.email ? ` · ${acct.email}` : ''}` : acct.type === 'apiKey' ? 'API key' : acct.type)}${kv('Plan', acct.planType)}${kv('Workspace', acct.workspaceName)}` : `<p>${needs ? 'Codex is not signed in: its agents can\'t answer until it is.' : 'No account needed for this Codex\'s model provider.'}</p>`}
       <div class="row wrap">${acct ? '<button type="button" class="btn small danger" data-do="logout">Sign out</button>' : ''}
         <button type="button" class="btn small primary" data-do="device">${acct ? 'Sign in again with ChatGPT' : 'Sign in with ChatGPT'}</button><button type="button" class="btn small" data-do="key">Use an API key</button></div>
       <div class="op-login"></div></div>
-    ${lim ? `<div class="ap-card"><h4>📈 Usage</h4>${limitRow('Limit', lim.primary)}${limitRow('Second limit', lim.secondary)}
+    ${lim ? `<div class="ap-card"><h4 data-i18n>📈 Usage</h4>${limitRow('Limit', lim.primary)}${limitRow('Second limit', lim.secondary)}
       ${lim.credits && lim.credits.hasCredits ? kv('Credits', lim.credits.unlimited ? 'Unlimited' : `${Math.round(Number(lim.credits.balance) || 0)} left`) : ''}
       ${o.limits.ordinaryUsageAllowed === false ? '<p class="hint op-err">Its plan limit is reached: turns now use its credits, if it has any.</p>' : ''}</div>` : ''}
   </div>`;

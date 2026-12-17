@@ -18073,7 +18073,7 @@ function _formatAgentWorkspaceTime(value) {
     if (!value) return '';
     var d = new Date(typeof value === 'number' ? (value > 100000000000 ? value : value * 1000) : value);
     if (isNaN(d.getTime())) return String(value);
-    return d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    return d.toLocaleString(window.VOI18n?.language, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
 function _agentWorkspaceItemList(items, emptyText, render) {
@@ -25763,10 +25763,17 @@ function _mmRenderProviderSummary(kind, rows, message) {
         var state = _mmProviderStateOf(row);
         var count = (row.agents || []).filter(function(a) { return a && !a.hidden; }).length;
         var limited = state === 'connected' && row.status && row.status.code === 'scope_limited';
-        var parts = [row.name || row.label || row.id, limited ? 'Connected, limited access' : _MM_AP_STATE_WORDS[state], count + (count === 1 ? ' agent' : ' agents')];
+        var parts = [limited ? 'Connected, limited access' : _MM_AP_STATE_WORDS[state], count + (count === 1 ? ' agent' : ' agents')];
         if (row.access === 'chat') parts.push('Chat only');
         if (row.transport === 'api') parts.push('older API server');
-        var el = line(state === 'connected' && !limited ? 'ok' : (state === 'error' || state === 'offline') ? 'err' : 'info', parts.join(' · '));
+        var el = line(state === 'connected' && !limited ? 'ok' : (state === 'error' || state === 'offline') ? 'err' : 'info', row.name || row.label || row.id);
+        // Keep connection names separate from translatable status labels.
+        parts.forEach(function(part) {
+            var label = document.createElement('span');
+            label.setAttribute('data-i18n', '');
+            label.textContent = part;
+            el.append(' · ', label);
+        });
         el.dataset.apId = row.id || '';
     });
 }
@@ -29759,7 +29766,7 @@ function _mtgRender() {
         if (m.type) html += '<div class="mtg-meta-item">📋 ' + _escMtg(m.type) + '</div>';
         if (m.endedAt) {
             var d = new Date(m.endedAt * 1000);
-            html += '<div class="mtg-meta-item mtg-timestamp">🕐 ' + d.toLocaleString() + '</div>';
+            html += '<div class="mtg-meta-item mtg-timestamp">🕐 ' + d.toLocaleString(window.VOI18n?.language) + '</div>';
         }
         html += '</div>';
 
@@ -29993,7 +30000,7 @@ function _mtgWhen(t) {
     if (!t) return '';
     var d = new Date(t < 1e12 ? t * 1000 : t);
     if (isNaN(d.getTime())) return '';
-    try { return d.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
+    try { return d.toLocaleString(window.VOI18n?.language, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
     catch (e) { return d.toLocaleString(); }
 }
 

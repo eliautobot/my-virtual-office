@@ -145,7 +145,7 @@ export async function open(target = null) {
   if (W && !leaveDraft()) return;
   if (!may()) { app.toast?.('Sign in to connect agent providers', 'bad'); return; }
   if (!W) {
-    const el = (document.getElementById('ui') || document.body).appendChild(h(`<div class="modal-back ap-back"><div class="ap panel" role="dialog" aria-modal="true" aria-label="Agent Providers" tabindex="-1">
+    const el = (document.getElementById('ui') || document.body).appendChild(h(`<div class="modal-back ap-back"><div class="ap panel" data-i18n-context="providers" role="dialog" aria-modal="true" aria-label="Agent Providers" tabindex="-1">
       <div class="ap-head"><span class="ap-mark" aria-hidden="true">🧩</span><div class="ap-id"><span class="ap-kicker">Agent Providers</span><h2>Your agent platforms</h2>
         <div class="ap-sub">Connect OpenClaw, Hermes, MausBot, nanobot, Agent Zero, Paperclip, Letta, Codex or Claude Code. Manage existing desks and built-in providers here.</div></div>
         <span class="spacer"></span><button type="button" class="btn icon ap-x" title="Close (Esc)" aria-label="Close">✕</button></div>
@@ -434,19 +434,19 @@ function paintSide() {
     const s = stateOf(p), k = D.kinds.find(x => x.id === p.kind);
     return `<button type="button" class="ap-prov${W.view === 'provider' && W.sel === p.id ? ' on' : ''}" data-id="${p.id}">
       <i class="ap-dot ${STATE[s].cls}" aria-hidden="true"></i><span class="ap-pl"><b>${esc(p.label)}</b>
-      <small>${esc(k ? k.label : p.kind)} · ${esc(p.enabled ? STATE[s].word : 'Switched off')}${p.agents && p.agents.length ? ` · ${p.agents.length} agent${p.agents.length === 1 ? '' : 's'}` : ''}</small></span></button>`;
+      <small>${esc(k ? k.label : p.kind)} · <span data-i18n>${esc(p.enabled ? STATE[s].word : 'Switched off')}</span>${p.agents && p.agents.length ? ` · <span data-i18n>${p.agents.length} agent${p.agents.length === 1 ? '' : 's'}</span>` : ''}</small></span></button>`;
   }).join('')}
     ${D.hapi.length ? `<div class="ap-hapi" role="group" aria-label="Hermes API server (older connection)"><div class="ap-hapi-t">Hermes API server (older connection)</div>${D.hapi.map(q => {
       const s = stateOf(q), n = (q.agents || []).filter(a => !a.hidden).length;
       return `<button type="button" class="ap-prov ap-hapi-row${W.view === 'hapi' && W.hapi === q.id ? ' on' : ''}" data-hapi="${esc(q.id)}">
       <i class="ap-dot ${STATE[s].cls}" aria-hidden="true"></i><span class="ap-pl"><b>${esc(q.name || q.id)}</b>
-      <small>Older API server · ${esc(q.enabled ? STATE[s].word : 'Switched off')}${n ? ` · ${n} agent${n === 1 ? '' : 's'}` : ''}</small></span></button>`;
+      <small><span data-i18n>Older API server</span> · <span data-i18n>${esc(q.enabled ? STATE[s].word : 'Switched off')}</span>${n ? ` · <span data-i18n>${n} agent${n === 1 ? '' : 's'}</span>` : ''}</small></span></button>`;
     }).join('')}</div>` : ''}
     ${builtins().length ? `<div class="ap-hapi ap-builtin" role="group" aria-label="Built into the office"><div class="ap-hapi-t">Built into the office</div>${builtins().map(q => {
       const hl = healthOf(q), off = q.values && q.values.enabled === false;
       return `<button type="button" class="ap-prov ap-builtin-row${W.view === 'office' && W.office === q.id ? ' on' : ''}" data-builtin="${esc(q.id)}">
       <i class="ap-dot ${off ? 'off' : hl.cls}" aria-hidden="true"></i><span class="ap-pl"><b>${esc(q.name || q.id)}</b>
-      <small>${q.id === 'claude-code' ? 'Legacy CLI' : 'Built in'} · ${esc(off ? 'Switched off' : hl.word)}</small></span></button>`;
+      <small><span data-i18n>${q.id === 'claude-code' ? 'Legacy CLI' : 'Built in'}</span> · <span data-i18n>${esc(off ? 'Switched off' : hl.word)}</span></small></span></button>`;
     }).join('')}</div>` : ''}
     ${addable.length ? `<button type="button" class="btn ap-add${W.view === 'add' ? ' on' : ''}">➕ Add provider</button>` : ''}
     ${!D.providers.length && !addable.length ? '<p class="hint">No agent providers are shared with you yet.</p>' : ''}`;
@@ -579,7 +579,7 @@ function paintForm(pane) {
   W.kind = k.id;
   const admin = auth.can('connections.manage');
   pane.innerHTML = `<form class="ap-form aform" autocomplete="off">
-    <div class="ap-ph"><div><span class="ap-kicker">${edit ? 'Edit' : 'Add provider'}</span><h3>${edit ? esc(edit.label) : 'Connect an agent platform'}</h3></div></div>
+    <div class="ap-ph"><div><span class="ap-kicker">${edit ? 'Edit' : 'Add provider'}</span><h3${edit ? '' : ' data-i18n'}>${edit ? esc(edit.label) : 'Connect an agent platform'}</h3></div></div>
     ${edit ? '' : `<div class="ap-kinds" role="radiogroup" aria-label="Provider">${kinds.map(x => `<button type="button" class="ap-kind${x.id === k.id ? ' on' : ''}" role="radio" aria-checked="${x.id === k.id}" data-kind="${esc(x.id)}">
       <b>${esc(x.label)}</b></button>`).join('')}</div>`}
     ${k.setup ? `<div class="ap-card wait" role="status"><h4>Set up ${esc(k.label)}</h4><p>${esc(k.setup)}</p></div>` : ''}

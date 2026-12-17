@@ -112,12 +112,12 @@ export async function voiceTab(d, body, app) {
     const mine = conns.filter(c => c.level === 'manage');
     body.innerHTML = `<div class="aform vs">
       <div class="tier-head">🎙️ Listening — your voice to text</div>
-      <p class="hint">For 🎤 dictation and 🎧 voice mode in the chat. Now: <b>${esc(describe(o.listen, 'listen'))}</b>${o.listen.reason && o.listen.reason !== 'choice' ? ` (${esc(REASON[o.listen.reason] || o.listen.reason)})` : ''}.</p>
+      <p class="hint">For 🎤 dictation and 🎧 voice mode in the chat. Now: <b${o.listen?.source === 'browser' ? ' data-i18n' : ''}>${esc(describe(o.listen, 'listen'))}</b>${o.listen.reason && o.listen.reason !== 'choice' ? ` (${esc(REASON[o.listen.reason] || o.listen.reason)})` : ''}.</p>
       <label>Who listens<span class="row"><select class="input vs-listen">${serviceOptions(o, 'listen', li.connection, `Automatic — ${platformOf(o, 'listen') ? `the office's (${platformOf(o, 'listen').label})` : 'the browser'}`)}</select></span></label>
       <label>The language you speak<span class="row"><select class="input vs-lang">${LANGS.map(([v, t]) => `<option value="${v}"${(li.language || '') === v ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></span></label>
       ${can.recognize() ? '' : '<p class="hint warn">This browser has no speech recognition of its own: choose a voice service to dictate and talk here (Chrome, Edge and Safari have one).</p>'}
       <div class="tier-head">🔊 Speaking — your agents' voice</div>
-      <p class="hint">For 🔊 read aloud and 🎧 voice mode. An agent with a voice of its own (Agent Studio → Voice) speaks with it; the others with this. Now: <b>${esc(describe(o.speak, 'speak'))}</b>${o.speak.reason && o.speak.reason !== 'choice' ? ` (${esc(REASON[o.speak.reason] || o.speak.reason)})` : ''}.</p>
+      <p class="hint">For 🔊 read aloud and 🎧 voice mode. An agent with a voice of its own (Agent Studio → Voice) speaks with it; the others with this. Now: <b${o.speak?.source === 'browser' ? ' data-i18n' : ''}>${esc(describe(o.speak, 'speak'))}</b>${o.speak.reason && o.speak.reason !== 'choice' ? ` (${esc(REASON[o.speak.reason] || o.speak.reason)})` : ''}.</p>
       <label>Who speaks<span class="row"><select class="input vs-speak">${serviceOptions(o, 'speak', sp.connection, `Automatic — ${platformOf(o, 'speak') ? `the office's (${platformOf(o, 'speak').label})` : 'the browser\'s own voice'}`)}</select></span></label>
       <label class="vs-voice-l${typeof sp.connection === 'number' ? '' : ' hidden'}">Its voice<span class="row"><select class="input vs-voice"></select></span></label>
       <label class="check"><input type="checkbox" class="vs-unique"${sp.unique === false ? '' : ' checked'}> Every agent its own voice — one is picked for each (its character's, none the same while there are enough); change it in its Agent Studio</label>
@@ -339,7 +339,7 @@ export async function agentVoiceSection(C, el) {
   const svcId = now.source !== 'browser' ? now.service?.id : null;
   const how = now.source === 'browser' ? '' : now.chosen ? ' — chosen for it' : now.auto ? ' — picked for it, its own among your agents' : '';
   el.innerHTML = `<div class="st-sec-h"><h4>🔊 Its voice</h4><small class="dim">read aloud and voice mode</small></div>
-    <p class="hint">${esc(C.name)} speaks with <b>${esc(describe(now, 'speak'))}</b>${esc(how)}${now.reason && now.reason !== 'choice' ? ` — ${esc(REASON[now.reason] || now.reason)}` : ''}.</p>
+    <p class="hint">${esc(C.name)} speaks with <b${now?.source === 'browser' ? ' data-i18n' : ''}>${esc(describe(now, 'speak'))}</b>${esc(how)}${now.reason && now.reason !== 'choice' ? ` — ${esc(REASON[now.reason] || now.reason)}` : ''}.</p>
     <div class="sv-grid">
       ${svcId ? `<label>Voice<select class="input sv-vsel"></select></label>` : ''}
       <label>Voice service<select class="input sv-svc">${serviceOptions(o, 'speak', cur, 'Its owner\'s default (Settings → Voice)')}</select></label>

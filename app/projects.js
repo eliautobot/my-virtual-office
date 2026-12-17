@@ -512,7 +512,7 @@
         if (!iso) return '';
         const d = new Date(iso);
         if (isNaN(d.getTime())) return '';
-        return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        return d.toLocaleDateString(window.VOI18n?.language || 'en-US', { month: 'short', day: 'numeric', year: 'numeric' });
     }
     function isOverdue(iso) {
         if (!iso) return false;
@@ -2330,7 +2330,7 @@
         const maxColCount = Math.max(...columns.map(c => num(c.count)), 1);
         const maxAgentCount = Math.max(...workload.values(), 1);
         const generated = r && r.generatedAt ? new Date(r.generatedAt) : null;
-        const generatedText = generated && !isNaN(generated.getTime()) ? generated.toLocaleString() : '';
+        const generatedText = generated && !isNaN(generated.getTime()) ? generated.toLocaleString(window.VOI18n?.language) : '';
 
         return `
         <div class="proj-toolbar">
@@ -2865,7 +2865,7 @@
             if (m.timestamp) {
                 const d = new Date(m.timestamp);
                 if (!isNaN(d.getTime())) {
-                    timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                    timeStr = d.toLocaleTimeString(window.VOI18n?.language, { hour: '2-digit', minute: '2-digit' });
                 }
             }
             const timeHtml = timeStr ? `<span class="proj-chat-msg-time">${escHtml(timeStr)}</span>` : '';

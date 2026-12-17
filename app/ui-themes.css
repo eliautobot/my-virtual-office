@@ -1344,6 +1344,14 @@ html[data-ui-preset] .ui-standalone :where(
     grid-template-columns: 78px minmax(0, 1fr);
   }
 
+  .theme-card-state {
+    grid-column: 1 / -1;
+    justify-self: start;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   .theme-card-preview {
     width: 78px;
     height: 76px;
