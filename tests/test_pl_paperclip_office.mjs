@@ -6,7 +6,7 @@ import {remoteOffice} from './remote-office.mjs';
 
 const validators=process.env.PAPERCLIP_TEST_SHARED?await import(process.env.PAPERCLIP_TEST_SHARED):null;
 const companyId=randomUUID(),userId='board-'+randomUUID(),privateData=randomUUID();
-const auth={companyIds:[companyId],source:'board_key',userId,keyId:randomUUID(),isInstanceAdmin:false};
+const auth={companyIds:[companyId],source:'board_key',userId,keyId:randomUUID(),isInstanceAdmin:true};
 const agents=['Alice','Ben'].map(name=>({companyId,id:randomUUID(),name,title:name+' title',status:'idle',
   role:'engineer',adapterType:'codex_local',adapterConfig:{env:{SECRET:privateData}}}));
 const a=agents[0],c='/api/companies/'+companyId,issueId=randomUUID(),path='/api/issues/'+issueId;
@@ -15,12 +15,33 @@ const thread={companyId,id:issueId,title:'Chat with Alice',conversationAgentId:a
 const comment=fields=>({companyId,id:randomUUID(),issueId,origin:'comment',createdAt:new Date().toISOString(),...fields});
 const file=Buffer.from([80,75,3,4,1,255,200,100,0]),comments=[],attachments=[],writes=[],runs=new Map();
 const safe=x=>assert(!JSON.stringify(x).includes(privateData));
-let created=false;
-await remoteOffice('paperclip',{companyId},async({key,req,data})=>{
+let created=false,live=null;
+const projection=[],requestKind='command_approval',turnId='turn-1',itemId='item-1',requestId='req-1';
+const request={requestKind,requestId,turnId,itemId,method:'item/commandExecution/requestApproval',status:'pending',
+  prompt:'Run this command?',details:{command:'git status',cwd:'/project',turnId,itemId}};
+function event(seq,eventType,payload,id=itemId) {
+  const runId=live.id;
+  projection.push({seq,id:seq,eventType,agentId:a.id,companyId,runId,stream:'system',
+    payload:{prpEvent:{schema:'paperclip.prp.event.v1',schemaVersion:1,sourceInstanceId:'runner-1',sourceKind:'runner',
+      sourceEventId:'event-'+seq,sourceSeq:seq,normalizedSessionId:'session-1',eventType,runId,turnId,itemId:id,payload}}});
+}
+function complete() {
+  assert.equal(projection.at(-1).eventType,'runtime_request.resolved');
+  live.status='succeeded';
+  comments.push(comment({authorType:'agent',authorAgentId:a.id,createdByRunId:live.id,body:'Reply: Hello'}));
+  live=null;
+}
+const revision='1'.repeat(64);
+const configPath='/api/agents/'+a.id;
+await remoteOffice('paperclip',{companyId,access:'full'},async({key,req,data})=>{
   assert.equal(req.headers.authorization,'Bearer '+key);
   const {pathname:p,searchParams:q}=new URL(req.url,'http://localhost');
   if (req.method==='GET') {
     if (p==='/api/cli-auth/me') return [200,auth];
+    if (p===c+'/live-runs') return [200,live?[live]:[]];
+    if (p===path+'/live-runs') return [200,live?[live]:[]];
+    if (p===configPath+'/configuration') return [200,{...a,configurationRevision:revision,budgetMonthlyCents:1250}];
+    if (p===c+'/adapters/codex_local/models') return [200,[{id:'alpha'},{id:'beta'}]];
     if (p===c+'/agents') return [200,agents];
     if (p===c+'/chats') return [200,created?[thread]:[]];
     if (p===c+'/chats/'+a.id) return [200,created?thread:null];
@@ -35,10 +56,23 @@ await remoteOffice('paperclip',{companyId},async({key,req,data})=>{
       }
       return [200,comments.slice().reverse()];
     }
+    if (p.endsWith('/events')) {
+      assert.equal(p,'/api/heartbeat-runs/'+projection[0].runId+'/events');
+      assert.equal(q.get('view'),'conversation');
+      assert(q.has('afterSeq'));
+      return [200,projection.filter(row=>row.seq>Number(q.get('afterSeq')))];
+    }
     if (p.startsWith('/api/heartbeat-runs/')) {
       const run=runs.get(p.split('/').at(-1));assert(run);
       return [200,run];
     }
+  }
+  if(req.method==='PATCH' && p===configPath) {
+    validators?.updateAgentSchema.parse(data);
+    assert.deepEqual(data,{expectedConfigurationRevision:revision,adapterConfig:{model:'beta'}});
+    Object.assign(a.adapterConfig,data.adapterConfig);
+    writes.push(p);
+    return [200,a];
   }
   assert.equal(req.method,'POST');
   writes.push(p);
@@ -58,6 +92,18 @@ await remoteOffice('paperclip',{companyId},async({key,req,data})=>{
     attachments.push(row);
     return [201,row];
   }
+  if (live && p==='/api/heartbeat-runs/'+live.id+'/cancel') {
+    assert(data.cancellationRequestId);
+    live.status='cancelled';
+    return [200,live];
+  }
+  if (live && p==='/api/heartbeat-runs/'+live.id+'/runtime-requests/'+requestId+'/resolve') {
+    assert.deepEqual(data,{turnId,requestKind,resolution:{action:'decline'}});
+    assert(!projection.some(x=>x.eventType==='runtime_request.resolved'));
+    event(9,'runtime_request.resolved',{requestKind,requestId,turnId,itemId,action:'decline'});
+
+    return [202,{accepted:true,commandId:randomUUID()}];
+  }
   assert.equal(p,path+'/comments');
   validators?.addIssueCommentSchema.parse(data);
   assert(!data.authorType && !data.authorAgentId && data.clientRequestId);
@@ -68,10 +114,27 @@ await remoteOffice('paperclip',{companyId},async({key,req,data})=>{
   }
   const id=randomUUID();
   runs.set(id,{id,companyId,agentId:a.id,status:'succeeded',contextSnapshot:{issueId,commentId:receipt.id,wakeCommentId:receipt.id,privateData}});
+  if (data.body==='Hello') {
+    live=runs.get(id);
+    Object.assign(live,{status:'running',runtimeMode:'native',lastAssistantSnippet:privateData});
+    comments.push(receipt);
+    event(1,'item.delta',{kind:'reasoning',text:privateData},'thinking');
+    event(3,'item.started',{kind:'agentMessage',channel:'final'},'reply');
+    event(4,'item.delta',{text:'Board '},'reply');
+    event(5,'item.delta',{text:'draft'},'reply');
+    event(8,'runtime_request.created',{request});
+    return [201,receipt];
+  }
+  if (data.body==='Stop this') {
+    live=runs.get(id);
+    Object.assign(live,{status:'running',currentToolName:'bash',lastAssistantSnippet:privateData});
+    comments.push(receipt);
+    return [201,receipt];
+  }
   comments.push(receipt,comment({authorType:'agent',authorAgentId:agents[1].id,body:privateData}),
     comment({authorType:'agent',authorAgentId:a.id,createdByRunId:id,body:'Reply: '+data.body}));
   return [201,receipt];
-},async({id,p,agent,session,menu,call,send,finish})=>{
+},async({id,p,agent,session,menu,call,send,finish,until})=>{
   assert.equal(p.agents.length,2);
   const team=await menu('team.list');
   assert.deepEqual(team.agents.map(x=>x.id),agents.map(x=>x.id));
@@ -79,7 +142,7 @@ await remoteOffice('paperclip',{companyId},async({key,req,data})=>{
   assert.equal((await menu('chat.inspect',{agentId:a.id})).session,null);
   const can=await call('chat/can?agent='+agent);
   assert.equal(can.caps.sessions,false);
-  assert.equal(can.caps.stop,false);
+  assert.equal(can.caps.stop,true);
   assert.equal(writes.length,0);
   await call('connections/update',{id,config:{url:'https://example.invalid'}},400);
   const {attachment}=await call('chat/attachments?name=scene.zip',file);
@@ -95,6 +158,43 @@ await remoteOffice('paperclip',{companyId},async({key,req,data})=>{
   safe(history);
   assert.deepEqual(history.messages.map(x=>x.text),['Inspect','Reply: Inspect','Continue','Reply: Continue']);
   assert.equal(history.messages[0].meta.fileDelivery.native,1);
-  assert.deepEqual(writes,[c+'/chats/'+a.id,c+'/issues/'+issueId+'/attachments',path+'/comments',path+'/comments']);
+  const settings=await menu('agents.settings',{agentId:a.id});safe(settings);
+  assert.deepEqual(settings.models,['alpha','beta']);
+  const patch=await menu('agents.update',{agentId:a.id,revision,changes:{model:'beta'}});
+  safe(patch);
+  assert.equal((await menu('agents.settings',{agentId:a.id})).model,'beta');
+  const draft=await send('Hello');
+  const liveBatch=await until(async()=>{
+    const batch=await call('providers/runs/events?run='+draft.runId+'&since=0');
+    return batch.partial==='Board draft' && batch.events.some(x=>x.event.type==='approval.requested') && batch;
+  },'native draft and approval');
+  safe(liveBatch);
+  const ask=liveBatch.events.find(x=>x.event.type==='approval.requested').event;
+  assert.match(ask.command,/git status/);
+  const args={run:draft.runId,approval:ask.approvalId,decision:'deny'};
+  await call('providers/approvals',{...args,decision:'allow-always'},400);
+  await call('providers/approvals',{...args,approved:true},400);
+  assert.equal((await call('providers/approvals',args)).ok,true);
+  const resolved=await until(async()=>{
+    const batch=await call('providers/runs/events?run='+draft.runId+'&since=0');
+    return batch.events.find(x=>x.event.type==='approval.resolved');
+  },'verified decision');
+  assert.equal(resolved.event.decision,'deny');
+  const resolutionUrl='/api/heartbeat-runs/'+live.id+'/runtime-requests/'+requestId+'/resolve';
+  await call('providers/approvals',args,409);
+  complete();
+  assert.equal((await finish(draft)).text,'Reply: Hello');
+  const settled=await call('providers/runs/events?run='+draft.runId+'&since=0');
+  assert(!JSON.stringify(settled).includes('Board draft'));
+  const active=await send('Stop this');
+  const events=await until(async()=>{
+    const batch=await call('providers/runs/events?run='+active.runId+'&since=0');
+    return batch.events.some(e=>e.event.phase==='Running a command') && batch;
+  },'run activity');
+  safe(events);
+  assert.equal((await call('providers/interrupt',{run:active.runId})).ok,true);
+  await finish(active,'stopped');
+  assert.equal(live.status,'cancelled');
+  assert.deepEqual(writes,[c+'/chats/'+a.id,c+'/issues/'+issueId+'/attachments',path+'/comments',path+'/comments',configPath,path+'/comments',resolutionUrl,path+'/comments','/api/heartbeat-runs/'+live.id+'/cancel']);
 });
-console.log('PASS Paperclip: board, team, exact one-chat routing, native ZIP, binding, run provenance, reuse and privacy'+(validators?' with official validators':''));
+console.log('PASS Paperclip: board, team, exact one-chat routing, native ZIP, binding, live draft, confirmed denial, run provenance, reuse, model update, activity, exact Stop and privacy'+(validators?' with official validators':''));

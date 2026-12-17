@@ -25,6 +25,7 @@ await remoteOffice('letta',{},({key,req,data})=>{
   assert(!req.url.includes(key));
   const {pathname,searchParams}=new URL(req.url,'http://localhost');
   if (req.method==='GET') {
+    if (pathname==='/v1/runs/') return [200,[]];
     if (pathname==='/v1/agents/') {
       const offset=searchParams.has('after')?agents.findIndex(a=>a.id===searchParams.get('after'))+1:0;
       return [200,agents.slice(offset,offset+Number(searchParams.get('limit')||50))];

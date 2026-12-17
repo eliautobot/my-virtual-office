@@ -9,7 +9,7 @@ import { TABS } from '../app/provider-layer/client/js/ui/providers/letta.js';
 
 const kind = BUILTIN_MANIFESTS.find(m => m.id === 'letta');
 assert.equal(kind.menu, 'letta');
-assert.deepEqual(TABS.map(t => t.id), ['agents', 'conversations', 'memory']);
+assert.deepEqual(TABS.map(t => t.id), ['agents', 'conversations', 'memory', 'runs']);
 const html = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   ${['ui-tokens','style','ui-modern','ui-themes','pl/css/agent-providers','pl/css/pl-office'].map(f => '<link rel="stylesheet" href="/'+f+'.css">').join('')}
   <body><script type="module">
@@ -20,7 +20,7 @@ const html = `<!doctype html><meta charset="utf-8"><meta name="viewport" content
   await AP.open({id:7});
   </script>`;
 
-async function check(browser, width) {
+async function check(browser, width, full=false) {
   const bad = '<img src=x onerror="throw 1">';
   const long = 'A-9_'.repeat(60);
   const agents = [
@@ -29,7 +29,7 @@ async function check(browser, width) {
     {id:'agent-long',name:long,description:long},
   ];
   const p = { id:7, kind:kind.id, label:'Lab', scope:'installation', level:'manage', enabled:true,
-    config:{}, status:{state:'connected'}, agents:agents.map((a,i)=>({id:10+i,name:a.name,nativeId:a.id})) };
+    config:full?{access:'full'}:{}, status:{state:'connected'}, agents:agents.map((a,i)=>({id:10+i,name:a.name,nativeId:a.id})) };
   const errors = [], calls = [];
   let unblock, fail = true, empty = false;
   const delay = new Promise(resolve => { unblock = resolve; });
@@ -51,6 +51,16 @@ async function check(browser, width) {
       const {id,method,params} = req.postDataJSON();
       const agentId = params?.agentId;
       calls.push([id,method,params]);
+      if (method === 'agents.edit') return send({id:agentId,name:'Assistant',description:bad,model:'lab/first',system:'private prompt',temperature:0,strict:false,revision:'v1'});
+      if (method === 'models.list') return send({models:[{id:'lab/first'},{id:'lab/second'}]});
+      if (method === 'agents.update' || method==='memory.update') return send({ok:true});
+      if (method === 'tools.list') return send({tools:[{id:'tool-1',name:'Search',description:bad,attached:true,requiresApproval:false}]});
+      if (method === 'tools.approval') return send({ok:true});
+      if (method === 'approvals.review') return send({pending:true,requestId:'message-1',revision:'approved-snapshot',
+        calls:[{name:'lookup',args:bad},{name:'read',args:'{}'}]});
+      if (method === 'approvals.resolve') return send({ok:true,count:2,requestId:'message-1'});
+      if (method === 'runs.list') return send({runs:[{id:'run-abc',conversation:'conv-sample',status:'running'}]});
+      if (method === 'memory.read') return send({label:'human',value:'private memory',limit:70,revision:'block-v1'});
       if (method === 'agents.list') return send({agents:empty?[]:agents});
       if (method === 'agents.details') return send({id:agentId,agentType:'letta_v1_agent',model:'Model 2',
         contextWindow:32768,maxTokens:4096,temperature:0,toolCount:3,tools:['search',bad,long],source_code:'hidden source'});
@@ -61,6 +71,8 @@ async function check(browser, width) {
           {label:long,length:34,limit:null,description:long},
         ]});
       }
+      if (method === 'conversations.edit') return send({archived:true,context_window_limit:32768,summary:'Desk',revision:'v2'});
+      if (method === 'conversations.update') return send({ok:true});
       if (method === 'conversations.list') {
         if (agentId === 'agent-long') {
           await delay;
@@ -92,6 +104,75 @@ async function check(browser, width) {
     await panel.getByText(/never approves tool/).waitFor();
     await panel.getByText(bad,{exact:true}).waitFor();
     await checkPane();
+    if (full) {
+      assert(!(await panel.textContent()).includes('private prompt'));
+      await action('edit').first().click();
+      const editor=panel.locator('.editor');
+      await editor.getByRole('option',{name:'lab/second'}).waitFor({state:'attached'});
+      await editor.getByLabel('Model').selectOption('lab/second');
+      assert.equal(await editor.getByLabel('System prompt').inputValue(),'private prompt');
+      await checkPane();
+      await action('review').click();
+      await page.locator('.ap-no').click();
+      assert(!calls.some(x=>x[1]==='agents.update'));
+      await action('review').click();
+      await page.locator('.ap-yes').click();
+      await action('tools').first().click();
+      assert.deepEqual(calls.find(x=>x[1]==='agents.update')[2],{agentId:'agent-main',changes:{model:'lab/second'},revision:'v1',confirm:true});
+      await action('detach').waitFor();
+      await action('rule').click();
+      await page.locator('.ap-no').click();
+      assert(!calls.some(x=>x[1]==='tools.approval'));
+      await checkPane();
+      await action('back').click();
+      fail=false;
+      await action('memory').first().click();
+      await action('block').first().click();
+      await editor.getByLabel('Block contents').fill('Revised');
+      await checkPane();
+      await action('review').click();
+      await page.locator('.ap-yes').click();
+      await action('block').first().waitFor();
+      assert.deepEqual(calls.find(x=>x[1]==='memory.update')[2],{agentId:'agent-main',label:'human',revision:'block-v1',value:'Revised',confirm:true});
+      await tab('runs');
+      await action('cancel').click();
+      await page.getByText(/Includes runs from other clients/).waitFor();
+      await page.locator('.ap-no').click();
+      assert(!calls.some(x=>x[1]==='conversations.cancel'));
+      await tab('conversations');
+      await panel.locator('select').selectOption('1');
+      await action('session').first().click();
+      await editor.getByLabel('Archive status').selectOption('false');
+      await editor.getByLabel('Context window limit').fill('8192');
+      await checkPane();
+      await action('review').click();
+      await page.locator('.ap-yes').click();
+      await action('session').first().waitFor();
+      assert.deepEqual(calls.find(x=>x[1]==='conversations.update')[2],{agentId:'agent-designer',key:'conv-sample',
+        changes:{archived:false,context_window_limit:8192},revision:'v2',confirm:true});
+      await checkPane();
+      await action('approval').first().click();
+      await action('decide').waitFor();
+      await checkPane();
+      assert(await action('decide').isDisabled());
+      const fields=panel.locator('.editor select');
+      await fields.nth(0).selectOption('allow');
+      assert(await action('decide').isDisabled());
+      await fields.nth(1).selectOption('deny');
+      await action('decide').click();
+      await page.locator('.ap-no').click();
+      assert(!calls.some(x=>x[1]==='approvals.resolve'));
+      await action('decide').click();
+      await page.locator('.ap-yes').click();
+      await panel.getByText(/recorded all 2/).waitFor();
+      assert.deepEqual(calls.find(x=>x[1]==='approvals.resolve')[2],{agentId:'agent-designer',key:'conv-sample',
+        requestId:'message-1',revision:'approved-snapshot',choices:[true,false],confirm:true});
+      await checkPane();
+      assert.deepEqual(errors,[]);
+      console.log('PASS Letta management',width,'model edits, memory, tool rules, scoped approvals and cancellation warning');
+      return;
+    }
+    assert.equal(await action('edit').count(),0);
     await panel.getByLabel('Search agents').fill('agent-designer');
     assert(!calls.some(c=>c[1]==='agents.details'));
     await action('details').click();
@@ -160,6 +241,6 @@ const pw = loadPlaywright(), chrome = findChrome();
 if (!pw || !chrome) console.log('SKIP Letta menu browser: playwright-core and Chrome required.');
 else {
   const browser = await pw.chromium.launch({ executablePath:chrome, headless:true, args:['--no-sandbox'] });
-  try { for (const width of [1360,390]) await check(browser, width); }
+  try { for (const width of [1360,390]) for (const full of [false,true]) await check(browser,width,full); }
   finally { await browser.close(); }
 }

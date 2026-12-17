@@ -33,7 +33,7 @@ not that its model provider is configured or has quota.
 ## Check nanobot settings
 
 With **Chat and management**, the connection manager can inspect these
-read-only settings from the authenticated nanobot WebUI:
+summaries from the authenticated nanobot WebUI:
 
 - **Assistant → Model defaults**: context and output token limits,
   temperature, image input and whether an image fallback is configured.
@@ -45,17 +45,72 @@ read-only settings from the authenticated nanobot WebUI:
   when nanobot reports a complete named chain. Older inline configurations
   may not report a chain even when fallbacks exist.
 
-Change gateway defaults in nanobot, then click **Refresh** here. The model
-picker in chat still sets a preset for that conversation only. Missing or
-unrecognized values are not interpreted as disabled. MVO returns selected
-values, not the raw settings document or credentials.
+- **Gateway settings**: review and save one section at a time. Edit runtime
+  limits, time zone, retries, named preset settings and primary/fallback
+  order where reported. Create a preset for an already configured provider.
+  Search limits, image generation and transcription controls depend on the
+  gateway configuration. Changing image providers can clear request overrides.
+  Changes affect everyone. MVO checks for stale values before writing, then
+  reads the result back. Avoid concurrent edits: these are not atomic updates.
+  A saved value may still require a restart in nanobot.
+- **Services**: inspect model providers, channel and MCP availability, and
+  reported usage. Reconnect a configured MCP service when offered. A request
+  to reconnect is not proof that the remote service is running.
+- **Automations**: review schedules and pause or enable unprotected jobs.
+  Enabling a job can use tools and incur charges.
+
+- **Approvals**: review pending direct-message sender requests. Verify the
+  channel and sender ID independently. Approving gives the sender ongoing
+  access to the assistant and potentially its tools. Denying removes the
+  request, not future requests. Use nanobot to revoke access. This is
+  [channel pairing](https://github.com/HKUDS/nanobot/blob/v0.5.1/nanobot/webui/settings_routes.py),
+  **not** per-tool authorization. The gateway has no general WebUI tool
+  approvals inbox. MVO uses a socket-bound review token instead of exposing
+  pairing codes to the browser. It rechecks the pending request before
+  writing, checks the native action receipt, and rereads the pending queue.
+  A disappearing request alone is not success. Unrecognized identity
+  formats must be reviewed in nanobot. Avoid simultaneous decisions from
+  multiple clients: pairing mutations identify the request by code alone.
+- **Chats → Resume / Dismiss**: review an interrupted WebUI chat first.
+  nanobot's [recovery operation](https://github.com/HKUDS/nanobot/blob/v0.5.1/nanobot/webui/recovery.py)
+  uses the chat's current interruption ID. Resuming can repeat work or
+  incur charges. A confirmed resume means the provider accepted continuation,
+  not that the work succeeded. Dismissing clears the recovery prompt without
+  sending a message. Actions are withheld for active or queued chats; resume
+  is also withheld when the gateway says no context is available. Avoid
+  concurrent edits and check nanobot before retrying an uncertain action.
+
+The model picker in chat sets a preset for that conversation only. Clearing
+the override restores the gateway default. The desk follows active WebUI chats
+including work started elsewhere. The Chats tab shows queue and recovery
+flags reported by the gateway. Activity on unrelated channels is not imported.
+
+**Tasks** in the chat side panel requires Chat and management and a gateway
+advertising subagents. Tasks are scoped to the selected WebUI chat. Inspect
+a task's prompt, result and, if the gateway offers it, its transcript.
+Stop is tied to that task and the same session; a request alone is not
+confirmation. The office receives only a count of observed active helpers,
+not their prompts or output. A reconnect starts fresh; open Tasks to refresh
+that chat. There is no global task list or cross-channel monitoring.
+
+The Assistant tab shows the current text, file and batch limits. MVO checks
+UTF-8 byte sizes including project context and the serialized WebSocket
+envelope. Protocol defaults apply only where the gateway omits a limit.
+Binary uploads are separate from WebSocket frames; the office also bounds
+each buffered file at 64 MiB. Video uses the separate WebUI allowance.
+
+Missing or unrecognized values are not interpreted as disabled. MVO returns
+selected values, not raw settings or credentials. Use nanobot for provider
+secrets, OAuth, configuring channels, creating jobs, plugin or MCP installation,
+sandbox, networking, updates and server administration.
 
 ## What is shared
 
 * The connection's managers can chat, see existing WebUI conversations,
   archive chats and select the session preset in the chat's model picker.
   Office labels are local. **Chat and management** additionally permits
-  restoring archived conversations, deleting a chat and enabling/disabling
+  channel sender pairing decisions, chat recovery, restoring archived
+  conversations, deleting a chat and enabling/disabling
   installed skills. Skill changes affect the whole gateway. Delete removes
   the remote conversation, not just a shortcut in the office.
 * A shared desk does not grant other members access to the underlying

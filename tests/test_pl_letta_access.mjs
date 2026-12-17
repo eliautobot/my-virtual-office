@@ -91,8 +91,14 @@ test('Chat composer never offers Stop for a provider without a safe stop method'
   const src=await readFile(new URL('../app/provider-layer/client/js/ui/chat-window.js',import.meta.url),'utf8');
   const paint=src.slice(src.indexOf('  function paintSend()'),src.indexOf('  // Native pending inputs'));
   const {BUILTIN_MANIFESTS}=await import('../app/provider-layer/server/providers/manifest.js');
+  const {Chat}=await import('../app/provider-layer/server/chat/chat.js');
   for (const kind of ['agent-zero','letta','nanobot']) {
-    const caps=BUILTIN_MANIFESTS.find(x=>x.id===kind).capabilities;
+    const manifest=BUILTIN_MANIFESTS.find(x=>x.id===kind);
+    const caps=Chat.prototype.capsOf({}, {kind,config:{}}, manifest);
+    if (kind==='letta') {
+      const full=Chat.prototype.capsOf({}, {kind,config:{access:'full'}}, manifest);
+      assert.equal(full.stop,true); assert.equal(full.approvals,true); assert.equal(caps.approvals,false);
+    }
     const button={classList:{toggle(){},add(){}},setAttribute(){}}, input={value:''};
     const ctx={W:{run:{},files:[],can:{ok:true,caps}},$w:s=>s==='.cw-in'?input:button,paintPlaceholder(){},view(){},filesPending:()=>false};
     runInNewContext(paint+';paintSend();',ctx);

@@ -30,7 +30,30 @@ function mimeOf({ name, mime }) {
   return mime;
 }
 
-export function validateFiles(attachments = []) {
+// WebUI protocol 1 compatibility defaults apply only when a field is absent.
+// A gateway may lower or raise the limits. Bound MVO's single in-memory HTTP body.
+export function ingress(limits) {
+  const cap = (value, fallback) => {
+    if (value === undefined) return fallback;
+    if (!Number.isSafeInteger(value) || value < 0)
+      throw refused('Invalid nanobot ingress policy. Check the gateway version.', 'incompatible');
+    return value;
+  };
+  const a = limits?.attachments;
+  return {
+    count: cap(a?.max_count, 4), file: Math.min(cap(a?.max_file_bytes, 6*MiB), 64*MiB),
+    total: cap(a?.max_total_bytes, 24*MiB), text: cap(limits?.message?.max_text_bytes, 65536),
+    frame: cap(limits?.transport?.max_frame_bytes, Number.MAX_SAFE_INTEGER),
+  };
+}
+export function uploadsEnabled(link) {
+  const upload = link.readyFrame?.upload;
+  return (!link.caps || link.caps.includes('webui.attachments.binary.v1')) &&
+    upload?.path === '/api/attachments' && opaque(upload.token);
+}
+export function validateFiles(attachments = [], limits) {
+  const policy = ingress(limits);
+  let total = 0;
   if (!Array.isArray(attachments)) throw refused('Invalid attachment list.', 'bad_attachment');
   let count = 0, videoCount = 0;
   for (const f of attachments) {
@@ -46,8 +69,9 @@ export function validateFiles(attachments = []) {
     } else {
       if (!files.has(mime))
         throw refused('nanobot does not support this file type. Send PNG, JPEG, WebP, GIF, PDF, Office Open XML, text, MP4, WebM or MOV.');
-      if (++count > 4 || f.size > 6 * MiB)
-        throw refused('nanobot accepts up to four images or documents, 6 MiB each, per message.', 'too_large');
+      total += f.size;
+      if (++count > policy.count || f.size > policy.file || total > policy.total)
+        throw refused(`This connection accepts ${policy.count} images or documents, ${policy.file} bytes each, ${policy.total} bytes combined.`, 'too_large');
     }
   }
 }
@@ -57,11 +81,11 @@ const opaque = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,256}$/.te
 // The upload capability belongs only to the live socket that received ready.
 // A 201 stages a reference; only message_accepted for this turn confirms delivery.
 export async function uploadFiles(link, attachments = [], signal) {
-  validateFiles(attachments);
+  validateFiles(attachments, link.limits);
   if (!attachments.length) return { media: [], delivery: null };
   const frame = link.readyFrame;
   const { path, token } = frame?.upload || {};
-  if (path !== '/api/attachments' || !opaque(token))
+  if (!uploadsEnabled(link))
     throw refused('This nanobot connection has no usable binary upload capability. Check access and gateway version.');
   // Leave time for the message acknowledgement inside the office run timeout.
   const deadline = AbortSignal.timeout(100000);
@@ -75,7 +99,7 @@ export async function uploadFiles(link, attachments = [], signal) {
     check();
     const mime = mimeOf(f);
     // Bound memory to a single file; check size, SHA-256 and path before posting.
-    const body = await nativeBytes(f, (videos.has(mime) ? 20 : 6) * MiB);
+    const body = await nativeBytes(f, videos.has(mime) ? 20*MiB : ingress(link.limits).file);
     check();
     let reply;
     try {

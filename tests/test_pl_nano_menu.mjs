@@ -9,8 +9,8 @@ import { TABS } from '../app/provider-layer/client/js/ui/providers/nanobot.js';
 
 const kind = BUILTIN_MANIFESTS.find(m => m.id === 'nanobot');
 assert.equal(kind.menu, 'nanobot');
-assert.deepEqual(TABS.map(t => t.id), ['assistant', 'chats', 'models', 'skills']);
-for (const write of ['skill.toggle', 'sessions.restore']) assert(kind.menuWrite.includes(write));
+assert.deepEqual(TABS.map(t => t.id), ['assistant', 'chats', 'models', 'skills', 'approvals', 'settings', 'services', 'automations']);
+for (const write of ['skill.toggle', 'sessions.restore', 'pairing.resolve', 'recovery.continue', 'recovery.dismiss']) assert(kind.menuWrite.includes(write));
 
 const html = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   ${['ui-tokens','style','ui-modern','ui-themes','pl/css/agent-providers','pl/css/pl-office'].map(f => '<link rel="stylesheet" href="/'+f+'.css">').join('')}
@@ -40,7 +40,14 @@ async function check(browser, width, full) {
     { name: 'Offline', source: 'Local', description: bad, available: false, enabled: false, toggle: true },
     { name: 'Built-in', source: 'Bundled', description: 'Read only', available: true, enabled: true, toggle: false }];
   const writes = [], errors = [];
-  let failRead = true, failWrite = true;
+  let n=10;
+  const saved=[],reviews=[];
+  const requests = [{review:'approve-ticket',channel:'demo',sender:'verified-id',created:Date.now(),expires:Date.now()+60000},
+    {review:'deny-ticket',channel:'test',sender:'unverified-id',created:Date.now(),expires:Date.now()+60000}];
+  const interrupted = {key:'recover',title:'Interrupted call',recovery:true,
+    interruption:{review:'resume-ticket',canContinue:true,attempts:1,uncertainTools:true}};
+  sessions.push(interrupted);
+  let failRead = true, failWrite = true, firstStatus = true;
   const page = await browser.newPage({ viewport: { width, height: 810 }, serviceWorkers: 'block' });
   page.setDefaultTimeout(5000);
   page.on('pageerror', e => errors.push(e.message));
@@ -54,10 +61,32 @@ async function check(browser, width, full) {
       return route.fulfill({ body: fs.readFileSync(file), contentType: name.endsWith('.css') ? 'text/css' : 'text/javascript' });
     }
     const send = (json, status = 200) => route.fulfill({ json, status });
-    if (name === '/api/agent-providers') return send({ providers: [p], kinds: [{ ...kind, addable: true }] });
+    if (name === '/api/agent-providers') {
+      const row = firstStatus ? { ...p, status:{state:'connecting'}, agents:[] } : p;
+      firstStatus = false;
+      return send({ providers: [row], kinds: [{ ...kind, addable: true }] });
+    }
     if (name === '/api/agent-providers/call') {
       const { id, method, params } = req.postDataJSON();
       if (id !== 7) errors.push('Wrong connection');
+      if (method==='settings.read') return send({sections:[
+        {key:'runtime',label:'Runtime',revision:'first',fields:[{id:'limit',label:'Limit',type:'number',value:n,min:1,max:100,step:1}]},
+        {key:'order',label:'Model fallback order',revision:'second',fields:[{id:'order',label:'Order',type:'order',value:['One','Two'],options:['One','Two','Three']}]}
+      ],providers:[{name:bad,configured:true}]});
+      if (method==='settings.update') {saved.push(params);n=params.values.limit||n;return send({ok:true});}
+      if (method==='integrations.list') return send({mcp:[{name:'lab',label:bad,status:'Ready',installed:true,configured:true}],channels:[],usage:{month:7}});
+      if (method==='jobs.list') return send({jobs:[{id:'job',name:bad,enabled:true,locked:true}]});
+      if (method==='pairing.list') {assert(full);return send({requests});}
+      if (method==='pairing.resolve') {
+        reviews.push({method,params});
+        requests.splice(requests.findIndex(r=>r.review===params.review),1);
+        return send({ok:true,action:params.action});
+      }
+      if (method==='recovery.continue') {
+        reviews.push({method,params});
+        sessions.splice(sessions.indexOf(interrupted),1);
+        return send({ok:true,action:method});
+      }
       if (method === 'overview') return send(overview);
       if (method === 'sessions') return send({ sessions });
       if (method === 'skills') {
@@ -84,6 +113,8 @@ async function check(browser, width, full) {
   };
   try {
     await page.goto(ORIGIN);
+    // No status frame at all: a stale connection view must recover on its own.
+    await page.locator('.ap-chat:enabled').waitFor();
     await tab('assistant');
     await section.getByText('Not reported').waitFor();
     await section.getByText('Unavailable').waitFor();
@@ -126,9 +157,65 @@ async function check(browser, width, full) {
       await section.getByRole('button', { name: 'Disable', exact: true }).waitFor();
       assert.deepEqual(writes, Array(2).fill({ method:'skill.toggle', params:{name:'Notes',enabled:true} }));
     }
+    await tab('settings');
+    if (!full) await section.getByText(/Choose Chat and management/).waitFor();
+    else {
+      const limit=section.getByLabel('Limit');
+      await limit.fill('22');
+      await section.getByText('Review changes').click();
+      await page.click('.ap-no');
+      assert(!saved.length);
+      await section.getByText('Review changes').click();
+      await page.click('.ap-yes');
+      await page.waitForFunction(()=>document.querySelector('.nb-body input')?.getAttribute('value')==='22');
+      assert.deepEqual(saved[0],{key:'runtime',revision:'first',values:{limit:22}});
+      await section.locator('.nb-section').selectOption('1');
+      await section.getByText('Move down').first().click();
+      await section.getByText('Add fallback').click();
+      await checkPane();
+      await section.getByText('Review changes').click();
+      await page.click('.ap-yes');
+      await page.waitForFunction(()=>document.querySelector('.nb-body [data-order] b')?.textContent.includes('One'));
+      assert.deepEqual(saved[1].values.order,['Two','One','Three']);
+      await tab('services');
+      await section.getByText('Reconnect',{exact:true}).waitFor();
+      await checkPane();
+      await tab('automations');
+      await section.getByText('Managed by nanobot').waitFor();
+      assert.equal(await section.locator('[data-op=toggle]').count(),0);
+      await checkPane();
+    }
+    await tab('approvals');
+    if (full) {
+      await section.getByText('verified-id',{exact:true}).waitFor();
+      await checkPane();
+      await action('approve').first().click();
+      await page.locator('.ap-confirm .ap-decl p').filter({hasText:'verified-id'}).waitFor();
+      await page.click('.ap-no');
+      assert.equal(reviews.length,0);
+      await action('approve').first().click();
+      await page.click('.ap-yes');
+      await section.getByText('verified-id',{exact:true}).waitFor({state:'hidden'});
+      await action('deny').first().click();
+      await page.click('.ap-yes');
+      await section.getByText('No channel pairing requests',{exact:false}).waitFor();
+      assert.deepEqual(reviews.map(r=>r.params),['approve','deny'].map(action=>({review:action+'-ticket',action,confirmed:true})));
+    } else {
+      await section.getByText(/Choose Chat and management/).waitFor();
+      assert.equal(await action('approve').count(),0);
+    }
     await tab('chats');
     await section.getByText('Working').waitFor();
     await checkPane();
+    if (full) {
+      await action('dismiss').click();
+      await page.click('.ap-no');
+      assert.equal(reviews.length,2);
+      await action('continue').click();
+      await page.click('.ap-yes');
+      await section.getByText('Interrupted call').waitFor({state:'hidden'});
+      assert.deepEqual(reviews[2],{method:'recovery.continue',params:{review:'resume-ticket',key:'recover',confirmed:true}});
+    } else assert.equal(await action('continue').count(),0);
     await section.locator('input').fill('hello world');
     assert.equal(await action('open').count(), 1);
     await section.locator('input').fill('Missing');

@@ -29,7 +29,7 @@ from nanobot import __version__
 from nanobot.cli.gateway_runtime import _run_gateway
 from nanobot.config.loader import get_config_path, save_config
 from nanobot.config.schema import Config
-from nanobot.providers.base import LLMResponse
+from nanobot.providers.base import LLMResponse, ToolCallRequest
 from nanobot.providers.openai_compat_provider import OpenAICompatProvider
 
 assert __version__ == "0.5.1", "Install nanobot-ai==0.5.1 in an isolated venv"
@@ -40,7 +40,14 @@ async def respond(self, messages, *args, **kwargs):
     text = next(m["content"] for m in reversed(messages) if m["role"] == "user")
     if isinstance(text, list):
         text = " ".join(part.get("text", "") for part in text)
-    if "LAB_HOLD" in text:
+    if "MVO_DELEGATE" in text and messages[-1]["role"] == "user":
+        return LLMResponse(content="", tool_calls=[ToolCallRequest(
+            id="call_delegate", name="subagent",
+            arguments={"action": "create", "label": "Desk test", "task": "LAB_HOLD", "wait": False},
+        )], finish_reason="tool_calls")
+    if "MVO_DELEGATE" in text:
+        text = "Delegated"
+    if text.startswith("LAB_HOLD"):
         await asyncio.sleep(30)
     # Confirm the actual file, not just an upload acknowledgement or a staged reference.
     files = [f for f in home.rglob("*.txt") if str(f) in text and not f.is_symlink()]

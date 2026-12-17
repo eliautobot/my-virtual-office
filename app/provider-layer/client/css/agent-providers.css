@@ -257,3 +257,11 @@
   .nb-menu .nb-filter select { flex: 1; }
   .nb-menu .btn.small { min-height: 36px; }
 }
+
+/* nanobot gateway editor */
+.nb-menu .nb-body .input { max-width:100%; width:100%; min-width:0; }
+.nb-menu .nb-body .ap-card { min-width:0; margin-block:12px; }
+.nb-menu .nb-body summary { cursor:pointer; }
+.nb-menu .nb-field { display:grid; gap:5px; margin:12px 0; font-size:13px; }
+.nb-menu .nb-body .nb-actions b { flex:1 1 100%; }
+.nb-menu .nb-body .op-row { flex-wrap:wrap; }

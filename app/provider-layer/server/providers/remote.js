@@ -1,6 +1,7 @@
 // My Virtual Office. Copyright (c) 2026 My Virtual Office. Licensed under the GNU AGPL-3.0 (see LICENSE).
 // Native JSON providers. One direct origin, no redirects, ambient cookies, proxies or automatic retries.
 // Only provider modules supply request paths & metadata. Never return upstream error bodies to a client.
+import { observeActivity } from './activity.js';
 import dns from 'node:dns';
 import net from 'node:net';
 import http from 'node:http';
@@ -128,7 +129,7 @@ export async function json(base,path,auth,{method='GET',body,signal,timeoutMs=16
 
 // Per-connection isolation also applies to managers who connected the same server twice.
 // The provider supplies its own discovery, session identity, lifecycle and native operations.
-export function remoteAdapter(kind,{validate,auth,probe,prefix='',create,agents,operations}) {
+export function remoteAdapter(kind,{validate,auth,probe,prefix='',create,agents,operations,monitor}) {
   const manifest=BUILTIN_MANIFESTS.find(m=>m.id===kind);
   const defaults=Object.fromEntries(manifest.fields.filter(f=>f.default!==undefined).map(f=>[f.key,f.default]));
   const links=new Map();
@@ -161,6 +162,7 @@ export function remoteAdapter(kind,{validate,auth,probe,prefix='',create,agents,
       emit:e=>host.emit({...e,kind,connectionId:id}),
       notify(status) {
         if (controller.signal.aborted) return;
+        if (status.state!=='connected') l.clearActivity?.();
         l.status=status;
         l.emit({type:'provider.status',...status});
       },
@@ -209,7 +211,20 @@ export function remoteAdapter(kind,{validate,auth,probe,prefix='',create,agents,
       catch (err) { const e=safe(err); return {ok:false,state:'error',code:e.code,error:e.message}; }
     },
     async refresh(p){return adapter.test(p);},
-    async agents(p){return agents(await ready(link(p)),p);},
+    async agents(p){
+      const l=await ready(link(p)), result=await agents(l,p);
+      if (monitor && !l.controller.signal.aborted && (kind!=='agent-zero' || l.config.enhanced==='on')) {
+        l.desks=new Set(result.agents.map(a=>a.id));
+        // A failed optional monitor must not tear down an unrelated in-flight response.
+        if (!l.clearActivity) {
+          const observer=Object.create(l);
+          observer.request=(path,opts={})=>json(endpoint(l.config.url,l.allowPrivate),prefix+path,auth(l.key),
+            {...opts,signal:l.controller.signal,timeoutMs:10000});
+          l.clearActivity=observeActivity(l,()=>monitor(observer));
+        }
+      }
+      return result;
+    },
     async discover(p){
       const {agents}=await adapter.agents(p);
       return {ok:true,agents:agents.map(a=>({nativeId:a.id,name:a.name}))};

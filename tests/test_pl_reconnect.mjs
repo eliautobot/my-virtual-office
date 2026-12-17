@@ -29,6 +29,8 @@ await remoteOffice('letta', {}, async ({ key, req }) => {
   try {
     await until(() => writes === 1, 'first write');
     assert.equal((await reconnect(409)).code, 'busy');
+    for (const path of ['connections/update','connections/test','connections/remove','agent-providers/remove'])
+      assert.equal((await call(path,{id,enabled:false},409)).code,'busy');
     assert.equal((await state()).state, 'connected');
   } finally { release(); }
   assert.equal((await finish(run)).text, 'Only once');
@@ -44,5 +46,8 @@ await remoteOffice('letta', {}, async ({ key, req }) => {
   assert.equal(writes, 1);
   await call('connections/update', {id, enabled:false});
   assert.equal((await reconnect(409)).code, 'switched_off');
+  for (const action of ['test','refresh','discover'])
+    assert.equal((await call('connections/'+action,{id},409)).code,'switched_off');
+  assert.equal((await state()).state, 'offline');
 });
 console.log('PASS idle-only reconnect, failed credential, verified recovery, disabled desk and no duplicate sends');

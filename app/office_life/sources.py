@@ -752,7 +752,7 @@ class Sources:
 
     def _layer_event(self, data, at):
         cid = str(data.get("connectionId") or "")
-        provider = "openclaw" if data.get("kind") == "openclaw" else "hermes"
+        provider = data.get("kind") if data.get("kind") in events.PROVIDERS else None
         plcid = f"pl-{cid}"
         kind = data.get("type")
         if kind in ("provider.status", "provider.disconnected"):

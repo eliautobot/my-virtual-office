@@ -75,6 +75,13 @@ class LayerSources(unittest.TestCase):
     def of(self, kind):
         return [e for e in self.seen if e["type"] == kind]
 
+    def test_native_provider_attribution(self):
+        for provider in ("nanobot", "agent-zero", "letta", "paperclip", "codex", "claude-code", "mausbot"):
+            raw = dict(kind=provider, connectionId="1", agentKey="prov-1-main", runId=provider)
+            self.feed(dict(raw, type="run.start"), dict(raw, type="approval.requested", approvalId=provider))
+            self.assertEqual(self.of("needs.open")[-1]["provider"], provider)
+            self.feed(dict(raw, type="run.end"))
+
     def test_office_run_approval_opens_and_clears(self):
         # (run events carry the layer's key prov-<cid>-<native>)
         self.feed(oc("run.start", runId="r1", agentKey="prov-1-main", sessionKey="agent:main:dashboard:x"),
@@ -219,6 +226,34 @@ class LayerPresence(unittest.TestCase):
         self.life = provider_layer_life.LayerLife(status_key=lambda o: o, presence=self.p,
                                                   office_for=lambda cid, native: OFFICE.get((cid, native)),
                                                   sources=lambda: Src())
+
+    def test_public_progress(self):
+        for provider in ("nanobot", "agent-zero", "letta", "paperclip"):
+            self.p.calls.clear()
+            raw = dict(kind=provider, connectionId="1", agentKey="prov-1-main", runId=provider)
+            for row in (dict(type="run.start"), dict(type="run.delta", thinking="PRIVATE"),
+                        dict(type="run.delta", text="PRIVATE"), dict(type="tool.start", toolId="aa", name="read_file", title="PRIVATE"),
+                        dict(type="tool.end", toolId="aa"), dict(type="run.delta", text="PRIVATE"),
+                        dict(type="run.status", phase="Preparing workspace"), dict(type="run.end", status="ok"),
+                        dict(type="run.status", phase="PRIVATE")):
+                self.life.on_event(dict(raw, **row))
+            self.assertEqual(len(self.p.calls), 8)
+            self.assertNotIn("PRIVATE", str(self.p.calls))
+            self.assertEqual(self.p.calls[1][-1], "Thinking")
+            self.assertEqual(self.p.calls[3][-1], "Reading files")
+            self.assertEqual(self.p.calls[-2][-1], "Preparing workspace")
+            self.assertEqual(self.p.calls[-1][3], provider)
+            self.assertEqual(self.p.calls[-1][0], "run_finished")
+
+    def test_resume_background_after_native_reply(self):
+        raw = dict(kind="letta", connectionId="1", agentKey="prov-1-main")
+        for event in (dict(type="agent.activity", active=True, task="Letta background run"),
+                      dict(type="run.start", runId="r"), dict(type="run.delta", runId="r", text="hello"),
+                      dict(type="run.end", runId="r", status="ok")):
+            self.life.on_event(dict(raw, **event))
+        self.assertEqual(self.p.calls[-1][-1], "Letta background run")
+        self.life.on_event(dict(raw, type="agent.activity", active=False))
+        self.assertFalse(self.life.background_tasks)
 
     def test_run_lifecycle_and_activity(self):
         for e in (oc("run.start", runId="r1", agentKey="prov-1-main", sessionKey="agent:main:dashboard:x"),

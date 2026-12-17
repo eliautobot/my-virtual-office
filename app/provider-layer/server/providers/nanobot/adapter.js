@@ -1,5 +1,7 @@
 // My Virtual Office. Copyright (c) 2026 My Virtual Office. Licensed under the GNU AGPL-3.0 (see LICENSE).
 import { BUILTIN_MANIFESTS } from '../manifest.js';
+import { taskMethods } from './tasks.js';
+import { uploadsEnabled } from './files.js';
 import { NanoLink } from './link.js';
 import { fail, safeError } from './transport.js';
 import { sessions, catalog, history, openSession, patchSession, archive, deleteSession, menu } from './sessions.js';
@@ -51,7 +53,8 @@ const adapter={
   async refresh(p){return adapter.test(p);},
   async agents(p){
     const l=await link(p).ready();
-    return {defaultId:'main',agents:[{id:'main',name:l.label,emoji:'🐈',role:'nanobot assistant'}]};
+    return {defaultId:'main',agents:[{id:'main',name:l.label,emoji:'🐈',role:'nanobot assistant',
+      ext:{tasks:l.caps.includes('webui.subagents.v1'),attachments:uploadsEnabled(l)}}]};
   },
   async discover(p){
     const {agents}=await adapter.agents(p);
@@ -60,6 +63,7 @@ const adapter={
   async menu(p){return menu(await link(p).ready(),p.method,p.params);},
 };
 const ops={
+  ...taskMethods,
   run:(l,p)=>l.chat.run(p),stop:(l,p)=>l.chat.stop(p),history,patchSession,
   archive:(l,p)=>archive(l,p.sessionKey,true),deleteSession:(l,p)=>deleteSession(l,p.sessionKey),
   async sessions(l,p){

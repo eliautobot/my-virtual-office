@@ -1,6 +1,9 @@
 // My Virtual Office. Copyright (c) 2026 My Virtual Office. Licensed under the GNU AGPL-3.0 (see LICENSE).
+import {pairingList,pairingResolve,recover,recoveryView} from './reviews.js';
+import {settingsMenu} from './settings.js';
 import {randomUUID} from 'node:crypto';
 import {fail,incompatible} from './transport.js';
+import {ingress,uploadsEnabled} from './files.js';
 import {userText} from './chat.js';
 
 const text = (v,n=200) => typeof v==='string' ? v.slice(0,n) : '';
@@ -49,7 +52,7 @@ function publicSettings(data,models) {
     heartbeat:flag(data.runtime?.heartbeat?.enabled),
   };
 }
-export async function sessions(link) {
+export async function sessions(link,review=false) {
   const response=await link.read('/api/sessions');
   if (!Array.isArray(response?.sessions)) throw incompatible();
   // No Telegram, email, private channels, automation aliases or temporary chats.
@@ -58,10 +61,13 @@ export async function sessions(link) {
     key:s.key.slice(10),title:text(s.title,120)||text(s.preview,80)||'Chat',
     updatedAt:Number(s.conversation_activity_ms)||Date.parse(s.updated_at)||Date.parse(s.created_at)||0,
     archived:s.archived===true,model:s.model_preset?presetId(s.model_preset):null,
-    running:!!s.run_started_at || link.chat.current.has(s.key.slice(10)),
+    running:!!s.run_started_at || link.chat.current.has(s.key.slice(10)) || !!link.panel?.get(s.key.slice(10))?.running,
+    ...(link.panel?.get(s.key.slice(10))?.queued?{queued:true}:{}),
+    ...((link.panel?.get(s.key.slice(10))?.recovery || ['awaiting_user','failed'].includes(s.recovery_state?.status))?{recovery:true}:{}),
+    ...(review && link.config.access==='full' ? {interruption:recoveryView(link,s)} : {}),
   })).sort((a,b)=>b.updatedAt-a.updatedAt);
 }
-async function requireSession(link,key,archived=false) {
+export async function requireSession(link,key,archived=false) {
   if (!valid(key)) throw missing();
   const row=(await sessions(link)).find(s=>s.key===key && s.archived===archived);
   if (!row) throw missing();
@@ -126,7 +132,8 @@ export async function deleteSession(link,key) {
   if (r?.deleted!==true) throw fail('conflict','nanobot did not delete the chat. Check for linked automations in nanobot.');
   return {ok:true,deleted:true};
 }
-function message(e) {
+export function message(e) {
+  if (['reasoning','progress','tool_hint'].includes(e.kind)) return null;
   if (e.turn_id?.startsWith('webui-system:')) return null;
   const base={id:e.projection_id,ts:e.created_at_ms||0};
   if (e.event==='user_message') return {...base,role:'user',text:userText(e)};
@@ -165,16 +172,21 @@ async function skills(link) {
 }
 export async function menu(link,method,params={}) {
   switch(method) {
+    case 'settings.read': case 'settings.update': case 'jobs.list': case 'jobs.toggle':
+    case 'integrations.list': case 'mcp.reconnect': return settingsMenu(link,method,params);
     case 'overview': {
       const [data,chats]=await Promise.all([link.read('/api/settings'),sessions(link)]);
       const models=publicPresets(data);
       return {version:link.version,clientId:link.config.clientId,agentName:link.label,
         model:models.find(p=>p.active)?.model||link.model,models,streaming:link.sawStream||null,
-        uploads:link.readyFrame?.upload?.path==='/api/attachments' && !!link.readyFrame.upload.token,
+        uploads:uploadsEnabled(link),limits:ingress(link.limits),
         ...(link.config.access==='full'?{settings:publicSettings(data,models)}:{}),
         sessionCount:chats.filter(s=>!s.archived).length};
     }
-    case 'sessions': return {sessions:await sessions(link)};
+    case 'sessions': return {sessions:await sessions(link,true)};
+    case 'pairing.list': return pairingList(link);
+    case 'pairing.resolve': return pairingResolve(link,params);
+    case 'recovery.continue': case 'recovery.dismiss': return recover(link,method,params);
     case 'sessions.restore': return archive(link,params.key,false);
     case 'skills': return {skills:await skills(link)};
     case 'skill.toggle': {

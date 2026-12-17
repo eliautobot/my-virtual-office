@@ -1,6 +1,7 @@
 // My Virtual Office. Copyright (c) 2026 My Virtual Office. Licensed under the GNU AGPL-3.0 (see LICENSE).
 import { randomUUID } from 'node:crypto';
 import { endpoint, bootstrap, json, socket, safeError, fail, incompatible } from './transport.js';
+import { Helpers } from './tasks.js';
 import { NanoChat } from './chat.js';
 
 const offline = () => fail('offline','The nanobot connection closed. Refresh before trying again.');
@@ -11,6 +12,7 @@ export class NanoLink {
     Object.assign(this,{connectionId,config,secret,allowPrivate,label,emit});
     this.pending=new Set();
     this.chat=new NanoChat(this);
+    this.helpers=new Helpers(this);
     this.failures=0;
   }
   matches(p) {
@@ -56,6 +58,7 @@ export class NanoLink {
   drop(controller,e) {
     if (this.controller!==controller || controller.signal.aborted) return;
     this.activity([]);
+    this.helpers.clear();
     this.readyFrame=null;
     this.ws=null;
     this.apiToken=null;
@@ -131,8 +134,11 @@ export class NanoLink {
   // Observe native activity even when the user starts a conversation in the WebUI.
   // Do not forward other channels, titles, workspace paths or the sidebar payload.
   activity(rows) {
-    const keys=[...new Set(rows.filter(r=>r?.running===true && typeof r.key==='string' &&
-      /^websocket:[a-zA-Z0-9_:-]{1,64}$/.test(r.key)).map(r=>r.key.slice(10)))].sort();
+    // Keep the WebUI-only flags, never channel identifiers, titles or excerpts.
+    this.panel=new Map();
+    for (const r of rows) if (typeof r?.key==='string' && /^websocket:[a-zA-Z0-9_:-]{1,64}$/.test(r.key))
+      this.panel.set(r.key.slice(10),{running:r.running===true, queued:r.queued===true, recovery:r.recovery===true});
+    const keys=[...this.panel.keys()].filter(k=>this.panel.get(k).running).sort();
     const signature=keys.join(',');
     if ((this.active||'')===signature) return;
     this.active=signature;
@@ -140,6 +146,8 @@ export class NanoLink {
       active:keys.length>0,sessions:keys.length,keys,waiting:[],task:''});
   }
   receive(f) {
+    if (f.event==='subagent_task' && typeof f.chat_id==='string' && this.caps?.includes('webui.subagents.events.v1'))
+      this.helpers.update(f.chat_id,[f.task]);
     if (f.event==='active_dialogues' && Array.isArray(f.rows)) this.activity(f.rows);
     if (f.event==='delta' && f.text) this.sawStream=true;
     for (const w of this.pending) if (w.match(f)) { w.done(null,f); break; }

@@ -10,6 +10,7 @@
 //   provider no longer lists it, removed with the connection. Each lives in the city like an agent made here (useBodies):
 //   a body with a home, a desk and a routine while its provider lists it, retired when it no longer does or is removed.
 import crypto from 'node:crypto';
+import { connectionCaps } from './providers/manifest.js';
 import { clean, emojiOf } from './agents.js';
 
 export const PROVIDER_PREFIX = 'prov-';
@@ -38,6 +39,7 @@ export class AgentProviders {
     // — the office's own providers (../office-bridge.mjs): their connect, agents (discovery) and the rest go there, not to the helper
     this.inproc = inproc || {};
     this.body = null;           // the city's body hooks, once the city is up (useBodies)
+    this.opening = new Map();  // reject late handshake failures from a superseded credential
     this.kinds = new Map();     // connection id → kind, for closing one that is gone
     this.reconnecting = new Map(); // manual checks: one per connection, invalidated by a concurrent edit
     this.syncing = new Map();   // connection id → a pending agent sync
@@ -68,10 +70,18 @@ export class AgentProviders {
    *  person's own connection may not use, the helper being down) is its state too. */
   async open(c) {
     this.kinds.set(c.id, c.kind);
+    const attempt = {};
+    this.opening.set(c.id, attempt);
     try { await this.call(c.kind, 'connect', this.params(c)); }
-    catch (e) { this.setStatus(c, { state: 'error', code: e.code || 'host_down', detail: e.message, fix: e.fix }); }
+    catch (e) {
+      if (!this.stopped && this.opening.get(c.id) === attempt)
+        this.setStatus(c, { state: 'error', code: e.code || 'host_down', detail: e.message, fix: e.fix });
+    } finally {
+      if (this.opening.get(c.id) === attempt) this.opening.delete(c.id);
+    }
   }
   async close(id, kind) {
+    this.opening.delete(Number(id));
     this.kinds.delete(id);
     if (kind) await this.call(kind, 'disconnect', { connectionId: String(id) }).catch(() => {});
   }
@@ -81,6 +91,8 @@ export class AgentProviders {
   }
   onChange(id, why) {
     if (why === 'update' || why === 'remove') {
+      this.opening.delete(Number(id));
+      this.syncing.delete(Number(id));  // old discovery must not publish into a changed connection
       const attempt = this.reconnecting.get(Number(id));
       if (attempt) attempt.changed = true;
     }
@@ -105,7 +117,7 @@ export class AgentProviders {
   onStatus(e) {
     if (this.stopped) return;
     const c = this.connections.get(Number(e.connectionId));
-    if (!c || c.kind !== e.kind || !STATES.has(e.state)) return;
+    if (!c || c.kind !== e.kind || (!c.enabled && this.manifestOf(c)?.verifyReconnect) || !STATES.has(e.state)) return;
     this.setStatus(c, e);
     if (e.state === 'connected') this.syncSoon(c.id);
   }
@@ -121,8 +133,9 @@ export class AgentProviders {
   // ---------------------------------------------------------------- the provider's agents
   syncSoon(id) {
     if (this.syncing.has(id)) return this.syncing.get(id);
-    const p = new Promise(r => setTimeout(r, 50)).then(() => this.syncAgents(id)).catch(e => this.log?.warn?.(`[providers] could not list the agents of connection ${id}:`, e.message))
-      .finally(() => this.syncing.delete(id));
+    const current = () => this.syncing.get(id)===p;
+    const p = new Promise(r => setTimeout(r, 50)).then(() => current() ? this.syncAgents(id,current) : undefined).catch(e => this.log?.warn?.(`[providers] could not list the agents of connection ${id}:`, e.message))
+      .finally(() => { if (current()) this.syncing.delete(id); });
     this.syncing.set(id, p);
     return p;
   }
@@ -141,12 +154,15 @@ export class AgentProviders {
     step(0);
   }
   /** Brings the agent records of a connection in line with the agents its provider lists. Returns the records. */
-  async syncAgents(id) {
+  async syncAgents(id,current = () => true) {
     const c = this.connections.get(id);
     const m = this.manifestOf(c);
     if (!c || !c.enabled || !m || !m.capabilities?.agents) return [];
     const r = await this.call(c.kind, 'agents', this.params(c));
-    const listed = Array.isArray(r && r.agents) ? r.agents : [];
+    if (!current() || this.stopped) return;
+    if (!Array.isArray(r?.agents) || r.agents.some(a=>!a || !String(a.id ?? '').trim()))
+      throw new ProviderError(502,'incompatible','Invalid agent list. Existing desks were kept.');
+    const listed = r.agents;
     const owner = c.scope === 'account' ? c.ownerId : null;
     const mine = this.agents.list().filter(a => a.connectionId === c.id && isProviderKey(a.key));
     const seen = new Set(), role = `${m.label} agent`;   // (its job in the city: "OpenClaw agent at …"; its owner may change it)
@@ -222,7 +238,7 @@ export class AgentProviders {
   view(P, c) {
     const v = this.connections.view(P, c);
     const m = this.manifestOf(c);
-    v.capabilities = { ...m.capabilities };
+    v.capabilities = connectionCaps(c, m);
     v.agents = this.agents.list().filter(a => a.connectionId === c.id && isProviderKey(a.key) && a.enabled)
       .map(a => ({ id: a.id, name: a.name, emoji: a.emoji, nativeId: a.nativeId, level: this.agents.level(P, a) })).filter(a => a.level);
     return v;
@@ -251,6 +267,8 @@ export class AgentProviders {
   async menu(P, id, method, params, actor = null) {
     const c = this.connections.need(P, id, 'manage');
     const m = this.manifestOf(c);
+    if (c.enabled === false && m?.verifyReconnect)
+      throw new ProviderError(409, 'disabled', 'Switch this provider on before using its controls.');
     if (!this.isLive(c) || !m.menu) throw new ProviderError(400, 'no_menu', 'This provider has no sub-menu');
     if (typeof method !== 'string' || !/^[a-z][A-Za-z0-9.]{1,80}$/.test(method)) throw new ProviderError(400, 'bad_request', 'Which call?');
     if (params !== undefined && params !== null && (typeof params !== 'object' || Array.isArray(params))) throw new ProviderError(400, 'bad_request', 'Bad parameters');
@@ -349,6 +367,12 @@ export class AgentProviders {
    */
   async remove(P, id, actor = null) {
     const c = this.connections.need(P, id, 'manage');
+    // No remote pairing to revoke: remove locally in one synchronous step.
+    // The change listener closes the adapter after the busy check.
+    if (this.manifestOf(c)?.verifyReconnect) {
+      this.connections.remove(P,c.id,actor);
+      return {removed:c.id,unpaired:false};
+    }
     let unpaired = false;
     if (this.isLive(c) && this.kinds.has(c.id)) {
       const r = await this.call(c.kind, 'forget', { connectionId: String(c.id) }, { timeoutMs: 8000 }).catch(() => null);

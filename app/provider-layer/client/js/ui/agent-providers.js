@@ -91,6 +91,35 @@ function hapiRecheck(n) {
     getJSON('/api/office/hermes-api').then(x => { D.hapi = hapiRows(x); if (W) paint(); hapiRecheck(n + 1); }, () => hapiRecheck(n + 1));
   }, Math.min(8000, Math.round(1200 * 1.5 ** n)));
 }
+// The first status frame can beat the save response or be missed during a socket
+// reconnect. Re-read the selected row for a bounded time; never retry sign-in,
+// change the selected desk, or replace a newer status or an unfinished form.
+const watching = new WeakSet();
+function followConnection(p) {
+  const win = W, status = p.status;
+  const pending = q => stateOf(q) === 'connecting' || (stateOf(q) === 'connected' && !q.agents?.length);
+  if (!pending(p) || watching.has(p)) return;
+  const current = () => W === win && win.view === 'provider' && win.sel === p.id &&
+    p.status === status && D.providers.includes(p) && may();
+  watching.add(p);
+  async function read(n) {
+    if (!current() || n >= 9) { watching.delete(p); return; }
+    try {
+      const r = await getJSON('/api/agent-providers');
+      if (!current()) { watching.delete(p); return; }
+      const row = r.providers?.find(x => x.id === p.id && x.kind === p.kind);
+      if (row && (stateOf(row) !== stateOf(p) || !pending(row)) &&
+          !(status?.checkedAt && row.status?.checkedAt < status.checkedAt)) {
+        D.providers[D.providers.indexOf(p)] = row;
+        watching.delete(p);
+        paintDot(); paint();
+        return;
+      }
+    } catch { /* a transient read failure isn't a failed handshake */ }
+    setTimeout(() => read(n + 1), Math.min(5000, 700 * 1.5 ** n));
+  }
+  setTimeout(() => read(0), 500);
+}
 function onFrame(m) {
   const p = D.providers.find(x => x.id === m.id);
   if (!p) { if (may()) load().then(() => { paintDot(); paint(); }, () => {}); return; }
@@ -289,6 +318,7 @@ function paint() {
   const p = D.providers.find(x => x.id === W.sel);
   if (!p) { W.view = 'add'; paintForm(pane); return; }
   const k = D.kinds.find(x => x.id === p.kind);
+  if (k?.verifyReconnect) followConnection(p);
   const menu = k && k.menu && p.level === 'manage' && stateOf(p) === 'connected' ? k.menu : null;
   if (!menu && W.tab !== 'connection') W.tab = 'connection';
   // (the sub-menu's own page is drawn by its module, and kept while the provider's state changes under it)
@@ -348,8 +378,10 @@ function ctxFor(p) {
   };
   return {
     call,
-    access: p.config?.access === 'chat' ? 'chat' : 'full',
-    defaults: p.kind === 'agent-zero' ? { profile: p.config?.profile, project: p.config?.project, lifetime: p.config?.lifetime } : undefined,
+    access: ['letta','paperclip','nanobot'].includes(p.kind) ? (p.config?.access === 'full' ? 'full' : 'chat')
+      : p.config?.access === 'chat' ? 'chat' : 'full',
+    defaults: p.kind === 'agent-zero' ? { profile: p.config?.profile, project: p.config?.project, lifetime: p.config?.lifetime, enhanced: p.config?.enhanced || 'off' }
+      : ['letta','paperclip'].includes(p.kind) ? {agentId:p.config?.agentId || ''} : undefined,
     gateway: p.status?.gateway, connectionLabel: p.label,
     navigate: tab => { if (W?.sel === p.id) W.el.querySelector(`.ap-tabs [data-tab="${tab}"]`)?.click(); },
     confirm: opts => W?.sel === p.id ? confirmChange(opts) : Promise.resolve(false),
@@ -460,7 +492,7 @@ function hapiHtml(q) {
 // Setup prerequisites, not promises of provider capabilities or workspace access.
 const nativeSetup = {
   nanobot: ['Enable the WebUI and its authenticated WebSocket. Use the address reachable from the office server, not your browser’s localhost. Keep the default client ID unless your gateway restricts it.',
-    'Supported documents and images (4 × 6 MiB) plus one video up to 20 MiB. No ZIP or 3D files.'],
+    'Supported documents, images and video. See Assistant for this gateway’s limits. No ZIP or 3D files.'],
   'agent-zero': ['Start Agent Zero, then copy the API key from Settings → External Services. You can leave profile and project blank. The chat lifetime also applies when you resume a chat.',
     'Up to 24 MiB combined per message.'],
   letta: ['For Letta Cloud, keep the server address and enter your project key. Add one agent ID or leave it blank to list the agents available to that key.',
@@ -468,6 +500,16 @@ const nativeSetup = {
   paperclip: ['Use a board operator key and the company UUID. Grant access to agents, chats, comments and run details. Managers use the same board conversations.',
     'Up to ten nonempty files, each under 10 MiB. Requires attachment access.'],
 };
+function deskControls(kind,cfg) {
+  const manage = cfg?.access === 'full';
+  switch (kind) {
+    case 'nanobot': return 'Live replies, chat presets and Stop. ' + (manage ? 'Gateway settings apply to everyone.' : 'Edit the connection to manage the gateway.');
+    case 'agent-zero': return cfg?.enhanced === 'on' ? 'Enhanced: live reply snapshots, saved presets and Stop for this turn.' : 'Standard API: existing chat progress only. First-turn updates, presets and Stop need the Agent Zero extension.';
+    case 'letta': return 'Live replies and per-message model choice. ' + (manage ? 'If supported, Stop affects every run in the conversation.' : 'Edit the connection to enable approvals, Stop and management.');
+    case 'paperclip': return 'Live drafts where the runner shares reply text; otherwise live status. The board confirms the final reply. Stop targets the linked run. ' + (manage ? 'Changing a model affects the entire agent.' : 'Edit the connection to manage agents and tasks.');
+    default: return '';
+  }
+}
 function providerHtml(p) {
   const k = D.kinds.find(x => x.id === p.kind) || { label: p.kind };
   const s = stateOf(p), st = p.status || {}, mgr = p.level === 'manage';
@@ -495,6 +537,7 @@ function providerHtml(p) {
       <button type="button" class="btn small ap-toggle">${p.enabled ? 'Switch off' : 'Switch on'}</button><button type="button" class="btn small danger ap-remove">Remove</button></div>` : ''}</div>
     ${card}
     ${mgr && k.verifyReconnect && s === 'connected' && st.action === 'test' && st.ok ? '<p role="status" class="hint ap-tested">Connection test passed. No message was sent.</p>' : ''}
+    ${mgr && nativeSetup[k.id] && s === 'connected' ? `<p class="hint"><b>Chat controls:</b> ${esc(deskControls(k.id,cfg))}</p>` : ''}
     ${mgr && nativeSetup[k.id] ? `<p class="hint"><b>Files:</b> ${esc(nativeSetup[k.id][1])}</p>` : ''}
     <h4 class="ap-h">Agents</h4>${agents}
     ${mgr && s === 'connected' && p.capabilities?.agents ? '<div class="row"><button type="button" class="btn small ap-sync">List its agents again</button></div>' : ''}

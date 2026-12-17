@@ -5,7 +5,9 @@ import { randomUUID } from 'node:crypto';
 import { dropName, fileEcho, nativeBytes } from '../file-drop.js';
 import { fail } from '../remote.js';
 
-export const validContext = id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id);
+import * as native from './native.js';
+const {validContext} = native;
+export {validContext};
 const missing = () => fail('not_found', 'This Agent Zero context is unavailable or expired. Check its ID or start a new chat.');
 const busy = () => fail('busy', 'Agent Zero is already working in this chat. Wait for it to finish.');
 const unavailable = () => fail('unavailable', 'Agent Zero did not confirm this chat. Check the connection and try again.');
@@ -100,20 +102,45 @@ export class ZeroChat {
       });
     } catch (err) {
       if (err?.status === 404) throw missing();
+      if (err?.status === 401 || err?.status === 403) throw fail(err.status===401?'unauthorized':'forbidden',refusal(err));
+      if (err?.status === 429) throw fail('rate_limit',refusal(err));
       throw unavailable();
     }
     if (signal.aborted || data?.context_id !== key || !Array.isArray(data.log?.items) ||
         typeof data.log.progress_active !== 'boolean') throw unavailable();
+    const {items, start_position:start, total_items:total} = data.log;
+    // v2.16 api_log_get slices the update journal at a row offset. Live edits
+    // can put old rows in the requested tail. Reconstruct it using LogItem.no,
+    // never an update array position, before checking a turn or file receipt.
+    if (items.some(row => row?.no != null)) {
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(total) || start < 0 ||
+          start !== Math.max(0,total-length) || total < start ||
+          items.some(row => !Number.isSafeInteger(row?.no) || row.no < 0 || row.no >= total))
+        throw unavailable();
+      const ordered = items.filter(row => row.no >= start).sort((a,b) => a.no-b.no);
+      if (ordered.length !== total-start || ordered.some((row,i) => row.no !== start+i))
+        throw unavailable();
+      return {...data.log, items:ordered, returned_items:ordered.length};
+    }
     return data.log;
   }
 
+  models(p) { return native.models(this.link,p); }
+  patchSession(p) { return native.patchSession(this.link,p); }
+  stop(p) { return native.stop(this,p); }
+
   async sessions({ sessionKey: key }) {
+    if (native.enhanced(this.link)) {
+      if (!key) return native.list(this.link);
+      return {sessions:[(await native.details(this.link,key)).context]};
+    }
     if (!key) return { sessions: [] }; // the external API cannot enumerate contexts
     const log = await this.log(key, 1);
     return { sessions: [{ key, title: 'Agent Zero · ' + key, running: this.current.has(key) || log.progress_active }] };
   }
 
   async history({ sessionKey: key }) {
+    const details = native.enhanced(this.link) ? await native.details(this.link,key) : null;
     const log = await this.log(key, 1000);
     // Never surface internal agent thoughts, subordinate replies, tool args, environment
     // or raw log metadata. The endpoint is a tail, not a cursor-based chat archive.
@@ -132,7 +159,8 @@ export class ZeroChat {
     }
     // For a partial tail, let the office merge its mirror rather than hiding older messages.
     return { messages, authoritative: log.start_position === 0 && log.total_items === log.items.length,
-      running: this.current.has(key) || log.progress_active };
+      ...(details ? {session:{model:details.selected},usage:details.usage} : {}),
+      running: this.current.has(key) || (details ? details.context.running : log.progress_active) };
   }
 
   async run(p) {
@@ -151,17 +179,23 @@ export class ZeroChat {
       const files = await encode(attachments);
       // A0 treats messages to an active agent as interventions. Check just before
       // posting; its public API does not provide an atomic idle-only submission.
-      if (key && (await this.log(key, 1)).progress_active) throw busy();
+      if (key && !native.enhanced(this.link)) {
+        const prior = await this.log(key,1);
+        if (prior.progress_active) throw busy();
+        run.cursor = prior.total_items;
+        run.guid = prior.guid;
+      }
       if (this.controller.signal.aborted || Date.now() - run.at > (files.length ? 125000 : 20000))
         throw unavailable();
       const { lifetime = 24, profile, project } = this.link.config;
       const body = { message: input.trim() ? input : filePrompt, lifetime_hours: Number(lifetime),
         ...(key ? { context_id: key } : { ...(profile ? { agent_profile: profile } : {}), ...(project ? { project_name: project } : {}) }),
         ...(files.length ? { attachments: files } : {}) };
+      if (native.enhanced(this.link)) await native.start(this,run,body,p.model);
       this.link.emit({ ...run.base, type: 'run.start', input });
       run.started = true;
       void this.submit(run, body);
-      return { runId };
+      return { runId, ...(run.ticket ? {sessionKey:run.key} : {}) };
     } catch (err) {
       this.drop(run);
       throw err;
@@ -172,9 +206,12 @@ export class ZeroChat {
     const message = body.message;
     const names = body.attachments?.map(a => a.filename);
     try {
-      const response = await this.link.request('/api_message', {
+      if (!run.ticket && run.key && run.guid && Number.isSafeInteger(run.cursor))
+        this.watch(run, message, names || []);
+      const response = run.ticket ? await native.follow(this,run) : await this.link.request('/api_message', {
         method: 'POST', body, timeoutMs: 15 * 60 * 1000, signal: this.controller.signal,
       });
+      if (this.runs.get(run.base.runId) !== run) return;
       const key = response?.context_id;
       if (!validContext(key) || (run.key && key !== run.key) ||
           typeof response.response !== 'string' || !response.response.trim()) throw unavailable();
@@ -192,13 +229,50 @@ export class ZeroChat {
       }
       this.end(run, result);
     } catch (err) {
-      const refused = refusal(err);
+      // Once a turn is accepted, even a 404 is a lost observation, never a refusal.
+      const refused = !run.ticket && refusal(err);
       this.end(run, { status: 'error', ...(refused ? { refused:true, error:refused } :
         { error:'No confirmed reply. ' + (run.key ? interrupted : recover) }) });
     }
   }
 
+  // Standard External API: an existing context exposes incremental LogItems.
+  // Only a user item immediately at the captured offset can anchor this turn.
+  // If anything is ambiguous rely solely on api_message's definitive result.
+  watch(run,message,names) {
+    const alive = () => this.runs.get(run.base.runId) === run && !run.answered;
+    let failures = 0;
+    const poll = async () => {
+      if (!alive()) return;
+      let log;
+      try {
+        log = await this.log(run.key,100);
+        failures = 0;
+      } catch (error) {
+        // Retry only a transient read, never the original message.
+        if (alive() && error.code === 'unavailable' && ++failures <= 2) schedule();
+        return;
+      }
+      if (!alive() || log?.guid !== run.guid || !Number.isSafeInteger(log.start_position) ||
+          log.start_position > run.cursor) return;
+      const [first,...tail] = log.items.slice(run.cursor - log.start_position);
+      if (first) {
+        if (first.type !== 'user' || (first.agentno != null && first.agentno !== 0) || !first.id || (run.marker && first.id !== run.marker) ||
+            first.content !== logContent(message) || JSON.stringify(first.kvps?.attachments)!==JSON.stringify(names) ||
+            tail.some(row=>row?.type==='user')) return;
+        run.marker = first.id;
+        const last = tail.at(-1);
+        const partial = tail.findLast(x=>x?.type==='response' && x.agentno===0);
+        if (last) native.preview(this,run,last.agentno ? 'subagent' : last.type,partial?.content);
+      }
+      schedule();
+    };
+    const schedule = () => { run.timer = setTimeout(() => poll().catch(()=>{}),800); };
+    schedule();
+  }
+
   drop(run) {
+    clearTimeout(run.timer);
     if (run.key) this.current.delete(run.key);
     this.runs.delete(run.base.runId);
   }

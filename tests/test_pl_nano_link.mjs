@@ -80,6 +80,10 @@ test('nanobot: native session and model views exclude credentials, unrelated cha
   await assert.rejects(menu(link,'gateway.stop'),{code:'unsupported'});
   assert.equal(frames.length,0);
   assert.deepEqual(notices.find(n=>n.type==='agent.activity').keys,['one']);
+  link.activity([{key:'websocket:one',queued:true,recovery:true},{key:'sms:private',running:true}]);
+  const [queued]=await sessions(link);
+  assert(queued.queued && queued.recovery && !queued.running);
+  assert(!notices.at(-1).active && !JSON.stringify(notices).includes('sms:private'));
   link.stop();
   assert.deepEqual(notices.at(-1).keys,[]);
   assert(!JSON.stringify(notices).includes('socket-'));
@@ -155,4 +159,98 @@ test('overview exposes only typed native defaults to management; fallback order 
       'concurrentSubagents','shell','workspaceRestriction','mcpServers']) assert.equal(reply.settings[k],null,k);
     assert(!JSON.stringify(reply).includes(secret));
   }
+});
+
+test('nanobot: review tickets bind channel decisions to socket, identity, expiry and verified native receipt',async()=>{
+  const row={code:'TEST-Z123',channel:'lab',sender_id:'alice',created_at_ms:Date.now(),expires_at_ms:Date.now()+120000};
+  let requests=[row], receipt={}, posted=0,removed=false;
+  const link={config:{access:'chat'},readyFrame:{},read:async path=>{
+    assert.equal(path,'/api/settings/pairing');
+    return {requests};
+  },mutate:async(op,payload)=>{
+    assert.equal(op,'settings.pairing.approve');
+    assert.deepEqual(payload,{code:row.code});
+    posted++;
+    if (removed) requests=[];
+    return {last_action:receipt,requests:[]};
+  }};
+  const list=()=>menu(link,'pairing.list');
+  const decide=body=>menu(link,'pairing.resolve',body);
+  await assert.rejects(list(),{code:'forbidden'});
+  await assert.rejects(decide({}),{code:'forbidden'});
+  link.config.access='full';
+  const first=await list();
+  assert(!JSON.stringify(first).includes(row.code));
+  const params={action:'approve',confirmed:true,review:first.requests[0].review};
+  await assert.rejects(decide({...params,action:'allow-always'}),{code:'bad_request'});
+  await assert.rejects(decide({...params,confirmed:false}),{code:'bad_request'});
+  for (const patch of [{channel:'other'},{sender_id:'bob'},{code:'TEST-ABCD'},{expires_at_ms:Date.now()-1}]) {
+    requests=[{...row,...patch}];
+    await assert.rejects(decide(params));
+  }
+  requests=[row,row];
+  await assert.rejects(list(),{code:'incompatible'});
+  requests=[row,{...row,code:'TEST-AAAA',sender_id:'sender-'+row.code}];
+  await assert.rejects(list(),{code:'incompatible'});
+  requests=[row];
+  link.readyFrame={};
+  await assert.rejects(decide(params),{code:'conflict'});
+  assert.equal(posted,0);
+  params.review=(await list()).requests[0].review;
+  const success={ok:true,action:'approve',sender_id:'alice',channel:'lab',code:row.code};
+  for (const patch of [{ok:false},{channel:'wrong'},{sender_id:'wrong'},{action:'deny'},{code:'TEST-ABCD'},{}]) {
+    receipt={...success,...patch};
+    await assert.rejects(decide(params),{code:'unconfirmed'});
+  }
+  removed=true;
+  assert.deepEqual(await decide(params),{ok:true,action:'approve'});
+  await assert.rejects(decide(params),{code:'conflict'});
+  assert.equal(posted,7);
+});
+
+test('nanobot: manager-only recovery of the exact reviewed chat with receipt and fresh state',async()=>{
+  const key='demo',row={key:'websocket:'+key,archived:false};
+  const state={status:'awaiting_user',recovery_id:'1'.repeat(32),reason:'tool_state_unknown',attempts:0};
+  row.recovery_state=state;
+  let next=null,posts=0;
+  const link={config:{access:'chat'},chat:{current:new Map()},readyFrame:{},read:async path=>{
+    assert.equal(path,'/api/sessions');
+    return {sessions:[row]};
+  },mutate:async(action,p)=>{
+    posts++;
+    assert.deepEqual(p,{chat_id:key,recovery_id:state.recovery_id});
+    const receipt={...state,...(action==='recovery.continue' ? {status:'resuming',reason:'user_confirmed',attempts:1}
+      : {status:'recovered',reason:'dismissed'})};
+    if (next) row.recovery_state={...receipt,...next};
+    return receipt;
+  }};
+  const view=async()=>(await menu(link,'sessions')).sessions[0];
+  const decide=(params,method='recovery.continue')=>menu(link,method,{key,confirmed:true,...params});
+  assert(!(await view()).interruption);
+  await assert.rejects(decide({}),{code:'forbidden'});
+  link.config.access='full';
+  assert(!JSON.stringify(await view()).includes(state.recovery_id));
+  const {review,uncertainTools}= (await view()).interruption;
+  assert(uncertainTools);
+  for(const patch of [{status:'recovered'},{recovery_id:'2'.repeat(32)},{attempts:1},{can_continue:false}]) {
+    row.recovery_state={...state,...patch};
+    await assert.rejects(decide({review}),{code:'conflict'});
+  }
+  const noResume=(await view()).interruption.review;
+  await assert.rejects(decide({review:noResume}),{code:'conflict'});
+  row.recovery_state=state;
+  link.chat.current.set(key,true);
+  await assert.rejects(decide({review}),{code:'conflict'});
+  link.chat.current.clear();
+  assert.equal(posts,0);
+  await assert.rejects(decide({review}),{code:'unconfirmed'});
+  next={status:'failed'};
+  await assert.rejects(decide({review}),{code:'unconfirmed'});
+  row.recovery_state=state;
+  next={};
+  assert.deepEqual(await decide({review}),{ok:true,action:'recovery.continue'});
+  await assert.rejects(decide({review}),{code:'conflict'});
+  row.recovery_state={...state,can_continue:false};
+  assert.deepEqual(await decide({review:noResume},'recovery.dismiss'),{ok:true,action:'recovery.dismiss'});
+  assert.equal(posts,4);
 });

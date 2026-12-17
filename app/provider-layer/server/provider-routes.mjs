@@ -107,7 +107,7 @@ export function addProviderRoutes(router, d) {
   router.add({ method: 'POST', path: '/api/chat-sessions/delete', cap: 'chat.use', handler: ({ P, body }) => chatCall(() => d.chat.deleteSession(P, body.agent, need(body.session, 'session'), body.observed, body.hide === true, !!P.session && Date.now() - P.session.authAt <= LIMITS.reauthMs)) });
   router.add({ method: 'POST', path: '/api/providers/runs', cap: 'chat.use', handler: ({ P, body }) => chatCall(() => d.chat.startRun(P, body)) });
   router.add({ method: 'GET', path: '/api/providers/runs/events', cap: 'chat.use', handler: ({ P, url }) => chatCall(() => d.chat.events(P, url.searchParams.get('run') || '', qnum(url, 'since') || 0)) });
-  router.add({ method: 'POST', path: '/api/providers/interrupt', cap: 'chat.use', handler: ({ P, body }) => chatCall(() => d.chat.stop(P, body.run)) });
+  router.add({ method: 'POST', path: '/api/providers/interrupt', cap: 'chat.use', handler: ({ P, body }) => chatCall(() => d.chat.stop(P, body.run, body.confirmConversation === true)) });
   router.add({ method: 'POST', path: '/api/providers/approvals', cap: 'chat.use', handler: ({ P, body }) => chatCall(() => d.chat.approve(P, body.run, body.approval, body.approved, body.decision ?? null)) });
   // live activity in an open provider session (Agent Providers): watched while the chat is open
   // the media of a provider's answers (Agent Providers: an agent's images, video, audio): only at an address this server

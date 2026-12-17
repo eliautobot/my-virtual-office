@@ -42,6 +42,14 @@ test('No implicit board login, agent identity, foreign company, paused send, or 
     for (const op of ['run','history','sessions','menu'])
       await assert.rejects(adapter[op]({...p,agentKey:other,method:'chat.inspect',params:{agentId:other}}),{code:'not_found'});
     await assert.rejects(adapter.run({...p,agentKey:agentId,runId:'test',input:'do not start'}),{code:'unavailable'});
+    team[0].status='idle';
+    for (const [lifecycleState,lifecycleHolds] of [['preparing',[]],['ready',[{reason:other}]]]) {
+      Object.assign(team[0],{lifecycleState,lifecycleHolds});
+      const projection=await adapter.menu({...p,method:'team.list'});
+      assert.equal(projection.agents[0].lifecycleState,lifecycleState);
+      assert(!JSON.stringify(projection).includes(other));
+      await assert.rejects(adapter.run({...p,agentKey:agentId,runId:'test',input:'do not start'}),{code:'unavailable'});
+    }
     assert(requests.every(([method])=>method==='GET'));
     assert.equal((await adapter.test({...p,config:{...p.config,companyId:'../wrong'}})).ok,false);
   } finally { await adapter.shutdown();server.close(); }

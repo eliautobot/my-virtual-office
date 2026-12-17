@@ -2,7 +2,7 @@
 // NANOBOT_PYTHON=/path/to/venv/bin/python node tests/test_pl_nano_lab.mjs (nanobot-ai==0.5.1).
 // Real office proxy, helper and native WebUI gateway. No user config, provider credentials or outside calls.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -79,6 +79,28 @@ try {
   assert.deepEqual(p.agents.map(a => a.nativeId), ['main']);
   const agent = p.agents[0].id;
   const menu = (method, params = {}, status) => call('agent-providers/call', { id, method, params }, status);
+  // Create two synthetic DM requests in the disposable gateway's own store.
+  // Exercise nanobot's real WebUI read, authenticated mutations and persisted result.
+  function pairingFixture(script) {
+    return execFileSync(resolve(process.env.NANOBOT_PYTHON),['-I','-B','-c',`
+from pathlib import Path
+from nanobot.config.paths import get_data_dir
+from nanobot.pairing.store import generate_code, list_pending, is_approved
+root=Path.cwd()
+assert root.name.startswith("office-nanobot-") and root==Path.home() and get_data_dir().resolve().is_relative_to(root)
+${script}`], {cwd:nano.home,env:{HOME:nano.home,TMPDIR:nano.home,PATH:process.env.PATH,LOGURU_LEVEL:'ERROR'},encoding:'utf8'}).trim();
+  }
+  const codes=pairingFixture('for who in ["lab-one","lab-two"]: print(generate_code("lab",who))').split('\n');
+  const pairing=await menu('pairing.list');
+  assert.equal(pairing.requests.length,2);
+  assert(codes.length===2 && codes.every(c=>c && !JSON.stringify(pairing).includes(c)));
+  for (const [sender,action] of [['lab-one','approve'],['lab-two','deny']]) {
+    const {review}=pairing.requests.find(r=>r.channel==='lab' && r.sender===sender);
+    assert.deepEqual(await menu('pairing.resolve',{review,action,confirmed:true}),{ok:true,action});
+  }
+  assert.deepEqual(await menu('pairing.list'),{requests:[]});
+  pairingFixture('assert not list_pending() and is_approved("lab","lab-one") and not is_approved("lab","lab-two")');
+  console.log('PASS confirmed DM pairing decisions; no pairing codes exposed to office clients');
   const overview = await menu('overview');
   assert(overview.uploads && overview.models.some(m => m.id === 'fast'));
   const s = overview.settings;
@@ -90,6 +112,27 @@ try {
   for (const key of ['supportsImages','imageFallback','shell','web']) assert.equal(typeof s[key], 'boolean', key);
   for (const key of ['toolIterations','concurrentSubagents']) assert(Number.isInteger(s[key]), key);
   assert(!JSON.stringify(overview).includes(secret));
+  const readSection=async key=>(await menu('settings.read')).sections.find(x=>x.key===key);
+  const save=async (s,values)=>assert((await menu('settings.update',{key:s.key,revision:s.revision,values})).ok);
+  const rt=await readSection('runtime');
+  const path='agents.defaults.max_tool_iterations';
+  const prior=rt.fields.find(f=>f.id===path).value;
+  await save(rt,{[path]:prior+1});
+  const next=await readSection('runtime');
+  assert.equal(next.fields.find(f=>f.id===path).value,prior+1);
+  await save(next,{[path]:prior});
+  await save(await readSection('order'),{order:['fast','primary']});
+  await save(await readSection('order'),{order:['primary','fast']});
+  await save(await readSection('model:primary'),{temperature:0.7,supports_images:false});
+  await save(await readSection('model:primary'),{temperature:0.25,supports_images:true});
+  await save(await readSection('create'),{name:'other',provider:'custom',model:'lab-other'});
+  await save(await readSection('search'),{max_results:6});
+  await save(await readSection('image'),{max_images_per_turn:2});
+  await save(await readSection('audio'),{max_duration_sec:60});
+  const integrations=await menu('integrations.list');
+  assert(integrations.mcp.length && integrations.channels.length && integrations.usage.total===0);
+  assert((await menu('jobs.list')).jobs.every(j=>j.locked));
+  console.log('PASS native management writes, read-back, services, usage and protected jobs');
   const skill = (await menu('skills')).skills.find(s => s.toggle && s.available);
   assert(skill);
   for (const enabled of [!skill.enabled, skill.enabled]) {
@@ -122,6 +165,11 @@ try {
   const chats = async () => (await menu('sessions')).sessions;
   const [chat] = await chats();
   assert.equal(chat.model, 'fast');
+  await call('chat-sessions/prefs', {agent, session, model:null});
+  assert([null,'default','primary'].includes((await chats())[0].model));
+  await call('chat-sessions/prefs', {agent, session, model:'fast'});
+  assert.equal((await chats())[0].model,'fast');
+  console.log('PASS native chat preset reset and reselection');
   const bytes = Buffer.from('File contents ' + randomUUID());
   const {attachment} = await call('chat/attachments?name=sample.txt', bytes);
   const sent = await send('verify', {attachments:[attachment.id]});
@@ -137,6 +185,20 @@ try {
   await finish(hold, 'stopped');
   console.log('PASS native stream, history, verified file handoff and cancellation');
 
+  const tasks='providers/tasks', qs='?agent='+agent+'&session='+session;
+  const delegation=await send('MVO_DELEGATE');
+  const task=await until(async()=>(await call(tasks+qs)).active.find(t=>t.title==='Desk test'),'task start');
+  assert(task && !task.prompt);
+  const detail=await call(tasks+'/one'+qs+'&task='+task.id);
+  assert.equal(detail.task.prompt,'LAB_HOLD');
+  await call(tasks+qs+'&scope=agent',undefined,400);
+  const stopped=await call(tasks+'/cancel',{agent,session,task:task.id});
+  assert.equal(stopped.cancelled,stopped.task.status==='cancelled');
+  await until(async()=>(await call(tasks+qs)).recent.some(t=>t.id===task.id && t.status==='cancelled'),'confirmed task cancellation');
+  await finish(delegation);
+  const transcript=await call(tasks+'/history'+qs+'&task='+task.id);
+  assert(Array.isArray(transcript.messages));
+  console.log('PASS subagent discovery, exact-task Stop and transcript');
   assert(!JSON.stringify(frames).includes(secret) && !JSON.stringify(frames).includes('nbwt_'));
   socket.close();
   office.proc.stdin.write('restart\n');
@@ -154,6 +216,10 @@ try {
   await call('connections/update', { id, config:{ access:'chat' } });
   await ready();
   assert(!Object.hasOwn(await menu('overview'), 'settings'));
+  await call(tasks+'?agent='+agent+'&session='+restored.id, undefined, 404);
+  await menu('pairing.list',{},403);
+  for (const action of ['pairing.resolve','recovery.continue','recovery.dismiss'])
+    await menu(action,{confirmed:true},403);
   await menu('skill.toggle', { name:skill.name, enabled:!skill.enabled }, 403);
   await call('agent-providers/remove', { id });
   assert(!(await list()).providers.some(p => p.id === id));

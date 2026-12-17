@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { rememberText } from '../../chat/reply-text.js';
 import { fail } from './transport.js';
-import { validateFiles, uploadFiles } from './files.js';
+import { validateFiles, uploadFiles, ingress } from './files.js';
 
 const str = v => typeof v === 'string' ? v : '';
 const count = n => Number.isSafeInteger(n) && n >= 0;
@@ -55,14 +55,15 @@ export class NanoChat {
   }
   async run(p) {
     const input = str(p.input), files = p.attachments ?? [];
-    validateFiles(files);
+    const policy = ingress(this.link.limits);
+    validateFiles(files, this.link.limits);
     if (!input.trim() && !files.length) throw fail('bad_request', 'Write something to send.');
     // Slash commands run on the gateway rather than the model and include pairing and restart.
     if (/^[\s\x1c-\x1f\x85]*\//u.test(input))
       throw fail('bad_request', 'Use nanobot directly for slash commands. Start an ordinary message with text.');
     const body = compose(input, p.project);
-    if (!body.content.isWellFormed() || Buffer.byteLength(body.content) > 65536)
-      throw fail('too_large', 'nanobot accepts 64 KiB of text including project instructions.');
+    if (!body.content.isWellFormed() || Buffer.byteLength(body.content) > policy.text)
+      throw fail('too_large', `nanobot accepts ${policy.text} bytes of text including project instructions.`);
     const runId = str(p.runId);
     const existing = p.sessionKey && p.sessionKey !== '@new' ? p.sessionKey : null;
     if (!runId || this.runs.has(runId) || this.current.has(existing)) throw busy();
@@ -88,12 +89,15 @@ export class NanoChat {
       check();
       if (Date.now() - r.at > (files.length ? 125000 : 20000))
         throw fail('timeout', 'Preparing the nanobot chat took too long. The message was not sent.');
+      const envelope = { type: 'message', webui: true, chat_id: key, ...body, ...(media.length ? { media } : {}) };
+      if (Buffer.byteLength(JSON.stringify(envelope)) > policy.frame)
+        throw fail('too_large', 'This message exceeds the gateway frame limit. The message was not sent.');
       // This promise covers submission only. Never resubmit a request after a lost acknowledgement.
       const ack = await new Promise((resolve, reject) => {
         r.accept = resolve;
         r.reject = reject;
         r.timer = later(() => reject(uncertain()), 8000);
-        this.link.send({ type: 'message', webui: true, chat_id: key, ...body, ...(media.length ? { media } : {}) });
+        this.link.send(envelope);
       });
       const complete = delivery && (ack.media_urls === undefined ||
         (Array.isArray(ack.media_urls) && ack.media_urls.length === delivery.native));
@@ -172,6 +176,7 @@ export class NanoChat {
         break;
       }
       case 'message':
+        if (f.kind === 'reasoning') break;
         if (Array.isArray(f.tool_events)) for (const t of f.tool_events) this.tool(r, t);
         if (f.kind === 'tool_hint' || f.kind === 'progress') {
           if (text && !f.tool_events?.length) this.emit(r, { type: 'run.status', phase: text.slice(0, 4000) });

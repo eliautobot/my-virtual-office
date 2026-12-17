@@ -1,12 +1,15 @@
 // My Virtual Office. Copyright (c) 2026 My Virtual Office. Licensed under the GNU AGPL-3.0 (see LICENSE).
 // One nanobot gateway is one assistant. Names, presets and chat history belong to that gateway.
+import {manage} from './nanobot-settings.js';
 import { esc } from '../../core/util.js';
 
 export const TABS = Object.freeze([
   { id: 'assistant', label: 'Assistant', icon: '🐈' }, { id: 'chats', label: 'Chats', icon: '💬' },
   { id: 'models', label: 'Models', icon: '🧠' }, { id: 'skills', label: 'Skills', icon: '🧩' },
+  {id:'approvals',label:'Approvals',icon:'🔐'},
+  {id:'settings',label:'Gateway settings',icon:'⚙'}, {id:'services',label:'Services',icon:'🔌'}, {id:'automations',label:'Automations',icon:'⏱'},
 ]);
-const method = { assistant: 'overview', chats: 'sessions', models: 'overview', skills: 'skills' };
+const method = { assistant: 'overview', chats: 'sessions', models: 'overview', skills: 'skills', approvals:'pairing.list' };
 const button = (action, label, primary = false) =>
   `<button class="btn small${primary ? ' primary' : ''}" type="button" data-action="${action}">${esc(label)}</button>`;
 const tag = (text, on = false) => `<span class="tag${on ? ' set' : ''}">${esc(text)}</span>`;
@@ -27,7 +30,7 @@ function defaults(s) {
     ${fact('Context tokens', tokens(s.contextTokens))}${fact('Max output tokens', tokens(s.outputTokens))}
     ${fact('Temperature', s.temperature)}${fact('Image input', onOff(s.supportsImages))}
     ${fact('Image fallback', s.imageFallback == null ? null : s.imageFallback ? 'Configured' : 'Not configured')}
-    ${hint('Read only. Change defaults in nanobot, then refresh here. A chat can use a different preset.')}
+    ${hint('Change supported defaults in Gateway settings, then refresh here. A chat can use a different preset.')}
   </section>
   <section class="ap-card"><h4>Tools and runtime</h4>
     ${fact('Max tool iterations', s.toolIterations)}${fact('Max concurrent subagents', s.concurrentSubagents)}
@@ -60,6 +63,8 @@ function assistant(d, full) {
       ${fact('Version', d.version || null)}${fact('Client ID', d.clientId || null)}
       ${fact('Streaming', d.streaming == null ? null : d.streaming ? 'On' : 'Off')}
       ${fact('File uploads', d.uploads ? 'Supported' : 'Unavailable')}
+      ${d.uploads && d.limits ? fact('Images and documents', `${d.limits.count} per message · ${d.limits.file.toLocaleString()} bytes each · ${d.limits.total.toLocaleString()} bytes total`) + fact('Video', 'One MP4, MOV or WebM up to 20 MiB') : ''}
+      ${d.limits ? fact('Message text', d.limits.text.toLocaleString()+' bytes including project instructions') : ''}
     </section>
     ${full && d.settings ? defaults(d.settings) : ''}
   </div>${full ? '' : hint('Model defaults, fallback order and tool settings require Chat and management.')}
@@ -71,9 +76,19 @@ function row(tab, item, index, full) {
   if (tab === 'chats') {
     name = title(item);
     status = item.archived ? tag('Archived') : item.running ? tag('Working', true) : '';
-    detail = join(preset(item.model), item.updatedAt && new Date(item.updatedAt).toLocaleString());
+    if (!item.archived && item.queued) status += tag('Queued');
+    if (!item.archived && item.recovery) status += tag('Needs recovery');
+    detail = join(preset(item.model), item.updatedAt && new Date(item.updatedAt).toLocaleString(),
+      !item.archived && item.recovery && (full && item.interruption ?
+        (item.interruption.uncertainTools ? 'Tool outcome unknown. Review the chat before resuming.' :
+          item.interruption.canContinue ? 'Review the interrupted chat before resuming.' : 'No saved context to resume.') :
+        'Check this chat in nanobot before sending again.'));
     if (!item.archived) act = button('open', 'Open');
     else if (full) act = button('restore', 'Restore');
+    if (full && !item.archived && !item.running && item.interruption) {
+      act = '<div class="nb-actions">'+act+(item.interruption.canContinue ? button('continue','Resume') : '')+
+        button('dismiss','Dismiss')+'</div>';
+    }
   } else if (tab === 'skills') {
     name = item.name;
     status = tag(item.enabled ? 'Enabled' : 'Disabled', item.enabled) + (item.available ? '' : tag('Unavailable'));
@@ -122,32 +137,77 @@ function list(tab, items, full, root) {
   filter();
 }
 
+function approvals(items) {
+  return hint('Channel pairing grants a sender ongoing access to this gateway. Verify the exact account independently. These are not individual tool approvals.')+
+    (items.length ? items.map((item,i)=>`<section class="ap-card" data-index="${i}">
+      <h4>Pending channel request</h4>
+      ${fact('Channel',item.channel)}${fact('Sender ID',item.sender)}
+      ${fact('Requested',new Date(item.created).toLocaleString())}${fact('Expires',new Date(item.expires).toLocaleString())}
+      <div class="nb-actions">${button('deny','Deny')}${button('approve','Approve')}</div>
+    </section>`).join('') : hint('No channel pairing requests returned by nanobot.'));
+}
+
+async function decide(ctx,root,item,action,reload) {
+  const pair = action==='approve'||action==='deny';
+  const grant = action==='approve', resume = action==='continue';
+  const review = pair ? item.review : item.interruption?.review;
+  if (!review || (resume && !item.interruption?.canContinue)) return;
+  if (pair && item.expires<=Date.now()) throw new Error('This request expired. Refresh the list.');
+  const accepted=await ctx.confirm(pair ? {
+    title:grant?'Grant this sender access?':'Deny this pairing request?',danger:grant,yes:grant?'Approve sender':'Deny pairing',
+    rows:[{label:item.channel,from:'Pending',to:grant?'Ongoing access':'Denied'}],
+    details:[{label:'Sender ID',items:[item.sender]},{label:'Expires',items:[new Date(item.expires).toLocaleString()]}],
+    note:grant?'Only approve a sender you have independently verified. They may use this assistant and its tools. Manage revocation in nanobot.':
+      'This removes the request. It does not block future requests.',
+  } : {
+    title:resume?'Resume interrupted work?':'Dismiss recovery?',danger:true,yes:resume?'Resume work':'Dismiss recovery',
+    rows:[{label:title(item),from:'Interrupted',to:resume?'Resume':'Dismissed'}],
+    details:[{label:'Chat ID',items:[item.key]}],
+    note:resume?'Review this chat first. Work may have already run. Resuming can repeat tool actions and incur model charges.':
+      'This clears the recovery prompt without starting work or reversing previous actions.',
+  });
+  if (!accepted || !root.isConnected) return;
+  const method = pair ? 'pairing.resolve' : 'recovery.'+action;
+  const receipt = await ctx.call(method,{review,confirmed:true,...(pair ? {action} : {key:item.key})});
+  if (receipt?.ok!==true || receipt.action!==(pair?action:method))
+    throw new Error('Decision not confirmed. Check nanobot before trying again.');
+  if (!root.isConnected) return;
+  ctx.toast(pair ? (grant?'Sender approved in nanobot.':'Pairing request denied.') :
+    (resume?'nanobot accepted the resume request. Check the chat for results.':'Recovery dismissed.'),'good');
+  await reload();
+}
+
 export async function render(tab, el, ctx) {
   const root = document.createElement('div');
   root.className = 'nb-menu';
   root.innerHTML = '<p role="status" class="hint">Reading nanobot…</p>';
   el.replaceChildren(root);
+  if (['settings','services','automations'].includes(tab)) return manage(tab,root,ctx);
   const reload = () => render(tab, el, ctx);
   // The host only mounts a provider menu for managers. Also enforce this connection’s access setting.
   const full = ctx.access === 'full';
+  if (tab==='approvals' && !full) {
+    root.innerHTML=hint('Choose Chat and management to review channel pairing requests.');
+    return;
+  }
   try {
     const data = await ctx.call(method[tab]);
     if (!root.isConnected) return;
-    const items = tab === 'chats' ? data.sessions : data[tab];
+    const items = tab === 'chats' ? data.sessions : tab==='approvals' ? data.requests : data[tab];
     const heading = tab === 'assistant' ? data.agentName || 'nanobot' : TABS.find(t => t.id === tab).label;
     const intro = {
-      models: 'Choose a preset in the chat window for that conversation. Manage defaults in nanobot.',
+      models: 'Choose a preset in the chat window for that conversation. Manage defaults in Gateway settings.',
       skills: full ? 'Changes apply to this assistant across all chats.' : 'Viewing skills only. Changing skills requires Chat and management.',
       chats: full ? 'Open a nanobot conversation or restore an archived chat.' : 'Restoring archived chats requires Chat and management.',
     };
     root.innerHTML = `<div class="nb-heading"><h3>${esc(heading)}</h3>
-      ${tab !== 'skills' ? button('chat', 'Open chat', true) : ''}${button('refresh', 'Refresh')}</div>` +
-      (tab === 'assistant' ? assistant(data, full) : hint(intro[tab]) +
+      ${tab !== 'skills' && tab!=='approvals' ? button('chat', 'Open chat', true) : ''}${button('refresh', 'Refresh')}</div>` +
+      (tab === 'assistant' ? assistant(data, full) : tab==='approvals' ? approvals(items) : hint(intro[tab]) +
       (tab === 'models' && full && data.settings ? modelOrder(data) : '') +
       `<div class="nb-filter"><input class="input" type="search" placeholder="Search ${tab}" aria-label="Search ${tab}">
         <select class="input" aria-label="Filter ${tab}"></select><small role="status"></small></div>
       <div class="op-list"></div>`);
-    if (tab !== 'assistant') list(tab, items, full, root);
+    if (tab !== 'assistant' && tab!=='approvals') list(tab, items, full, root);
     let pending = false;
     root.onclick = async e => {
       const b = e.target.closest('button[data-action]');
@@ -161,6 +221,9 @@ export async function render(tab, el, ctx) {
         if (action === 'chat') return await ctx.openChat('main');
         if (action === 'open' && tab === 'chats' && item?.key && !item.archived) return await ctx.openChat('main', item.key);
         if (!full) return;
+        if (item && ((tab==='approvals' && ['approve','deny'].includes(action)) ||
+            (tab==='chats' && ['continue','dismiss'].includes(action))))
+          return await decide(ctx,root,item,action,reload);
         const restore = action === 'restore' && tab === 'chats' && item?.archived && item.key;
         if (!restore && !(action === 'toggle' && tab === 'skills' && item && switchable(item))) return;
         const yes = restore ? 'Restore' : item.enabled ? 'Disable' : 'Enable';

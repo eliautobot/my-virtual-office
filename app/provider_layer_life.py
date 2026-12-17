@@ -25,6 +25,46 @@ DOWN = frozenset({"offline", "error", "pairing"})
 STATE_KINDS = frozenset({"agent.activity", "provider.status", "provider.disconnected"})
 
 
+NATIVE = frozenset({"nanobot", "agent-zero", "paperclip", "letta"})
+
+# Shared floor: show the observed operation, never arguments, paths, response text or approval details.
+TOOL_PHASE = {name: label for label, names in (
+    ("Reading files", "read_file read_text_file list_dir list_files file_read"),
+    ("Editing files", "write_file edit_file replace_in_file file_write apply_patch"),
+    ("Running commands", "exec terminal shell bash run_command code_execution_tool run_code"),
+    ("Browsing", "web_search web_fetch browser browser_agent search_engine fetch_url"),
+    ("Generating images", "image_generation generate_image image_gen"),
+    ("Reading memory", "memory_search memory_load archival_memory_search conversation_search"),
+    ("Updating memory", "memory_insert memory_replace archival_memory_insert memory_save core_memory_append core_memory_replace"),
+    ("Delegating", "spawn spawn_subagent sessions_spawn call_subordinate"),
+    ("Sending a message", "message send_message sessions_send"),
+    ("Scheduling", "cron scheduler"),
+) for name in names.split()}
+
+
+def public_tool(event):
+    return TOOL_PHASE.get(str(event.get("name") or "").lower(), "Using a tool")
+
+
+def public_phase(event):
+    phase = str(event.get("phase") or "").lower()
+    # Exact structured phases emitted by Paperclip and Agent Zero.
+    for label in ("Preparing workspace", "Restoring session", "Connecting tools", "Starting agent",
+                  "Getting ready", "Starting environment", "Waiting for provider", "Reconnecting",
+                  "Retry scheduled", "Finishing", "Recovery needed", "Waiting for access", "Waiting for answer",
+                  "Running a command", "Editing files", "Reading files", "Browsing the web", "Delegating work",
+                  "Browsing", "Executing code", "Using an MCP tool", "Delegating to a subagent",
+                  "Writing a reply", "Waiting for input", "Paused"):
+        if phase == label.lower():
+            return label
+    for word, label in (("queue", "Queued"), ("waiting", "Waiting for reply"), ("approval", "Waiting for approval"),
+                        ("thinking", "Thinking"), ("starting", "Starting"), ("running", "Running"),
+                        ("upload", "Uploading"), ("tool", "Using a tool"), ("responding", "Responding")):
+        if word in phase:
+            return label
+    return "Working"
+
+
 class LayerLife:
     """Maps one layer's bus events to presence (and hands them to Office Life first)."""
 
@@ -36,11 +76,13 @@ class LayerLife:
         self.lock = threading.Lock()
         self.runs = collections.OrderedDict()     # layer runId -> (status key, kind)
         self.streaming = set()
+        self.thinking = set()
         self.conn_state = {}                      # connectionId -> last state told to presence
         # runs of other channels the layer follows (the floor follows every session agent.activity says works, a page the
         # one it has open): run id -> (status key, kind, connectionId) or None. Presence counts them under the agent's
         # activity ref (below), never as runs of their own: one turn is one run, whichever way the office heard of it.
         self.outside = collections.OrderedDict()
+        self.background_tasks = {}             # last verified native task while a chat also uses the desk
         self.activity = {}                        # presence ref -> (status key, kind, connectionId) of an active agent.activity
         self.by_runs = set()                      # refs only an outside run's events hold (agent.activity not told yet)
         self.sync = None                          # while the bus replays what goes on: {"boot", "seen"}
@@ -120,7 +162,7 @@ class LayerLife:
         if kind in ("provider.status", "provider.disconnected"):
             self._connection(event)
             return
-        if kind not in ("agent.activity", "run.start", "run.delta", "tool.start", "tool.end", "approval.requested",
+        if kind not in ("agent.activity", "run.start", "run.delta", "run.status", "run.progress", "tool.start", "tool.end", "approval.requested",
                         "approval.resolved", "run.end"):
             return
         run = str(event.get("runId") or "")
@@ -145,10 +187,14 @@ class LayerLife:
                 if replay:
                     self.sync["seen"].add(ref)
                 self.activity[ref] = (agent, provider, str(event.get("connectionId") or ""))
-                p.lifecycle_run_started(agent, ref, provider, activity_task(event))
+                title = activity_task(event)
+                if provider in NATIVE:
+                    self.background_tasks[ref] = title
+                p.lifecycle_run_started(agent, ref, provider, title)
             else:
                 self.activity.pop(ref, None)
-                p.lifecycle_run_finished(agent, ref, provider, "completed")
+                self.background_tasks.pop(ref, None)
+                p.lifecycle_run_finished(agent, ref, provider, "interrupted" if event.get("unknown") else "completed")
             return
         if not run:
             return
@@ -165,15 +211,28 @@ class LayerLife:
                     return
             self.runs[run] = who
             while len(self.runs) > RUNS_MAX:
-                self.runs.popitem(last=False)
+                old, _ = self.runs.popitem(last=False)
+                self.thinking.discard(old)
+                self.streaming.discard(old)
             p.lifecycle_run_started(agent, run, provider, "Working")
+        elif kind in ("run.status", "run.progress"):
+            if run in self.runs and provider in NATIVE:
+                self.streaming.discard(run)
+                p.lifecycle_run_started(agent, run, provider, public_phase(event))
         elif kind == "run.delta":
+            if run in self.runs and provider in NATIVE and event.get("thinking") and run not in self.streaming and not event.get("text"):
+                if run not in self.thinking:
+                    self.thinking.add(run)
+                    p.lifecycle_run_started(agent, run, provider, "Thinking")
             if run not in self.streaming and (event.get("text") or event.get("replace")):
                 self.streaming.add(run)
                 p.lifecycle_output_streaming(agent, run, provider)
         elif kind == "tool.start":
+            if provider in NATIVE:
+                self.streaming.discard(run)
+                self.thinking.discard(run)
             p.lifecycle_tool_started(agent, run, str(event.get("toolId") or ""), str(event.get("name") or ""),
-                                     provider, str(event.get("title") or "")[:120])
+                                     provider, public_tool(event) if provider in NATIVE else str(event.get("title") or "")[:120])
         elif kind == "tool.end":
             p.lifecycle_tool_finished(agent, run, str(event.get("toolId") or ""), provider,
                                       "failed" if event.get("ok") is False else "completed")
@@ -184,9 +243,16 @@ class LayerLife:
         elif kind == "run.end":
             self.runs.pop(run, None)
             self.streaming.discard(run)
+            self.thinking.discard(run)
             status = str(event.get("status") or "ok")
             p.lifecycle_run_finished(agent, run, provider, "completed" if status == "ok" else status,
                                      str(event.get("error") or "")[:200])
+
+            # A local answer can finish while a separate native task is still running.
+            if provider in NATIVE and who not in self.runs.values():
+                ref = self._ref(event.get("connectionId"), agent)
+                if ref in self.background_tasks and ref in self.activity:
+                    p.lifecycle_run_started(agent, ref, provider, self.background_tasks[ref])
 
     @staticmethod
     def _ref(cid, agent):
@@ -232,6 +298,7 @@ class LayerLife:
             return
         self.by_runs.discard(ref)
         self.activity.pop(ref, None)
+        self.background_tasks.pop(ref, None)
         self.presence.lifecycle_run_finished(agent, ref, provider, outcome)
 
     def _sync(self, event):
@@ -251,6 +318,7 @@ class LayerLife:
         for run, (agent, kind) in [(r, w) for r, w in self.runs.items() if r not in seen]:
             self.runs.pop(run, None)
             self.streaming.discard(run)
+            self.thinking.discard(run)
             p.lifecycle_run_finished(agent, run, kind, outcome)
         for run in [r for r in self.outside if r not in seen]:
             self.outside.pop(run, None)
@@ -258,6 +326,7 @@ class LayerLife:
             if ref in seen or (ref in self.by_runs and any(w and w[0] == agent and w[2] == cid for w in self.outside.values())):
                 continue
             self.activity.pop(ref, None)
+            self.background_tasks.pop(ref, None)
             self.by_runs.discard(ref)
             p.lifecycle_run_finished(agent, ref, kind, "completed")
 
@@ -282,6 +351,8 @@ class LayerLife:
             for run, (agent, kind) in [(r, w) for r, w in self.runs.items()]:
                 if kind == provider and agent in {self.status_key(o) for o in offices}:
                     self.runs.pop(run, None)
+                    self.streaming.discard(run)
+                    self.thinking.discard(run)
                     self.presence.lifecycle_run_finished(agent, run, kind, "interrupted")
             # (and what its gateway said its agents were doing: nothing is known to run there any more)
             for run, w in list(self.outside.items()):
@@ -290,6 +361,7 @@ class LayerLife:
             for ref, (agent, kind, conn) in list(self.activity.items()):
                 if conn == cid:
                     self.activity.pop(ref, None)
+                    self.background_tasks.pop(ref, None)
                     self.by_runs.discard(ref)
                     self.presence.lifecycle_run_finished(agent, ref, kind, "interrupted")
 

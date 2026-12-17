@@ -5,6 +5,8 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fail, incompatible } from '../remote.js';
+import { decide,detach,showDraft } from './conversation.js';
+import { progress, matches,verifyRequest } from './activity.js';
 import { fileEcho } from '../file-drop.js';
 import { uploadFiles, validateFiles, verifyFiles } from './files.js';
 
@@ -138,6 +140,11 @@ export class PaperChat {
     }
   }
 
+  async approve(args) {
+    const r=this.current.get(args.agentKey);
+    return decide(this,r,args,id=>verifyRequest(this,r,id));
+  }
+
   async reply(r) {
     const {issue,receipt,agentId} = r;
     const rows = await this.comments(issue,'after='+receipt+'&order=asc&limit=100');
@@ -158,10 +165,17 @@ export class PaperChat {
       if (run?.id!==id || run.companyId!==issue.companyId || run.agentId!==agentId) throw incompatible();
       const ctx=run.contextSnapshot;
       if (ctx?.issueId!==issue.id || (ctx.wakeCommentId ?? ctx.commentId)!==receipt) continue;
-      if ((ctx.commentId && ctx.commentId!==receipt) ||
-          (ctx.wakeCommentIds!=null && (!Array.isArray(ctx.wakeCommentIds) ||
-           ctx.wakeCommentIds.some(x=>x!==receipt)))) throw incompatible();
-      if (['queued','running','pending'].includes(run.status)) return null;
+      if (!matches(run,r)) throw incompatible();
+      if (['queued','running','pending','scheduled_retry'].includes(run.status)) {
+        // On legacy boards a published, run-bound agent comment may arrive
+        // before the run completes. It is still a draft until success.
+        if (run.status==='running' && candidates.size===1 && !r.ended &&
+            (!r.remote || r.remote===run.id) && this.link.allowed?.has(agentId)) {
+          r.boardPreview=true;
+          showDraft(this,r,parts.join('\n\n'));
+        }
+        return null;
+      }
       if (run.status!=='succeeded') throw incompatible();
       answers.push(parts.join('\n\n'));
     }
@@ -179,7 +193,16 @@ export class PaperChat {
           if (++failures>2 || !['timeout','unreachable','unavailable','rate_limit'].includes(e.code)) throw e;
         }
         if (r.ended) return;
-        if (text) { this.end(r,{status:'ok',text}); return; }
+        if (text) {
+          r.finishing=true;
+          // Preserve a matching receipt even when the run finishes immediately.
+          // Only already-submitted decisions have a bounded readback to await.
+          const pending=[...(r.requests?.values()||[])].map(p=>p.settled).filter(Boolean);
+          if (pending.length) await Promise.all(pending);
+          this.end(r,{status:'ok',text});
+          return;
+        }
+        if (!failures) void progress(this,r);
         await sleep(this.pollMs*(failures?5:Date.now()-r.at>30000?3:1),null,{signal:this.controller.signal});
       }
     } catch { /* only report safe diagnostics; upstream errors can include private data */ }
@@ -189,6 +212,8 @@ export class PaperChat {
   emit(r,event) { this.link.emit({...r.base,...event}); }
   end(r,result) {
     if (r.ended || !r.started) return;
+    detach(this,r);
+    if (r.draft && result.status!=='ok') showDraft(this,r,'');
     r.ended = true;
     this.current.delete(r.agentId);
     this.emit(r,{type:'run.end',ms:Date.now()-r.at,...result});

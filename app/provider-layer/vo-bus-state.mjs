@@ -6,7 +6,7 @@
 // its state changed again (an agent at work showed idle in the office). A new listener gets, in order:
 //   bus.hello {boot}   (boot: this layer process; a different one means the runs the listener knew are gone)
 //   each connection's last provider.status / provider.disconnected
-//   each agent.activity that is active
+//   each active agent.activity and nonzero agent.helpers count
 //   each open run's run.start (outside ones marked so) and the tool.start of each step still running in it
 //   bus.synced {replayed}   (what the listener knew and was not told again here is over)
 // every replayed event marked replay: true. Bounded; a run with no event for RUN_QUIET_MS is not told again.
@@ -44,10 +44,12 @@ export class BusState {
         }
         return;
       }
+      case 'agent.helpers':
       case 'agent.activity': {
-        const k = `${cid}|${e.agentKey}`;
+        const helpers = e.type === 'agent.helpers';
+        const k = `${cid}|${e.agentKey}` + (helpers ? '|helpers' : '');
         this.activity.delete(k);
-        if (e.active) {
+        if (helpers ? e.children > 0 : e.active) {
           this.activity.set(k, e);
           if (this.activity.size > ACTIVITY_MAX) this.activity.delete(this.activity.keys().next().value);
         }
@@ -57,11 +59,22 @@ export class BusState {
         if (!e.runId) return;
         const was = this.runs.get(e.runId);
         this.runs.delete(e.runId);
-        this.runs.set(e.runId, { start: was ? was.start : e, tools: was ? was.tools : new Map(), at: this.now() });
+        this.runs.set(e.runId, { start: was ? was.start : e, tools: was ? was.tools : new Map(), approvals: was?.approvals || new Map(), at: this.now() });
         if (this.runs.size > RUNS_MAX) this.runs.delete(this.runs.keys().next().value);
         return;
       }
       case 'run.end': { this.runs.delete(e.runId); return; }
+      case 'approval.requested': {
+        const r = this.runs.get(e.runId);
+        if (!r || !e.approvalId || e.kind !== 'letta') return;
+        // Rebuild the indicator after a listener restart, not the private tool inputs.
+        const { type, kind, connectionId, agentKey, runId, approvalId } = e;
+        r.approvals.set(approvalId,{ type, kind, connectionId, agentKey, runId, approvalId });
+        if (r.approvals.size > TOOLS_PER_RUN) r.approvals.delete(r.approvals.keys().next().value);
+        r.at = this.now();
+        return;
+      }
+      case 'approval.resolved': { this.runs.get(e.runId)?.approvals.delete(e.approvalId); return; }
       case 'tool.start': {
         const r = this.runs.get(e.runId);
         if (!r || !e.toolId) return;
@@ -88,6 +101,7 @@ export class BusState {
       if (now - r.at > RUN_QUIET_MS) { this.runs.delete(id); continue; }
       out.push(mark(r.start));
       for (const t of r.tools.values()) out.push(mark(t));
+      for (const a of r.approvals.values()) out.push(mark(a));
     }
     out.push({ type: 'bus.synced', boot: this.boot, replayed: out.length - 1 });
     return out;

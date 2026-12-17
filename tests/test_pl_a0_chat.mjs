@@ -6,6 +6,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { ZeroChat, validContext } from '../app/provider-layer/server/providers/agent-zero/chat.js';
+import { probe } from '../app/provider-layer/server/providers/agent-zero/native.js';
 
 const key = 'xAz92a1P';
 const answer = { context_id:key, response:'Final reply.' };
@@ -279,4 +280,56 @@ test('Agent Zero preserves a known reply and ID even on disconnect during receip
   assert.equal(events[1].sessionKey, key);
   assert.equal(events[1].text, answer.response);
   assert.equal(events[1].fileDelivery, undefined);
+});
+
+test('Agent Zero standard access streams only the exact existing-context public response, skipping prior and subordinate text',async()=>{
+  const pending = Promise.withResolvers();
+  const prior = {type:'response',content:'previous reply',agentno:0};
+  const user = {type:'user',id:'user1',content:input.input,kvps:{attachments:[]}};
+  const after = [prior,user,{type:'response',agentno:1,content:'private'},{type:'response',agentno:0,content:'Part'}];
+  let i = 0;
+  const {chat,events} = fixture(()=>pending.promise,()=>log(i++ ? after : [prior],{guid:'same'}));
+  await chat.run({...input,sessionKey:key});
+  try {
+    await new Promise(resolve=>setTimeout(resolve,950));
+    assert.equal(events.find(e=>e.type==='run.delta')?.text,'Part');
+    assert.doesNotMatch(JSON.stringify(events),/private|previous reply/);
+    await assert.rejects(chat.stop({runId:'r1'}),{code:'unsupported'});
+    pending.resolve(answer);
+    await tick();
+    assert.equal(events.at(-1).text,'Final reply.');
+  } finally { chat.close(); }
+});
+
+test('Agent Zero v2.16 journal updates are reduced to the requested numbered rows, in full order', async () => {
+  const rows = Array.from({length:6},(_,no) => ({no,type:'response',content:'row '+no,agentno:0}));
+  const read = () => log([rows[0],rows[5],rows[3],rows[4]],{start_position:3,total_items:6});
+  const {chat} = fixture(undefined,read);
+  const data = await chat.log(key,3);
+  assert.deepEqual(data.items.map(x=>x.no),[3,4,5]);
+  assert.equal(data.returned_items,3);
+  for (const invalid of [[rows[3],rows[4]],[rows[3],rows[3],rows[5]],[rows[3],{},rows[5]]]) {
+    const {chat} = fixture(undefined,()=>log(invalid,{start_position:3,total_items:6}));
+    await assert.rejects(chat.log(key,3),{code:'unavailable'});
+  }
+});
+
+test('Agent Zero diagnoses missing extension separately from a non-existent configured project',async()=>{
+  for (const [op,status,code] of [['probe',404,'incompatible'],['probe',501,'incompatible'],['info',404,'bad_request']]) {
+    const config = {enhanced:'on',project:'example'};
+    const request = async (path,{body})=>{
+      assert.equal(path,'/mvo');
+      if (op===body.op) throw Object.assign(Error('private'),{status});
+      return {protocol:body.protocol,version:1};
+    };
+    await assert.rejects(probe({config,request}),err=>err.code===code && !err.message.includes('private'));
+  }
+});
+
+test('Agent Zero retains safe authorization and rate-limit errors on log preflight, without sending',async()=>{
+  for (const [status,code] of [[401,'unauthorized'],[403,'forbidden'],[429,'rate_limit']]) {
+    const {chat,calls} = fixture(undefined,()=>{throw Object.assign(Error('private'),{status});});
+    await assert.rejects(chat.run({...input,sessionKey:key}),err=>err.code===code && !err.message.includes('private'));
+    assert.deepEqual(calls.map(c=>c.path),['/api_log_get']);
+  }
 });

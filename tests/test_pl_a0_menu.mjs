@@ -20,12 +20,14 @@ const html = `<!doctype html><meta charset="utf-8"><meta name="viewport" content
   await AP.open({id:7});
   </script>`;
 
-async function check(browser, width) {
+async function check(browser, width, enhanced=false) {
   const bad = '<img src=x onerror="throw 1">';
   const long = 'A9-_'.repeat(32);
   const p = { id:7, kind:kind.id, label:'Lab', scope:'installation', level:'manage', enabled:true,
     config:width === 390 ? { profile:long, project:bad, lifetime:'1' } : {},
     status:{ state:'connected' }, agents:[{ id:2, name:'Lab', nativeId:'main' }] };
+  if (enhanced) p.config.enhanced='on';
+  let selected='developer', project='studio', active=false;
   const errors = [], calls = [];
   let unblock;
   const delay = new Promise(resolve => { unblock = resolve; });
@@ -45,6 +47,25 @@ async function check(browser, width) {
     if (name === '/api/agent-providers') return send({ providers:[p], kinds:[{...kind, addable:true}] });
     if (name === '/api/agent-providers/call') {
       const { id, method, params } = req.postDataJSON();
+      if (enhanced && id===7) {
+        const c = {key:'live', title:bad, profile:selected, running:false, project};
+        if (method==='native.info') return send({models:[{label:bad}],configured:'My preset',profiles:['developer','research'],projects:['studio']});
+        if (method==='context.list') return send({sessions:[c]});
+        if (method==='context.details' && params.id==='live')
+          return send({context:c,profiles:['developer','research'],projects:['studio'],effective:'Test default'});
+        if (method==='context.skills') return send({skills:[{id:'s',name:'edit',active,locked:false}]});
+        if (method==='context.skill' && params.skill==='s' && params.active) {
+          active=true; calls.push(method); return send({ok:true,active});
+        }
+        if (method==='context.project' && params.expected===project && params.project==='') {
+          project=''; calls.push(method); return send({ok:true,project});
+        }
+        if (method==='context.profile' && params.id==='live' && params.expected===selected && params.profile==='research') {
+          calls.push(method);
+          selected=params.profile;
+          return send({ok:true,profile:selected});
+        }
+      }
       if (id !== 7 || method !== 'context.inspect' || Object.keys(params).join() !== 'id') {
         errors.push('Unexpected request'); return send({error:'Unexpected request'}, 400);
       }
@@ -71,6 +92,40 @@ async function check(browser, width) {
   try {
     await page.goto(ORIGIN);
     await tab('assistant');
+    if (enhanced) {
+      await panel.getByText('My preset',{exact:true}).waitFor();
+      await panel.locator('details summary').first().click();
+      await panel.locator('details').getByText(bad,{exact:true}).waitFor();
+      await checkPane();
+      await action('contexts').click();
+      await panel.locator('[data-chat]').click();
+      await panel.getByText('Test default',{exact:true}).waitFor();
+      const picker=panel.getByLabel('Change profile');
+      await picker.selectOption({label:'research'});
+      await action('apply-profile').click();
+      await page.locator('.ap-no').click();
+      assert.deepEqual(calls,['live']);
+      await action('apply-profile').click();
+      await page.locator('.ap-yes').click();
+      await panel.locator('.kv2 b').filter({hasText:'research'}).waitFor();
+      await panel.getByLabel('Change project').selectOption({label:'No project'});
+      await action('apply-project').click();
+      await page.locator('.ap-yes').click();
+      await panel.locator('.kv2 b').filter({hasText:'None'}).waitFor();
+      await action('skills').click();
+      await panel.getByRole('button',{name:'Activate',exact:true}).click();
+      await page.locator('.ap-yes').click();
+      await action('skills').click();
+      await panel.getByRole('button',{name:'Deactivate',exact:true}).waitFor();
+      await checkPane();
+      await action('open').click();
+      await page.waitForFunction(()=>window.opened);
+      assert.deepEqual(await page.evaluate(()=>window.opened),{id:2,opts:{session:{nativeKey:'live'}}});
+      assert.deepEqual(calls,['live','context.profile','context.project','context.skill']);
+      assert.deepEqual(errors,[]);
+      console.log('PASS Agent Zero enhanced menu',width,'catalog, discovery, confirmation, save and exact navigation');
+      return;
+    }
     await panel.getByText(width === 390 ? '1 hour' : '24 hours', {exact:true}).waitFor();
     await panel.getByText(width === 390 ? bad : 'Agent Zero default', {exact:true}).waitFor();
     await checkPane();
@@ -135,6 +190,6 @@ const pw = loadPlaywright(), chrome = findChrome();
 if (!pw || !chrome) console.log('SKIP Agent Zero menu browser: playwright-core and Chrome required.');
 else {
   const browser = await pw.chromium.launch({ executablePath:chrome, headless:true, args:['--no-sandbox'] });
-  try { for (const width of [1360,390]) await check(browser, width); }
+  try { for (const width of [1360,390]) for (const enhanced of [false,true]) await check(browser,width,enhanced); }
   finally { await browser.close(); }
 }

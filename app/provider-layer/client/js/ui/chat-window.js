@@ -563,7 +563,7 @@ export function create(a, mgr, o = {}) {
   }
   async function loadModels(tok) {
     if (!W.can?.caps?.models) return;
-    const sid = W.can.kind === 'openclaw' ? W.session?.id : null;
+    const sid = ['openclaw','agent-zero'].includes(W.can.kind) ? W.session?.id : null;
     try { const m = await getJSON(`/api/providers/models?agent=${W.agentId}${sid ? `&session=${sid}` : ''}`); if (W && tok === W.token && (!sid || sid === W.session?.id)) { W.models = m; paintComposer(); } } catch { /* the picker stays on the default */ }
   }
 
@@ -1554,7 +1554,7 @@ export function create(a, mgr, o = {}) {
   }
   function prefs(s, p) { return post('/api/chat-sessions/prefs', { agent: s.agentId, session: s.id, observed: observation(s), ...p }).then(r => { if (W?.session?.id === s.id) W.session = { ...W.session, ...r.session }; return r; }); }
 
-  function curModel() { return W.can?.kind === 'openclaw' && W.session && W.prov ? W.prov.model : W.session ? W.session.model : W.pending.model; }
+  function curModel() { return ['openclaw','agent-zero','nanobot'].includes(W.can?.kind) && W.session && W.prov ? W.prov.model : W.session ? W.session.model : W.pending.model; }
   function curEffort() { return W.can?.kind === 'openclaw' && W.session && W.prov ? W.prov.effort : W.session ? W.session.effort : W.pending.effort; }
   /** Work or Life (CHAT.md §13): the chat's own, else the agent's default; null when this chat has neither. */
   function curMode() { return W?.can?.modes ? ((W.session ? W.session.mode : W.pending.mode) || W.can.modes.default) : null; }
@@ -1650,7 +1650,7 @@ export function create(a, mgr, o = {}) {
     const paint = (p, q) => {
       const t = q.toLowerCase(), list = m.models.filter(x => !t || x.id.toLowerCase().includes(t) || String(x.label || '').toLowerCase().includes(t));
       list.sort((a, b) => (b.id === m.default) - (a.id === m.default) || (b.id === cur) - (a.id === cur));
-      const inherit = W.can?.kind === 'openclaw' && !m.models.some(x => x.id === m.default) && (!t || 'agent default'.includes(t))
+      const inherit = ['openclaw','letta','agent-zero'].includes(W.can?.kind) && !m.models.some(x => x.id === m.default) && (!t || 'agent default'.includes(t))
         ? `<button type="button" class="cw-pi${!cur ? ' on' : ''}" data-model="" role="option">Use agent default${!cur ? '<span class="cw-pi-ok">✓</span>' : ''}</button>` : '';
       p.querySelector('.cw-mlist').innerHTML = inherit + list.slice(0, 150).map(row).join('') || '<div class="cw-empty">No model by that name</div>';
     };
@@ -2113,7 +2113,11 @@ export function create(a, mgr, o = {}) {
       if (body._t !== text) {
         body._t = text;
         let md = body.querySelector('.cw-md');
-        if (!md) { body.innerHTML = '<div class="cw-md" data-noicon></div><span class="cw-caret" aria-hidden="true"></span>'; body._h = null; md = body.firstChild; }
+        if (!md) {
+          const draft = W.can?.kind === 'paperclip' ? '<small class="cw-appr-s">Live draft · awaiting board confirmation</small>' : '';
+          body.innerHTML = draft + '<div class="cw-md" data-noicon></div><span class="cw-caret" aria-hidden="true"></span>';
+          body._h = null; md = body.querySelector('.cw-md');
+        }
         const tpl = document.createElement('template');
         tpl.innerHTML = render(text).html;
         const fresh = [...tpl.content.childNodes], old = [...md.childNodes];
@@ -2128,7 +2132,8 @@ export function create(a, mgr, o = {}) {
       setPart(live, 'body', working ? '' : `<div class="cw-wait"><span class="cw-dots" aria-hidden="true"><i></i><i></i><i></i></span><span> ${esc(R.phase || 'Thinking')}</span></div>`);
       tickWait();
     }
-    const appr = apprHtml(R.approvals);
+    const phase = W.can?.kind === 'paperclip' && text.trim() && R.phase ? '<small class="cw-appr-s">'+esc(R.phase)+'</small>' : '';
+    const appr = phase + apprHtml(R.approvals);
     setPart(live, 'appr', appr ? `<div class="cw-apprs">${appr}</div>` : '');
     setPart(live, 'qs', (R.questions || []).map(questionHtml).join(''));
   }
@@ -2340,8 +2345,8 @@ export function create(a, mgr, o = {}) {
    *  the answers it takes, or how it was answered. */
   function provApprHtml(a) {
     const st = W.apprs.get(a.id) || 'pending';
-    const word = st === 'pending' ? 'Waiting for your answer.' : st === 'deny' ? 'Denied.' : st === 'allow-always' ? 'Allowed, from now on.' : st === 'allow-session' ? 'Allowed in this chat.' : st === 'allow-once' ? 'Allowed once.' : st === 'cancelled' ? 'Withdrawn.' : st;
-    return `<div class="cw-appr prov ${st === 'pending' ? 'pending' : st === 'deny' ? 'declined' : 'approved'}" data-appr-id="${esc(a.id)}"><span class="cw-appr-ic" aria-hidden="true">✋</span>
+    const word = st === 'pending' ? 'Waiting for your answer.' : st === 'deny' ? 'Denied.' : st === 'allow-always' ? 'Allowed, from now on.' : st === 'allow-session' ? 'Allowed in this chat.' : st === 'allow-once' ? 'Allowed once.' : st === 'cancelled' ? 'Withdrawn.' : st === 'unconfirmed' ? 'Not confirmed. Check the provider before retrying.' : st === 'external' ? 'Handled in the provider.' : st;
+    return `<div class="cw-appr prov ${st === 'pending' ? 'pending' : st === 'deny' ? 'declined' : st.startsWith('allow-') ? 'approved' : ''}" data-appr-id="${esc(a.id)}"><span class="cw-appr-ic" aria-hidden="true">✋</span>
       <div class="cw-appr-t"><b data-noicon>${esc(a.title || 'It asks for your OK')}</b>${a.command ? `<code class="cw-appr-cmd" data-noicon>${esc(a.command)}</code>` : ''}
         ${a.cwd ? `<span class="cw-appr-s" data-noicon>in ${esc(a.cwd)}</span>` : ''}${a.summary ? `<span class="cw-appr-s" data-noicon>${esc(a.summary)}</span>` : ''}<span class="cw-appr-s">${esc(word)}</span></div>
       ${st === 'pending' ? `<div class="cw-appr-b">${a.options.map(o => `<button type="button" class="btn small${o === 'allow-once' ? ' primary' : o === 'deny' ? ' danger' : ''}" data-a="appr-dec" data-dec="${esc(o)}">${esc(DECIDE[o] || o)}</button>`).join('')}</div>` : ''}</div>`;
@@ -2352,9 +2357,17 @@ export function create(a, mgr, o = {}) {
     // (the window's card, or a provider view's own: whatever holds the approval's id)
     const card = b.closest('[data-appr-id]');
     card?.querySelectorAll('button').forEach(x => { x.disabled = true; });
-    try { await post('/api/providers/approvals', { run: R.id, approval: id, decision }); W.apprs.set(id, decision); }
-    catch (e) { app.toast?.(e.message, 'bad'); card?.querySelectorAll('button').forEach(x => { x.disabled = false; }); }
-    if (W?.run) paintRun(); else paintThread();
+    try {
+      const receipt = await post('/api/providers/approvals', { run: R.id, approval: id, decision });
+      if (W?.run !== R) return;
+      if (receipt?.ok !== true) throw Error('The provider did not confirm this decision.');
+      if (W.apprs.get(id) === 'pending') W.apprs.set(id, decision);
+    } catch (e) {
+      if (W?.run !== R) return;
+      app.toast?.(e.message, 'bad');
+      card?.querySelectorAll('button').forEach(x => { x.disabled = false; });
+    }
+    paintRun();
   }
   async function answerAppr(id, yes, b) {
     b.closest('.cw-appr')?.querySelectorAll('button').forEach(x => { x.disabled = true; });
@@ -3126,10 +3139,24 @@ export function create(a, mgr, o = {}) {
   function abandonRun(w = W) { if (w?.run) { clearInterval(w.run.timer); w.run.gone = true; w.run = null; } w?.el?.querySelector('.chatwin > .hv-ovl:not(.confirm)')?.remove(); }
   async function stop() {
     if (!W?.run || W.can?.caps?.stop === false) return;
-    const id = W.run.id;
+    const id = W.run.id, conversation = W.can?.kind === 'letta';
+    if (W.run.stopAsked || W.run.confirmingStop) return;
+    if (conversation) {
+      const run = W.run;
+      run.confirmingStop = true;
+      const yes = await confirmBox({ title:'Stop this whole Letta conversation?',
+        body:'Letta cancels every active run in this conversation, including work started outside this office. Other conversations are not affected.',
+        yes:'Stop all in this chat' });
+      run.confirmingStop = false;
+      if (!yes || W?.run !== run) return;
+    }
     W.run.stopAsked = true;   // (the person stopped it: what they queued waits — the end may come as 'stopped' or not)
     $w('.cw-send').disabled = true;
-    try { await post('/api/providers/interrupt', { run: id }); } catch (e) { note(e.message); }
+    try { await post('/api/providers/interrupt', { run: id, ...(conversation ? {confirmConversation:true} : {}) }); }
+    catch (e) {
+      if (W?.run?.id === id) { W.run.stopAsked = false; paintSend(); note(e.message); }
+      else app.toast?.(e.message,'bad');
+    }
   }
   /** The socket's frames for the answer being written. */
   function onFrame(m) {
@@ -3176,7 +3203,7 @@ export function create(a, mgr, o = {}) {
       else if (m.delta.text) R.text = joinAt(R.text, m.delta.text, m.delta.at);
       if (m.delta.thinking) R.thinking = joinAt(R.thinking, m.delta.thinking, m.delta.tat);
       paintRun(); head();
-      if (R.text.length > was || m.delta.replace) W.voice.onRun('delta', R);
+      if (W.can?.kind !== 'paperclip' && (R.text.length > was || m.delta.replace)) W.voice.onRun('delta', R);
       else if (Number.isInteger(m.delta.at) && m.delta.at > R.text.length) R.wake?.();   // (a gap: the events route fills it now)
       return;
     }
@@ -3291,6 +3318,7 @@ export function create(a, mgr, o = {}) {
     // the whole answer, with its id and what it took, from the history (and the chat's new name from the list)
     await loadHistory();
     if (!W || W.run !== R) return;
+    if (W.can?.kind === 'paperclip') R.text = e.status === 'ok' ? e.text || '' : '';
     // (a turn stopped or cut off part-way that the provider hasn't kept — or not yet: what it showed stays as it was drawn,
     // as Hermes Desktop keeps it; the history read next time has the provider's own)
     if (e.status !== 'ok') {
@@ -3322,7 +3350,7 @@ export function create(a, mgr, o = {}) {
       try {
         const r = await getJSON(`/api/providers/runs/events?run=${encodeURIComponent(R.id)}&since=${R.since}`);
         if (!W || W.run !== R) return;
-        if (typeof r.partial === 'string' && r.partial.length > R.text.length) { R.text = r.partial; paintRun(); W.voice.onRun('delta', R); }
+        if (typeof r.partial === 'string' && r.partial.length > R.text.length) { R.text = r.partial; paintRun(); if (W.can?.kind !== 'paperclip') W.voice.onRun('delta', R); }
         if (typeof r.thinking === 'string' && r.thinking.length > R.thinking.length) R.thinking = r.thinking;
         for (const it of r.events || []) event(R, it.event, it.seq);
         if (r.done && !R.ended) { const end = (r.events || []).map(x => x.event).find(x => x.type === 'run.end') || { type: 'run.end', status: 'ok' }; finishRun(R, end); }

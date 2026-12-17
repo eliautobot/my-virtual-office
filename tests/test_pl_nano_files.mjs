@@ -125,3 +125,15 @@ test('nanobot: cancellation or a socket change invalidates staged references', a
     assert.equal(calls, mode === 'before' ? 0 : 1);
   }
 });
+
+test('nanobot: bootstrap policy governs HTTP file count, individual and total bytes independently from video', async () => {
+  const limits={attachments:{max_count:2,max_file_bytes:5,max_total_bytes:7}};
+  const conn={...link(()=>assert.fail('preflight must precede uploads')),limits};
+  for (const batch of [[6],[4,4],[1,1,1]]) {
+    await assert.rejects(uploadFiles(conn,batch.map(n=>spec('tiny.pdf',n))),{code:'too_large'});
+  }
+  validateFiles([spec('tiny.pdf',5),spec('two.pdf',2),spec('video.mp4',30)],limits);
+  validateFiles(Array(5).fill(spec('larger.pdf',7*MiB)),{attachments:{max_count:5,max_file_bytes:7*MiB,max_total_bytes:35*MiB}});
+  assert.throws(()=>validateFiles([spec('a.pdf')],{attachments:{max_count:'bad'}}));
+  await assert.rejects(uploadFiles({...conn,caps:['webui.core.v1']},[spec('a.pdf')]),{code:'attachment_refused'});
+});

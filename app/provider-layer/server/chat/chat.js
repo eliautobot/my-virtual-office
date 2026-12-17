@@ -12,6 +12,7 @@ import { LAZY_KEY } from './sessions.js';
 import { rememberText, liveText } from './reply-text.js';
 import { mergeHistory } from './transcript.js';
 import { task as cleanTask, NATIVE_CALLS } from '../providers/bus.js';
+import { connectionCaps } from '../providers/manifest.js';
 import { fileEcho } from '../providers/file-drop.js';
 import { isAv } from './attachments.js';
 
@@ -482,7 +483,10 @@ export class Chat {
       throw new ChatError(413,'too_large','This legacy office connection only accepts files up to 50 MB. The message was not sent.');
     if (regenerate && after) this.transcripts.truncateFrom(P.account.id, s.id, after.id);
     if (!regenerate && editFrom !== null && editFrom !== undefined) this.transcripts.truncateFrom(P.account.id, s.id, editFrom);
-    const prefs = { model: model ?? s.model ?? null, effort: effort ?? s.effort ?? null };
+    // nanobot and enhanced Agent Zero store the preset natively. After binding,
+    // an old office preference must not undo a newer change in the other client.
+    const nativePreset = s.key !== LAZY_KEY && (c.kind === 'nanobot' || (c.kind === 'agent-zero' && c.config?.enhanced === 'on'));
+    const prefs = { model: model ?? (nativePreset ? null : s.model) ?? null, effort: effort ?? s.effort ?? null };
     const held = this.lazyPrefs.get(s.id) || {};
     if (this.capsOf(a, c, m).permissions) { const pm = permissions ?? held.permissions ?? null, cm = collaboration ?? held.collaboration ?? null; if (pm) prefs.permissions = pm; if (cm) prefs.mode = cm; }
     const runId = `r${crypto.randomBytes(8).toString('hex')}`;
@@ -621,6 +625,9 @@ export class Chat {
       // (the media it attached, as the page gets them: signed addresses here, never the provider's own references)
       const media = e.media && this.media ? this.media.view(run.agentId, run.sessionId, e.media) : [];
       e = { ...e, media: media.length ? media : undefined };
+      // Paperclip live projections are drafts. Never promote them into history
+      // when a helper disconnects or the board does not confirm the reply.
+      if (run.kind === 'paperclip') run.partial = '';
       // Some adapters finish with a status only. Never discard their streamed
       // answer, but respect an explicit revision, a steered turn or a media-only final.
       if (run.partial && !e.steered && !media.length && (e.text == null || (!e.text && e.status !== 'ok'))) {
@@ -717,7 +724,7 @@ export class Chat {
     const { a, s } = this.need(P, agentId, sessionId ?? undefined);
     if (!s && !all) throw new ChatError(400, 'bad_request', 'Which session?');
     const c = a.connectionId ? this.connections.get(a.connectionId) : null, m = c && this.registry.manifest(c.kind);
-    if (!c || !m || !m.capabilities?.tasks || !this.patches(a)) throw new ChatError(400, 'not_supported', 'This agent\'s provider has no background tasks');
+    if (!c || !m || !this.capsOf(a,c,m).tasks || !this.patches(a) || (c.kind==='nanobot' && (!c.enabled || all))) throw new ChatError(400, 'not_supported', 'This agent\'s provider has no background tasks');
     if (this.connections.level(P, c) !== 'manage') throw new ChatError(403, 'forbidden', 'Only whoever manages this provider sees its tasks');
     return { a, s, at: { agentKey: a.nativeId || a.key, ...(s && s.key !== LAZY_KEY ? { sessionKey: s.key } : {}), scope: all ? 'agent' : 'chat' } };
   }
@@ -1013,10 +1020,22 @@ export class Chat {
     if (!run || !P.account || run.accountId !== P.account.id) throw new ChatError(404, 'not_found', 'No such run');
     return run;
   }
-  async stop(P, runId) {
+  async stop(P, runId, confirmConversation = false) {
     const run = this.ownRun(P, runId);
     const { a } = this.need(P, run.agentId);
-    const c = this.linkOf(a), reply = await this.call(c, 'stop', { runId });
+    const c = this.linkOf(a);
+    if (['letta','agent-zero','paperclip'].includes(c.kind)) {
+      if (run.done || run.kind !== c.kind || String(c.id) !== run.connectionId)
+        throw new ChatError(409, 'stale', 'This run is no longer active on that connection.');
+      if (!this.capsOf(a,c,this.registry.manifest(c.kind)).stop)
+        throw new ChatError(403, 'forbidden', 'Stop is unavailable on this connection.');
+      if (c.kind === 'letta' && confirmConversation !== true)
+        throw new ChatError(409, 'confirm', 'Confirm stopping all active runs in this Letta conversation.');
+      const result = await this.call(c, 'stop', {runId, agentKey:a.nativeId || a.key, confirmConversation:confirmConversation===true}, {timeoutMs:35000});
+      if (result?.aborted !== true) throw new ChatError(409, 'stale', 'The provider did not confirm the stop. Check the active run.');
+      return {ok:true};
+    }
+    const reply = await this.call(c, 'stop', { runId });
     if (c.kind === 'nanobot' && reply?.aborted !== true) throw new ChatError(409, 'stale', 'nanobot could not confirm the stop. Refresh the conversation.');
     if (c.kind === 'openclaw' && reply?.aborted !== true) throw new ChatError(409, 'stale', 'OpenClaw could not confirm the stop. Refresh the conversation.');
     return { ok: true };
@@ -1033,17 +1052,28 @@ export class Chat {
       run = { agentId: x.agentId, approvals: o.approvals || new Map() };
     }
     const { a } = this.need(P, run.agentId);
-    if (this.linkOf(a).kind === 'openclaw' && !run.approvals?.has(String(approvalId ?? ''))) {
+    const connection = this.linkOf(a);
+    const verified = ['letta', 'paperclip'].includes(connection.kind);
+    if (verified && (this.connections.level(P, connection)!=='manage' || connection.config?.access!=='full' ||
+        run.kind!==connection.kind || run.connectionId!==String(connection.id) || run.done || run.uncertain))
+      throw new ChatError(403,'forbidden','This action requires management access on the original active conversation.');
+    if ((verified || connection.kind==='openclaw') && !run.approvals?.has(String(approvalId ?? ''))) {
       throw new ChatError(409, 'approval_changed', 'This request is no longer pending here. Refresh the chat.');
     }
     if (decision !== null && decision !== undefined) {
       if (!DECISIONS.includes(decision)) throw new ChatError(400, 'bad_request', 'Allow once, for this chat, always, or deny');
       const asked = run.approvals.get(String(approvalId ?? ''));
       if (asked && Array.isArray(asked.options) && !asked.options.includes(decision)) throw new ChatError(400, 'bad_request', 'That answer is not one this step takes');
+      if (verified && approved !== undefined && approved !== (decision !== 'deny'))
+        throw new ChatError(400,'bad_request','Conflicting answers. Choose a single decision.');
       approved = decision !== 'deny';
     }
     if (typeof approved !== 'boolean') throw new ChatError(400, 'bad_request', 'Approve or decline');
-    await this.call(this.linkOf(a), 'approve', { runId, approvalId: String(approvalId ?? ''), approved, ...(decision ? { decision } : {}) });
+    const receipt = await this.call(connection, 'approve', { runId, approvalId: String(approvalId ?? ''), approved,
+      ...(verified ? { agentKey:a.nativeId || a.key } : {}), ...(decision ? { decision } : {}) },
+      verified ? {timeoutMs:30000} : undefined);
+    if (verified && receipt?.ok !== true)
+      throw new ChatError(502,'unconfirmed','The provider did not confirm that decision. Check the native chat before retrying.');
     return { ok: true };
   }
 
@@ -1222,7 +1252,11 @@ export class Chat {
    *  office's own providers, where Antigravity keeps no chat list and Codex asks approvals) narrowed to the agent's own,
    *  ext[kind].caps from its provider's listing; an agent not listed with any yet can only chat. */
   capsOf(a, c, m) {
-    const all = { ...(m && m.capabilities) };
+    const all = connectionCaps(c, m);
+    if (c?.kind==='nanobot') {
+      const ext=a?.ext?.nanobot;
+      return {...all,tasks:!!all.tasks && ext?.tasks===true,attachments:ext?.attachments!==false,files:ext?.attachments!==false};
+    }
     if (!m || !m.agentCaps) return all;
     const own = a && a.ext && c && a.ext[c.kind] && typeof a.ext[c.kind].caps === 'object' ? a.ext[c.kind].caps : null;
     return Object.fromEntries(Object.entries(all).map(([k, v]) => [k, !!v && (k === 'chat' || (!!own && own[k] === true))]));
@@ -1246,7 +1280,7 @@ export class Chat {
     // null is the default chosen again: the session's own choice is cleared there too, or it stays on the one before)
     const syncPin = body.pinned !== undefined && conn?.kind === 'openclaw' && this.connections.level?.(P, conn) === 'manage';
     if (syncPin && typeof body.pinned !== 'boolean') throw new ChatError(400, 'bad_request', 'Choose Pin or Unpin.');
-    if (('model' in p || 'effort' in p || syncPin) && s.key !== LAZY_KEY && this.patches(a)) {
+    if (('model' in p || 'effort' in p || syncPin) && s.key !== LAZY_KEY && (conn?.kind !== 'letta' && (conn?.kind !== 'agent-zero' || conn.config?.enhanced === 'on')) && this.patches(a)) {
       const r = await this.call(this.linkOf(a), 'patchSession', { agentKey: a.nativeId || a.key, sessionKey: s.key, ...p,
         ...(syncPin ? { pinned: body.pinned, ...this.ocWrite(P, conn, s, body.observed) } : {}) });
       if (syncPin && !r?.ok) throw new ChatError(502, 'provider_error', 'OpenClaw did not confirm this pin.');
@@ -1397,7 +1431,7 @@ export class Chat {
     const { a, s } = this.need(P, agentId, sessionId);
     const c = this.linkOf(a);
     return await this.call(c, 'models', { agentKey: a.nativeId || a.key,
-      ...(c.kind === 'openclaw' && s && s.key !== LAZY_KEY ? { sessionKey: s.key } : {}) });
+      ...(['openclaw','agent-zero'].includes(c.kind) && s && s.key !== LAZY_KEY ? { sessionKey: s.key } : {}) });
   }
   async openclawInput(P, body) {
     const { a, s } = this.need(P, body.agent, body.session), c = this.linkOf(a);

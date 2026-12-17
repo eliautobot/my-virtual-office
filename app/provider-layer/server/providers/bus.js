@@ -21,7 +21,7 @@ export const EVENT_SPEC = Object.freeze({
   // (waiting: those of its sessions waiting for the person — an approval, a question)
   // (sources: the platform each session came from where the provider says — telegram, cron, cli —, for the office's
   // visitors and alarm clocks)
-  'agent.activity': { agentKey: 's!', active: 'b!', sessions: 'n', task: 't', keys: 'S', waiting: 'S', sources: 'D' },
+  'agent.activity': { agentKey: 's!', active: 'b!', unknown: 'b', sessions: 'n', task: 't', keys: 'S', waiting: 'S', sources: 'D' },
   // (My Virtual Office) an approval or a question in one of an agent's sessions from a run this installation did not
   // start (its other channels, its jobs): for the office's needs-you sign only, no chat shows it; closed with how it ended
   'agent.need': { agentKey: 's', needId: 's!', need: 'e:approval|question!', state: 'e:open|closed!', outcome: 's', expiresAt: 'n' },

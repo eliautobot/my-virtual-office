@@ -214,3 +214,18 @@ test('nanobot: a completed turn wins a race with stop recheck; no stale cancel',
   await assert.rejects(chat.stop(p), {code:'stale'});
   assert.equal(requests.length, 1);
 });
+
+test('nanobot: enforce negotiated UTF-8 and serialized limits, never treat reasoning as answer text',async()=>{
+  const {chat,link,requests,sessions,events}=setup();
+  link.limits={message:{max_text_bytes:5},transport:{max_frame_bytes:30}};
+  await assert.rejects(chat.run({...p,input:'💡💡'}),{code:'too_large'});
+  assert.equal(sessions.length,0);
+  await assert.rejects(chat.run(p),{code:'too_large'});
+  assert.equal(requests.length,0);
+  link.limits.transport.max_frame_bytes=4096;
+  await chat.run(p);
+  chat.frame(frame(requests[0],'message',{kind:'reasoning',text:'internal'}));
+  chat.frame(frame(requests[0],'message',{text:'visible'}));
+  chat.frame(frame(requests[0],'turn_end',{outcome:'completed'}));
+  assert.equal(events.at(-1).text,'visible');
+});
