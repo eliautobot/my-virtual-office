@@ -37,6 +37,12 @@ const EFFORTS = ['off', 'low', 'medium', 'high'];
 // (a provider names its own thinking levels per model — OpenClaw: off, minimal, low, medium, high, xhigh…; the provider
 // checks the level against the model, this only that it is a level's name)
 const EFFORT_NAME = /^[a-z][a-z0-9_-]{0,23}$/;
+/** A provider session's own model and thinking for the page: the model and level; and where the provider names them (Hermes)
+ *  the model and provider by its own names — the picker finds its row by them — and the level its route actually sends. */
+const sessionView = x => {
+  const t = v => (typeof v === 'string' && v ? v.slice(0, 300) : null);
+  return { model: x.model, effort: x.effort, ...Object.fromEntries(['modelName', 'provider', 'effortWire'].filter(k => k in x).map(k => [k, t(x[k])])) };
+};
 const effortOk = (v, kind) => (kind && kind !== 'models' ? EFFORT_NAME.test(v) : EFFORTS.includes(v));
 const DECISIONS = ['allow-once', 'allow-session', 'allow-always', 'deny'];
 const PREF_ID = /^[a-z][a-z0-9-]{0,30}$/;   // a permission preset's or a mode's id (the provider's own: read-only, ask, plan…)
@@ -1197,7 +1203,7 @@ export class Chat {
         ...(!prev && out.nativeSessionId && this.linkOf(a).kind === 'openclaw' && this.connections.level(P, this.linkOf(a)) === 'manage'
           ? { openclaw: { nativeSessionId: out.nativeSessionId, activeRunId: out.activeRunId, inputs: out.inputs || [],
             inputTotal: out.inputTotal, inputCan: out.inputCan } } : {}),
-        ...(out.usage ? { usage: out.usage } : {}), ...(out.session ? { session: { model: out.session.model, effort: out.session.effort } } : {}), ...(out.running ? { running: true } : {}),
+        ...(out.usage ? { usage: out.usage } : {}), ...(out.session ? { session: sessionView(out.session) } : {}), ...(out.running ? { running: true } : {}),
         ...(out.plan ? { plan: out.plan } : {}), ...(out.planCan ? { planCan: { refresh: !!out.planCan.refresh, dismiss: !!out.planCan.dismiss } } : {}), ...live };
     }
     if (page && !provider.length && this.transcripts.page) {
@@ -1279,11 +1285,13 @@ export class Chat {
     // pickers do — and refuses one the model hasn't; a chat not started there yet takes them with its first message.
     // null is the default chosen again: the session's own choice is cleared there too, or it stays on the one before)
     const syncPin = body.pinned !== undefined && conn?.kind === 'openclaw' && this.connections.level?.(P, conn) === 'manage';
+    let prov = null;   // (the provider session's own model and thinking after the change, where it tells them: Hermes)
     if (syncPin && typeof body.pinned !== 'boolean') throw new ChatError(400, 'bad_request', 'Choose Pin or Unpin.');
     if (('model' in p || 'effort' in p || syncPin) && s.key !== LAZY_KEY && (conn?.kind !== 'letta' && (conn?.kind !== 'agent-zero' || conn.config?.enhanced === 'on')) && this.patches(a)) {
       const r = await this.call(this.linkOf(a), 'patchSession', { agentKey: a.nativeId || a.key, sessionKey: s.key, ...p,
         ...(syncPin ? { pinned: body.pinned, ...this.ocWrite(P, conn, s, body.observed) } : {}) });
       if (syncPin && !r?.ok) throw new ChatError(502, 'provider_error', 'OpenClaw did not confirm this pin.');
+      if (r && r.session && typeof r.session === 'object') prov = sessionView(r.session);
       if (conn?.kind === 'openclaw') this.synced?.delete(`${P.account.id}:${a.id}`);
     }
     // (the chat's own permission preset and mode, where its provider takes them — caps.permissions: set on its session at
@@ -1303,7 +1311,7 @@ export class Chat {
     // (the office has no Work and Life modes)
     if (body.mode !== undefined && body.mode !== null) throw new ChatError(400, 'no_modes', `${a.name} has no Work and Life here`);
     const session = this.sessions.setPrefs(P.account.id, s.id, p);
-    return { session };
+    return { session, ...(prov ? { prov } : {}) };
   }
   /** Every chat of this account with the agents it may still use (the window's list), newest first, pinned on top; with
    *  `agentId`, only that agent's (the Sidebar of the agent it is on); with `projectId` too, only that project's. */
