@@ -15,11 +15,12 @@
 // Node.js, or it failed to start); both window managers share the office's window stack and the limit of four.
 import { S, bus, setAgents } from './core/state.js';
 import { auth } from './core/auth.js';
-import { Net, getJSON } from './core/net.js';
+import { Net, getJSON, post } from './core/net.js';
 import { watchIcons } from './core/icons.js';
 import { initAmbient } from './ui/office-ambient.js';
 import * as chat from './ui/chat.js';
 import * as providers from './ui/agent-providers.js';
+import { providerLogo } from './ui/agent-directory.js';
 import { mountProviderScreen } from './ui/provider-screen.js';
 import { mountProviderBrowser } from './ui/provider-browser.js';
 
@@ -407,8 +408,19 @@ export async function mount({ page = 'office' } = {}) {
     const app = {
       toast,
       hooks: { key: [] },
+      pickerDesks() {
+        const desks = window.VOOffice?.agentDirectory?.() || new Map();
+        return a => {
+          const oid = a.officeId || officeIdFor(a.id);
+          if (!oid) return null;
+          const desk = desks.get(String(oid));
+          if (desk) return desk;
+          const row = office.rows.find(r => String(r.statusKey || r.key || r.agentId) === String(oid));
+          return row ? { kind: kindOfRow(row), name: row.name, role: row.role } : null;
+        };
+      },
       // its Agent Studio: the office's agent menu at the agent's desk
-      studio: { open: id => { const oid = officeIdFor(id); if (!oid || !window.VOOffice?.openAgent?.(oid)) toast('This agent has no desk in the office.'); } },
+      studio: { open: id => { const oid = officeIdFor(id); if (!oid || !window.VOOffice?.openAgent?.(oid, 'studio')) toast('This agent has no desk in the office.'); } },
       // the shared limit of four chat windows: the office's own count too
       otherWindows: () => { try { return (window.VirtualOfficeChat?.windows?.() || []).length; } catch { return 0; } },
       // the office's own dialogs for the copied windows' names and deletes (never the browser's prompt/confirm)
@@ -457,6 +469,25 @@ export async function mount({ page = 'office' } = {}) {
       officeIdFor,
       trackSpeech: (id, level) => window.voTrackOfficeSpeech?.(officeIdFor(id), level),
       agents: () => (S.agentList || []).slice(),
+      providerLogo,
+      // Resolve a desk exactly once. Never match display names or guess a connection by kind.
+      studioFor(officeId) {
+        const a = layerAgent(officeId);
+        if (!a || (a.officeId && String(a.officeId) !== String(officeId))) return null;
+        const provider = a.provider || {};
+        return {
+          id: a.id, level: a.level, provider, native: nativeOf(a),
+          voice: () => getJSON('/api/voice/options?agent=' + a.id),
+          voiceChoices: id => getJSON('/api/voice/voices?connection=' + encodeURIComponent(id)),
+          async connection() {
+            const list = (await getJSON('/api/agent-providers')).providers || [];
+            const p = list.find(x => x.id === provider.connectionId && x.kind === provider.kind);
+            return p && p.agents?.some(x => x.id === a.id && x.nativeId === nativeOf(a)) ? p : null;
+          },
+          menu: (method, params = {}) => post('/api/agent-providers/call', { id: provider.connectionId, method, params }),
+          documents: (op, fields = {}) => post('/api/pl/studio/' + (op === 'docSet' ? 'save-document' : 'documents'), { ...fields, agent: a.id, op })
+        };
+      },
       windows: () => app.chat?.windows?.() || 0,
       /** (v0.12, the office's Chat button when every agent it lists is one of the layer's) the copied windows back, or
        *  the most recent chat (or the first agent) when none is open; toggleChats puts shown ones away instead. */

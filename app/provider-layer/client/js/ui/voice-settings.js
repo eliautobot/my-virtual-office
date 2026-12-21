@@ -71,20 +71,26 @@ async function browserVoiceOptions(sel, cur) {
 async function preview(out, { service, voice, speed, browserVoice, agent, text }) {
   unlock({ synth: true });
   player.stop();
+  const stage = out.closest('.ah-voice-layout')?.querySelector('.ah-sound');
+  const play = async data => {
+    stage?.classList.add('is-playing');
+    try { await player.play(data); }
+    finally { stage?.classList.remove('is-playing'); }
+  };
   out.textContent = 'Fetching…';
   try {
     if (service === 'browser') {
       if (!can.synth()) throw new Error('This browser can\'t speak');
       out.textContent = 'The browser\'s voice…';
-      await player.play({ text, browserVoice, rate: speed });
+      await play({ text, browserVoice, rate: speed });
       out.textContent = '';
       return;
     }
     const body = typeof service === 'number' ? { connection: service, voice: voice || '', speed, text, plain: true } : { ...(agent ? { agent } : {}), text, plain: true };
     const r = await speak(body);
-    if (r.browser) { out.textContent = `${r.note || 'The browser\'s own voice'}`; await player.play({ text: r.text, browserVoice: r.browserVoice || browserVoice, rate: speed }); return; }
+    if (r.browser) { out.textContent = `${r.note || 'The browser\'s own voice'}`; await play({ text: r.text, browserVoice: r.browserVoice || browserVoice, rate: speed }); return; }
     out.textContent = '▶ Playing';
-    await player.play(r);
+    await play(r);
     out.textContent = '';
   } catch (e) { out.textContent = e instanceof VoiceFail || e.message ? `✗ ${e.message}` : '✗ It couldn\'t speak'; }
 }
@@ -326,8 +332,12 @@ export async function voiceTab(d, body, app) {
 }
 
 // ------------------------------------------------------------------------------------------------ Agent Studio: its voice
-/** "Its voice" in the Brain tab, painted into `el` (whoever manages the agent; the server checks). */
+// Studio and Settings share this editor. Preserve edit order even if the user
+// switches panels right after changing a field; never block a different agent.
+const pendingVoice = new Map();
 export async function agentVoiceSection(C, el) {
+  if (pendingVoice.has(C.id)) await pendingVoice.get(C.id);
+  if (!el.isConnected) return;
   let o;
   try { o = await options(C.id, true); } catch (e) { el.innerHTML = `<div class="st-sec-h"><h4>🔊 Its voice</h4></div><p class="hint">${esc(e.message)}</p>`; return; }
   if (!el.isConnected) return;
@@ -337,22 +347,28 @@ export async function agentVoiceSection(C, el) {
   // its voice on whichever service speaks for it now (its own, its owner's default, the world's): chosen here, else
   // one picked for it (the server: of its character's gender, the least used by the other agents)
   const svcId = now.source !== 'browser' ? now.service?.id : null;
-  const how = now.source === 'browser' ? '' : now.chosen ? ' — chosen for it' : now.auto ? ' — picked for it, its own among your agents' : '';
+  const how = now.auto ? ' (automatic)' : '';
   el.innerHTML = `<div class="st-sec-h"><h4>🔊 Its voice</h4><small class="dim">read aloud and voice mode</small></div>
     <p class="hint">${esc(C.name)} speaks with <b${now?.source === 'browser' ? ' data-i18n' : ''}>${esc(describe(now, 'speak'))}</b>${esc(how)}${now.reason && now.reason !== 'choice' ? ` — ${esc(REASON[now.reason] || now.reason)}` : ''}.</p>
     <div class="sv-grid">
       ${svcId ? `<label>Voice<select class="input sv-vsel"></select></label>` : ''}
-      <label>Voice service<select class="input sv-svc">${serviceOptions(o, 'speak', cur, 'Its owner\'s default (Settings → Voice)')}</select></label>
-      <label>Speed <b class="sv-speed-v">${(v.speed || 1).toFixed(2).replace(/0$/, '')}×</b><input type="range" class="sv-speed" min="0.5" max="2" step="0.05" value="${v.speed || 1}" aria-label="Speed"></label>
-      ${can.synth() ? '<label>The browser\'s voice (when the browser speaks)<select class="input sv-bvoice"><option>Loading…</option></select></label>' : ''}
+      <label>Voice service<select class="input sv-svc">${serviceOptions(o, 'speak', cur, 'Owner’s default (Settings → Voice)')}</select></label>
+      <div><label>Speed <b class="sv-speed-v">${(now.speed || 1).toFixed(2).replace(/0$/, '')}×</b><input type="range" class="sv-speed" min="0.5" max="2" step="0.05" value="${now.speed || 1}" aria-label="Speed"></label>
+        <button class="btn small sv-reset-speed" type="button"${v.speedOverride || v.speed !== 1 ? '' : ' hidden'}>Use default speed</button></div>
+      ${can.synth() ? '<label>Browser voice (fallback)<select class="input sv-bvoice"><option>Loading…</option></select></label>' : ''}
     </div>
     <div class="row"><button type="button" class="btn small sv-try">▶ Hear ${esc(C.name)}</button><span class="hint sv-out" aria-live="polite"></span></div>`;
   const q = s => el.querySelector(s);
-  const save = async (patch, msg) => {
-    const r = await C.call('/api/voice/agent', { agent: C.id, ...patch }, msg);
-    if (r) { forget(); agentVoiceSection(C, el); }
+  const save = async (patch, msg, refresh = true) => {
+    const pending = (pendingVoice.get(C.id) || Promise.resolve()).then(() => C.call('/api/voice/agent', { agent: C.id, ...patch }, msg));
+    pendingVoice.set(C.id, pending);
+    let r;
+    try { r = await pending; }
+    finally { if (pendingVoice.get(C.id) === pending) pendingVoice.delete(C.id); }
+    if (r) forget();
+    if ((!r || refresh) && el.isConnected) agentVoiceSection(C, el);
   };
-  q('.sv-svc').onchange = e => save({ connection: toChoice(e.target.value), voice: '' }, 'Its voice service saved');
+  q('.sv-svc').onchange = e => save({ connection: toChoice(e.target.value), voice: '' }, `${C.name}’s voice service saved`);
   if (svcId) {
     const s = q('.sv-vsel'), chosen = (v.voices || {})[svcId] && !(v.auto || {})[svcId] ? v.voices[svcId] : (v.connection === svcId ? v.voice : '');
     const picked = now.chosen ? '' : now.voice || '';
@@ -366,11 +382,17 @@ export async function agentVoiceSection(C, el) {
     s.onchange = () => save({ for: svcId, voice: s.value }, s.value ? `${C.name}'s voice saved` : `A voice will be picked for ${C.name}`);
   }
   const sr = q('.sv-speed');
-  let st = null;
-  sr.oninput = () => { q('.sv-speed-v').textContent = `${Number(sr.value).toFixed(2).replace(/0$/, '')}×`; clearTimeout(st); st = setTimeout(() => save({ speed: Number(sr.value) }, 'Its speed saved'), 600); };
+  sr.oninput = () => { q('.sv-speed-v').textContent = `${Number(sr.value).toFixed(2).replace(/0$/, '')}×`; };
+  sr.onchange = () => {
+    q('.sv-reset-speed').hidden = false;
+    save({ speed: Number(sr.value) }, `${C.name}’s speed saved`, false);
+  };
+  q('.sv-reset-speed').onclick = () => save({ inheritSpeed: true }, `${C.name} uses the default speed`);
   const bv = q('.sv-bvoice');
-  if (bv) { browserVoiceOptions(bv, v.browserVoice); bv.onchange = () => save({ browserVoice: bv.value }, 'Its browser voice saved'); }
-  q('.sv-try').onclick = () => {
+  if (bv) { browserVoiceOptions(bv, v.browserVoice); bv.onchange = () => save({ browserVoice: bv.value }, `${C.name}’s browser voice saved`); }
+  q('.sv-try').onclick = async () => {
+    if (pendingVoice.has(C.id)) await pendingVoice.get(C.id);
+    if (!el.isConnected) return;
     const svc = q('.sv-svc').value;
     preview(q('.sv-out'), { service: svc === 'auto' ? 'auto' : toChoice(svc), voice: q('.sv-vsel')?.value || now.voice || v.voice, speed: Number(sr.value), browserVoice: bv?.value || v.browserVoice,
       agent: C.id, text: `Hi, I'm ${C.name}. This is how I sound when we talk.` });

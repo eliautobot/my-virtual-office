@@ -186,6 +186,7 @@
       if (begin(ev, 'resize', d, ev.currentTarget)) { ev.preventDefault(); ev.stopPropagation(); }
     }
     function onHead(ev) {
+      if (win.closest?.(".ah-page")) return;
       if (ev.target.closest && ev.target.closest(o.noDrag)) return;
       var target = ev.currentTarget;
       if (begin(ev, 'move', null, target) && ev.pointerType !== 'mouse') ev.preventDefault();

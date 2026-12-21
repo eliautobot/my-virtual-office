@@ -1040,6 +1040,8 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
     }
     if (!screenKind && currentSection === 'screen') currentSection = 'recent';
     sectionButtons.forEach(button => button.classList.toggle('active', button.dataset.agentPcSection === currentSection));
+    const connect = panel.querySelector('[data-agent-pc-action="connect"]');
+    if (connect) connect.hidden = !summary?.capabilities?.connectFolder;
     renderAgentPCRoots(summary);
   }
 
@@ -1110,7 +1112,9 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
 
   async function disconnectAgentPCRoot(root) {
     if (!root || root.kind !== 'connected') return;
+    const owner = currentAgentId;
     if (!(await confirmAction(`Disconnect ${root.label}?`, 'Files will not be deleted.', 'Disconnect'))) return;
+    if (owner !== currentAgentId) return;
     try {
       await jsonRequest(`/api/agent-pc/${encodeURIComponent(currentAgentId)}/roots/${encodeURIComponent(root.id)}`, { method: 'DELETE' });
       for (const key of [...treeCache.keys()]) if (key.startsWith(`${currentAgentId}:${root.id}:`)) treeCache.delete(key);
@@ -1143,9 +1147,9 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
         const target = normalizePreviewTarget({ ...raw, agentId: normalizedAgentId, workspaceOnly: true });
         if (!target || targets.some(item => previewTargetKey(item) === previewTargetKey(target))) continue;
         targets.push(target);
-        if (target.kind === 'file') hydrateFileTarget(target).then(() => {
-          if (panel.style.display !== 'none' && currentAgentId === normalizedAgentId) renderPanel();
-        });
+        // Restore tab labels only. Archived tabs may be stale or offline;
+        // resolve a descriptor only for the file the person actually opens.
+        if (target.kind === 'file') target.pendingPreview = true;
       }
       const restoredActiveKey = typeof state.activeKey === 'string'
         && targets.some(item => item.agentId === normalizedAgentId && previewTargetKey(item) === state.activeKey)
@@ -1205,6 +1209,10 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
     }
     const list = document.createElement('div');
     list.className = 'agent-pc-resource-list';
+    const history = document.createElement('details');
+    history.className = 'agent-pc-history';
+    const older = document.createElement('div');
+    older.className = 'agent-pc-resource-list';
     for (const item of items) {
       const target = resourceTarget(item, section);
       const row = document.createElement('button');
@@ -1213,6 +1221,10 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
       const kind = item.kind === 'url' ? 'url' : (item.mimeType?.startsWith('image/') ? 'image' : 'file');
       row.innerHTML = `<span class="agent-pc-resource-icon">${kindIcon(kind)}</span><span class="agent-pc-resource-copy"><strong>${escapeHtml(item.title || item.path || item.url || 'Resource')}</strong><small>${escapeHtml(item.path || item.url || item.rawPath || (item.contentAvailable ? 'Saved copy' : 'Unavailable source'))}</small></span><span class="agent-pc-resource-time">${escapeHtml(relativeTime(item.lastSeenAt || item.createdAt))}</span>`;
       row.disabled = !target;
+      if (!target) {
+        row.title = 'Outside a connected folder · history only';
+        row.querySelector('.agent-pc-resource-time').textContent = 'History only';
+      }
       row.addEventListener('click', () => target ? openTarget(target, { showWindow: true }) : showAgentPCToast('Connect the containing folder to open this item.'));
       if (section === 'saved') {
         const savedRow = document.createElement('div');
@@ -1225,11 +1237,15 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
         remove.setAttribute('aria-label', remove.title);
         remove.textContent = '×';
         remove.addEventListener('click', async () => {
+          const owner = currentAgentId;
           if (!(await confirmAction(`Remove the saved copy of ${item.title || 'this item'}?`, "The provider's original file will not be changed.", 'Remove'))) return;
+          if (owner !== currentAgentId) return;
           try {
             await jsonRequest(`/api/agent-pc/${encodeURIComponent(currentAgentId)}/saved/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
+            if (owner !== currentAgentId) return;
             await loadAgentPCSummary(currentAgentId, { force: true });
-            for (const open of targets.filter(target => target.savedId === item.id).map(previewTargetKey)) closeTarget(open, { rememberDismissal: false, render: false });
+            if (owner !== currentAgentId) return;
+            for (const open of targets.filter(target => target.agentId === owner && target.savedId === item.id).map(previewTargetKey)) closeTarget(open, { rememberDismissal: false, render: false });
             renderPanel();
             scheduleAgentPCStateSave();
             showAgentPCToast('Saved copy removed. The provider original was not changed.');
@@ -1238,10 +1254,17 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
         savedRow.appendChild(remove);
         list.appendChild(savedRow);
       } else {
-        list.appendChild(row);
+        (target ? list : older).appendChild(row);
       }
     }
     wrap.appendChild(list);
+    if (older.children.length) {
+      const summaryLine = document.createElement('summary');
+      summaryLine.textContent = 'History only · ' + older.children.length + ' outside connected folders';
+      history.append(summaryLine,older);
+      history.open = !list.children.length;
+      wrap.appendChild(history);
+    }
     panelSurface.replaceChildren(wrap);
   }
 
@@ -1297,7 +1320,7 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
     wrap.innerHTML = `<div class="agent-pc-browser-header"><h2>Files</h2><small>Provider-owned · read only</small></div>`;
     const roots = summary?.roots || [];
     if (!roots.length) {
-      wrap.innerHTML += '<div class="agent-pc-empty">This provider has not exposed a workspace. Connect an approved folder or bring the provider computer online.</div>';
+      wrap.innerHTML += '<div class="agent-pc-empty">No shared folders for this agent. ' + (summary?.capabilities?.connectFolder ? 'Connect an approved folder to browse its files.' : 'Shared folders need to be enabled on this connection. Recent work and saved items are still available.') + '</div>';
       panelSurface.replaceChildren(wrap);
       return;
     }
@@ -1341,29 +1364,38 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
       return;
     }
     updateAgentPCChrome(summary);
-    meta.textContent = `${summary.profile?.providerKind || 'Agent'} · ${summary.profile?.archived ? 'Archived files' : 'Live provider files'} · Read only`;
+    meta.textContent = summary.profile?.archived ? 'Archived files · Read only' :
+      summary.roots?.some(root=>root.online) ? 'Connected folders · Read only' : 'Activity and saved items · No shared folders online';
     if (currentSection === 'screen') { renderScreen(); return; }
     dropScreen();
     if (currentSection === 'files') renderFiles(summary);
     else renderResourceList(summary, currentSection);
   }
 
+  let pcRequest = 0;
   async function openAgentPC(agentId, { targetKey = '', section = '' } = {}) {
     const nextAgentId = String(agentId || '').trim();
     if (!nextAgentId) return null;
+    const request = ++pcRequest;
     if (currentAgentId && currentAgentId !== nextAgentId) {
       rememberAgentViewState(currentAgentId);
       scheduleAgentPCStateSave(currentAgentId);
     }
     const switchingAgent = currentAgentId !== nextAgentId;
     currentAgentId = nextAgentId;
-    if (switchingAgent) applyAgentViewState(currentAgentId);
-    const requestedSection = ['recent', 'sources', 'outputs', 'files', 'saved', 'screen'].includes(section) ? section : '';
+    if (switchingAgent) {
+      if (connectForm) connectForm.hidden = true;
+      dropScreen();
+      applyAgentViewState(currentAgentId);
+    }
+    let requestedSection = ['recent', 'sources', 'outputs', 'files', 'saved', 'screen'].includes(section) ? section : '';
     if (requestedSection) currentSection = requestedSection;
     panel.style.display = 'flex';
     panelSurface.replaceChildren(makeEmptyState('Loading Agent PC…', 'hourglass'));
     try {
-      await loadAgentPCSummary(currentAgentId, { force: true });
+      const pcSummary = await loadAgentPCSummary(currentAgentId, { force: true });
+      if (request !== pcRequest) return null;
+      if (section === 'auto') requestedSection = pcSummary?.roots?.some(r=>r.online) ? 'files' : 'recent';
       if (!requestedSection && !targetKey && switchingAgent) applyAgentViewState(currentAgentId);
       if (requestedSection) {
         currentSection = requestedSection;
@@ -1378,6 +1410,7 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
       requestAnimationFrame(() => controller.constrain());
       return summaries.get(currentAgentId);
     } catch (error) {
+      if (request !== pcRequest) return null;
       title.textContent = `${currentAgentId}'s PC`;
       meta.textContent = 'Agent PC unavailable';
       panelSurface.replaceChildren(makeEmptyState(error.message || 'Agent PC unavailable', 'warn'));
@@ -1414,7 +1447,15 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
     if (currentSection === 'preview' && !target) currentSection = 'recent';
     const summary = summaries.get(currentAgentId);
     updateAgentPCChrome(summary);
-    if (target && currentSection === 'preview') activeKey = previewTargetKey(target);
+    if (target && currentSection === 'preview') {
+      activeKey = previewTargetKey(target);
+      if (target.pendingPreview) {
+        delete target.pendingPreview;
+        hydrateFileTarget(target).then(() => {
+          if (currentSection === 'preview' && activeTarget() === target && panel.style.display !== 'none') renderPanel();
+        });
+      }
+    }
     openButton.disabled = !(target && currentSection === 'preview');
     saveButton.disabled = !(target && currentSection === 'preview' && target.kind !== 'browser');
     refreshButton.disabled = !currentAgentId;
@@ -1468,6 +1509,7 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
   }
 
   function closeWindow() {
+    ++pcRequest;
     panel.style.display = 'none';
     dropScreen();
     expandedPdfViews.forEach(view => view.deactivate());
@@ -1691,6 +1733,7 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
   async function saveActiveTarget() {
     const target = activeTarget();
     if (!target || target.kind === 'browser' || !currentAgentId) return;
+    const owner = currentAgentId;
     try {
       let body;
       if (target.kind === 'url') {
@@ -1713,10 +1756,13 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
         if (!rootId || !path) throw new Error('Connect the folder containing this file before saving a durable copy.');
         body = { kind: 'file', rootId, path, title: target.title };
       }
-      await jsonRequest(`/api/agent-pc/${encodeURIComponent(currentAgentId)}/saved`, {
+      if (owner !== currentAgentId) return;
+      await jsonRequest(`/api/agent-pc/${encodeURIComponent(owner)}/saved`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
-      await loadAgentPCSummary(currentAgentId, { force: true });
+      if (owner !== currentAgentId) return;
+      await loadAgentPCSummary(owner, { force: true });
+      if (owner !== currentAgentId) return;
       showAgentPCToast(`Saved a durable copy of ${target.title}.`);
       renderPanel();
     } catch (error) { showAgentPCToast(error.message); }
@@ -1794,6 +1840,7 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
   const api = {
     open: (target, options) => openTarget(target, options),
     openPC: (agentId, options) => openAgentPC(agentId, options),
+    closeWindow,
     close: closeTarget,
     openWindow,
     showBubble,

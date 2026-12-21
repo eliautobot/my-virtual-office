@@ -270,7 +270,12 @@
             b.type = 'button';
             b.setAttribute('role', 'radio');
             b.dataset.value = o[0];
-            b.addEventListener('click', function () { if (get() !== o[0]) set(o[0]); });
+            b.addEventListener('click', function () {
+                if (get() === o[0]) return;
+                set(o[0]);
+                // Update the radio state immediately; the stage redraw runs next frame.
+                seg._sync();
+            });
             seg.appendChild(b);
             return b;
         });
@@ -528,7 +533,7 @@
     function loop(now) {
         S.raf = 0;
         var panel = document.getElementById('agent-creator-panel');
-        var live = panel && panel.classList.contains('visible') && S.stageCanvas && S.stageCanvas.isConnected && !document.hidden;
+        var live = panel && panel.classList.contains('visible') && S.stageCanvas && S.stageCanvas.isConnected && !S.col.classList.contains('ah-active') && !document.hidden;
         if (!live || !S.playing || reducedMotion()) return;
         if (now - S.lastFrame >= 33) { S.lastFrame = now; drawStage(now); }
         S.raf = requestAnimationFrame(loop);
@@ -1146,7 +1151,6 @@
         { id: 'hats', label: 'Hats and glasses', icon: 'st-hat' },
         { id: 'items', label: 'Items and desk', icon: 'st-mug' },
         { id: 'moves', label: 'Moves', icon: 'trophy' },
-        { id: 'voice', label: 'Voice', icon: 'mic' },
         { id: 'details', label: 'Details', icon: 'edit', phoneOnly: true },
         { id: 'advanced', label: 'Advanced', icon: 'gear' }
     ];
@@ -1983,6 +1987,7 @@
     }
 
     function build(col, agent, state) {
+        window.VOAgentHub?.detach();
         ensureIcons();
         S.col = col;
         S.agent = agent;
@@ -2015,6 +2020,7 @@
         updateCaption();
         syncLockBadge();
         showCat(S.cat || 'looks');
+        if (!isHost() && col.closest('#agent-creator-panel.visible')) window.VOAgentHub?.attach(col, agent);
         startLoop();
     }
 
@@ -2224,7 +2230,7 @@
         var b = e.target.closest && e.target.closest('[data-studio-open]');
         if (!b) return;
         e.preventDefault();
-        openFor(b.getAttribute('data-studio-open'));
+        if (openFor(b.getAttribute('data-studio-open'))) window.VOAgentHub.show('look');
     });
     function wrapWorkspaceRender() {
         if (typeof window._renderAgentWorkspace !== 'function' || window._renderAgentWorkspace._studioWrapped) return;
@@ -2244,10 +2250,11 @@
         rebuild: rebuild,
         refresh: refresh,
         refreshNow: refreshNow,
+        wake: startLoop,
         syncHistory: syncHistory,
         syncSaving: syncSaving,
         decorateList: decorateList,
-        showCategory: function (id) { if (S.col) showCat(id); },
+        showCategory: function (id) { if (S.col) { if (id === 'voice') return window.VOAgentHub.show('voice'); window.VOAgentHub.show('look'); showCat(id); } },
         setPose: setPose,
         randomize: randomize,
         resetLook: resetLook,

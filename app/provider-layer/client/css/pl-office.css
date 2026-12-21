@@ -104,7 +104,7 @@
   background: color-mix(in srgb, var(--vo-accent) 8%, transparent); }
 .ap-back .ap { --ac: var(--vo-accent); }
 .ap-back .ap.panel {
-  border: 2px solid var(--vo-border-strong); border-radius: var(--vo-radius-lg); box-shadow: var(--vo-shadow-pixel);
+  border: var(--vo-border-w) solid var(--vo-border-strong); border-radius: var(--vo-radius-lg); box-shadow: var(--vo-shadow-3);
   backdrop-filter: none; -webkit-backdrop-filter: none; }
 .chat-layer .chatwin.panel, .chat-layer .chat-back.floating .chatwin {
   border: 1px solid var(--vo-border-strong); border-radius: var(--vo-radius-lg); box-shadow: var(--vo-shadow-3);
@@ -265,3 +265,51 @@ html[data-ui-preset="cyberpunk"] .chat-layer .chat-back.floating .chatwin {
   .chat-layer .chatwin .cw-vq { margin-bottom: 4px; }
 }
 @media (max-width: 380px) { .chat-layer .chatwin .cw-tools .cw-tool.cw-model { max-width: 84px; } }   /* (one row of tools at 360 px) */
+
+/* Local provider marks; contrast tiles work in both office themes. The
+   connection status dot is a separate element so it stays live. */
+.vo-provider-logo, .vo-provider-placeholder {
+  display:inline-block; flex:none; width:var(--logo-size,30px); height:var(--logo-size,30px);
+  object-fit:contain; padding:calc(var(--logo-size,30px) * .14); box-sizing:border-box;
+  border-radius:calc(var(--logo-size,30px) * .27); vertical-align:middle;
+  background:#f3f6fc; color:#15213a; user-select:none;
+}
+.vo-provider-logo[data-platform="mausbot"], .vo-provider-logo[data-platform="nanobot"] { padding:0; }
+.vo-provider-logo[data-platform="hermes"] { padding:calc(var(--logo-size,30px) * .08); background:#fce8be; }
+.vo-provider-logo[data-platform="agent-zero"] { padding:calc(var(--logo-size,30px) * .065); }
+.vo-provider-logo[data-platform="claude-code"] { background:#fff1e6; }
+.vo-provider-placeholder { display:inline-grid; place-items:center; }
+.vo-provider-logo[data-platform="paperclip"] { color-scheme:only light; }
+.ap-back .ap-provider-badge { position:relative; display:inline-flex; flex:none; --logo-size:32px; }
+.ap-back .ap-provider-badge .ap-dot { position:absolute; bottom:-2px; right:-2px; box-shadow:0 0 0 2px var(--bg); }
+.ap-back :is(.ap-side .ap-prov,.ap-kind,.ap-add,.ap-mark,.ap-form input,.ap-form select) { border-radius:var(--vo-radius-md); }
+.ap-back :is(.ap-side .ap-prov,.ap-kind) { border-width:var(--vo-border-w); }
+.ap-back .ap-side .ap-prov { min-width:0; gap:12px; padding:10px; }
+.ap-back .ap-pl { gap:3px; }
+.ap-back .ap-kicker.ap-platform { display:flex; align-items:center; gap:8px; --logo-size:24px; margin-bottom:6px; }
+.ap-back .ap-kinds { display:grid; gap:8px; grid-template-columns:repeat(3,minmax(0,1fr)); }
+.ap-back .ap-kind {
+  display:flex; align-items:center; gap:11px; min-width:0; padding:11px 12px;
+  text-align:start; font-size:13px; overflow-wrap:anywhere; transition:background-color .14s, border-color .14s;
+}
+@media (pointer:fine) {
+  .ap-back :is(.ap-kind,.ap-side .ap-prov) { padding-block:calc(var(--vo-control-h) * .27); }
+}
+.ap-back .ap-kind:hover { border-color:var(--ac); }
+.ap-back .ap-kind.on { border-color:var(--ac); color:var(--text); }
+.ap-back .ap-kind.on::after { content:''; margin-left:auto; width:7px; height:7px; border-radius:50%; background:var(--ac); flex:none; }
+@media (max-width:920px) {
+  .ap-back .ap-kinds { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .ap-back .ap-kind { --logo-size:26px; font-size:12.5px; gap:8px; padding:9px 10px; }
+}
+@media (max-width:760px) {
+  .ap-back .ap-head .ap-sub { display:none; }
+  .ap-back .ap-head { padding:10px 12px; }
+  .ap-back .ap-head .ap-mark { width:34px; height:34px; }
+  .ap-back .ap-side .ap-prov { max-width:240px; padding:7px 10px; }
+  .ap-back .ap-provider-badge { --logo-size:28px; }
+}
+@media (max-width:380px) {
+  .ap-back .ap-kind { --logo-size:24px; gap:7px; padding:8px; font-size:12px; }
+  .ap-back .ap-kind.on::after { display:none; }
+}

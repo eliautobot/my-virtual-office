@@ -1475,7 +1475,7 @@
         panel.dataset.voPcWindow = '1';
         var opener = null;
         var shown = false;
-        var isOpen = function () { return panel.style.display !== 'none' && window.getComputedStyle(panel).display !== 'none'; };
+        var isOpen = function () { return !panel.closest('.ah-page') && panel.style.display !== 'none' && window.getComputedStyle(panel).display !== 'none'; };
         var sync = function () {
             var open = isOpen();
             if (open && !shown) {
@@ -1498,7 +1498,7 @@
         };
         new MutationObserver(sync).observe(panel, { attributes: true, attributeFilter: ['style', 'class', 'hidden'] });
         panel.addEventListener('keydown', function (event) {
-            if (event.defaultPrevented) return;
+            if (event.defaultPrevented || panel.closest('.ah-page')) return;
             if (event.key === 'Escape') {
                 var closeBtn = panel.querySelector('[data-preview-action="close"]');
                 if (!closeBtn) return;
@@ -1923,10 +1923,9 @@
             if (typeof window._acpSelectAgent === 'function') window._acpSelectAgent(agentId);
             return;
         }
-        askAgentChanges('Save them before switching to another agent?').then(function (choice) {
+        askAgentChanges('Save them before switching to another agent?').then(async function (choice) {
             if (choice === 'save') {
-                if (typeof window._acpSave === 'function') window._acpSave();
-                window._acpUnsaved = false;
+                if (!window._acpSave || !await window._acpSave() || window._acpUnsaved) { refreshMobileAgentPicker(); return; }
             } else if (choice === 'discard') {
                 discardAgentChanges(false);
             } else {
@@ -1989,7 +1988,7 @@
         window.agents.forEach(function (agent) {
             var option = document.createElement('option');
             option.value = agent.id;
-            option.textContent = agent.emoji + ' ' + agent.name + ' (' + (agent.branch || 'Unassigned') + ')';
+            option.textContent = agent.name + ' · ' + (window.getBranchDisplayName?.(agent.branch || 'UNASSIGNED') || agent.branch || 'Unassigned');
             if (agent.id === selected) option.selected = true;
             picker.appendChild(option);
         });
@@ -2003,8 +2002,15 @@
         panel.setAttribute('aria-modal', 'true');
         panel.setAttribute('aria-label', 'Agent Studio');
         var title = panel.querySelector('.agent-panel-title');
-        if (title) title.textContent = 'Agent studio';
-        var closeBtn = panel.querySelector('.agent-panel-header button');
+        if (title) {
+            title.textContent = 'Agent Studio';
+            if (document.documentElement.dataset.voReview === 'true') {
+                var notice = make('small', 'ah-review', 'Preview');
+                notice.title = 'Office edits stay here. Chats, provider models and instruction files are live.';
+                title.appendChild(notice);
+            }
+        }
+        var closeBtn = panel.querySelector('.agent-panel-header .catalog-close-btn');
         if (closeBtn) iconCloseButton(closeBtn, 'Close Agent Studio');
 
         var body = panel.querySelector('.agent-panel-body');
@@ -2143,9 +2149,9 @@
                 var closing = panel && panel.classList.contains('visible');
                 var args = arguments;
                 if (closing && window._acpUnsaved && !uiBypassCloseGuard) {
-                    askAgentChanges('Save them before closing Agent Studio?').then(function (choice) {
+                    askAgentChanges('Save them before closing Agent Studio?').then(async function (choice) {
                         if (choice === 'save') {
-                            if (typeof window._acpSave === 'function') window._acpSave();
+                            if (!window._acpSave || !await window._acpSave() || window._acpUnsaved) return;
                         } else if (choice === 'discard') {
                             discardAgentChanges(false);
                         } else {

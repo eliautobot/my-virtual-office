@@ -257,7 +257,7 @@
   const HERMES_APPROVAL_POLL_MS = 1500;
   const HERMES_HISTORY_POLL_MS = 250;
   const CHAT_SELECTION_STORAGE_KEY = 'vo-chat-selection-v1';
-  const MOBILE_CHAT_SCROLL_SURFACE_SELECTOR = '.chat-messages, .chat-sessions-list, .chat-input, .task-progress-body';
+  const MOBILE_CHAT_SCROLL_SURFACE_SELECTOR = '.chat-messages, .chat-sessions-list, .chat-input, .task-progress-body, .office-reference-body';
   const CHAT_BOTTOM_FOLLOW_THRESHOLD = 28;
   const CHAT_BOTTOM_REATTACH_THRESHOLD = 2;
   const CHAT_MANUAL_SCROLL_INTENT_MS = 180;
@@ -1652,6 +1652,7 @@
     beginSessionSelection() {
       this.selectionGeneration = (this.selectionGeneration || 0) + 1;
       this.sessionSelectionPending = true;
+      this.activeProviderSession = null;
       this.providerHealth = '';
       this.lastUsage = null;
       ++this.historyRefreshSeq;
@@ -1668,7 +1669,10 @@
       const base = option?.dataset.sessionKey;
       const belongs = kind === 'openclaw' ? this.sessionKey.startsWith(`agent:${owner}:`) :
         (this.sessionKey === base || this.sessionKey.startsWith(`${base}:`));
-      const nativeSessionId = kind === 'openclaw' ? this.sessionKey : this.selectedProviderSessionId();
+      // A base profile key has no session id. Only the exact, still-current
+      // list response may supply one. Never replace a pinned window's chat.
+      const nativeSessionId = kind === 'openclaw' ? this.sessionKey :
+        this.selectedProviderSessionId() || this.confirmedProviderSession();
       const identity = !this.sessionSelectionPending && this.root.classList.contains('open') && !document.hidden && option?.value === this.selectedAgentKey &&
         belongs && owner && option?.dataset.providerConnectionId && nativeSessionId && !nativeSessionId.includes('@new') ? {
           connectionId: option.dataset.providerConnectionId, providerKind: kind, nativeOwnerId: owner, nativeSessionId
@@ -2984,12 +2988,14 @@
         data = await res.json();
       } catch (e) {
         if (requestSeq !== this.sessionsRefreshSeq || selectionFence !== this.selectionFence() || requestSessionKey !== this.sessionKey || this.sessionSelectionPending) return;
+        this.replaceSessionRows([]);
         this.sessionsListEl.innerHTML = '<div class="chat-sessions-empty">Sessions unavailable</div>';
         return;
       }
       const currentAgentId = String(this.getSelectedAgentId() || this.selectedAgentKey || '');
       if (requestSeq !== this.sessionsRefreshSeq || requestAgentId !== currentAgentId || selectionFence !== this.selectionFence() || requestSessionKey !== this.sessionKey || this.sessionSelectionPending) return;
       if (!data?.ok || !Array.isArray(data.sessions)) {
+        this.replaceSessionRows([]);
         const err = (data && data.error) ? String(data.error) : 'Sessions unavailable';
         this.sessionsListEl.innerHTML = '';
         const div = document.createElement('div');
@@ -2998,8 +3004,23 @@
         this.sessionsListEl.appendChild(div);
         return;
       }
-      this.currentSessions = data.sessions;
+      this.replaceSessionRows(data.sessions);
       this.renderSessionsList(data);
+    }
+
+    replaceSessionRows(rows) {
+      this.currentSessions = rows;
+      const active = rows.filter(s => s?.active === true);
+      const id = active.length === 1 && typeof active[0].id === 'string' ? active[0].id.trim() : '';
+      this.activeProviderSession = id && !id.startsWith('@') && this.sessionKey === this.selectedProviderBaseSessionKey()
+        ? {id, base: this.sessionKey, fence: this.selectionFence()} : null;
+      this.syncTaskProgress();
+    }
+
+    confirmedProviderSession() {
+      const a = this.activeProviderSession;
+      return a && !this.sessionSelectionPending && a.base === this.sessionKey &&
+        a.base === this.selectedProviderBaseSessionKey() && a.fence === this.selectionFence() ? a.id : '';
     }
 
     activeSessionIdForPanel() {
@@ -3007,8 +3028,7 @@
       if (this.isPendingProviderSession()) return '@pending';
       const selected = this.selectedProviderSessionId();
       if (selected) return selected;
-      const active = this.currentSessions.find(s => s.active);
-      return active ? active.id : '';
+      return this.confirmedProviderSession();
     }
 
     renderSessionsList(data) {

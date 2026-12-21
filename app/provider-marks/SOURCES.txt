@@ -1,0 +1,19 @@
+Provider marks for identification only; names and logos belong to their respective owners.
+All icons are served locally. No provider account information is sent to the sources.
+
+Lobe Icons — https://icons.lobehub.com/sections/components
+@lobehub/icons-static-svg 1.107.0 (MIT; see LobeHub-LICENSE.txt)
+https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.107.0.tgz
+  openclaw.svg       openclaw-color.svg
+  hermes.svg         hermesagent.svg
+  codex.svg          codex-color.svg
+  claude-code.svg    claudecode-color.svg
+  opencode.svg       opencode.svg
+  antigravity.svg    antigravity-color.svg
+
+Project icons
+  letta.svg       https://docs.letta.com/favicon.svg
+  agent-zero.svg  https://raw.githubusercontent.com/agent0ai/agent-zero/main/webui/public/favicon_round.svg
+  paperclip.svg   https://raw.githubusercontent.com/paperclipai/paperclip/master/ui/public/favicon.svg
+  mausbot.png     https://raw.githubusercontent.com/milind-soni/OpenMausBot/main/public/app-icon-192.png
+  nanobot.png     https://raw.githubusercontent.com/HKUDS/nanobot/main/webui/public/brand/nanobot_favicon_32.png

@@ -18,7 +18,11 @@ and Antigravity) and shows what each agent is really doing, live: the command it
 it reads, the file it edits, the approval it waits for. Click an agent to chat with it, open its
 PC, or change its settings.
 
-**New in [0.21.3](docs/RELEASE-NOTES-0.21.3.md):** Start a Hermes chat without opening Desktop first,
+**New in [0.22.0](docs/RELEASE-NOTES-0.22.0.md):** Select an agent to open a compact action
+card. Manage its model, voice, files and desk in **Agent Studio**. In chat, find agents by
+branch, name or provider.
+
+**In [0.21.3](docs/RELEASE-NOTES-0.21.3.md):** Start a Hermes chat without opening Desktop first,
 edit or regenerate messages and answer tool requests on both newer and older Hermes servers.
 
 **In [0.21.2](docs/RELEASE-NOTES-0.21.2.md):** Hermes agents offer each model's own thinking levels, as Hermes
@@ -140,12 +144,12 @@ exactly the source you checked out (for example before its image is published), 
 point Compose at it:
 
 ```bash
-docker build -t my-virtual-office:0.21.3 ./app
-VO_IMAGE=my-virtual-office:0.21.3 docker compose up -d virtual-office
+docker build -t my-virtual-office:0.22.0 ./app
+VO_IMAGE=my-virtual-office:0.22.0 docker compose up -d virtual-office
 ```
 
 Check which version is running at `http://localhost:8090/health` (it answers
-`{"ok": true, "status": "running", "version": "0.21.3"}`).
+`{"ok": true, "status": "running", "version": "0.22.0"}`).
 
 The image includes Node.js 24 and the provider layer dependencies. The compose file uses
 Docker's bridge network, so the office reaches OpenClaw on your computer at
@@ -206,7 +210,7 @@ approval" and the `openclaw devices approve <id>` command to run on the OpenClaw
 ### Images and platforms
 
 - `ghcr.io/eliautobot/my-virtual-office:latest`
-- `ghcr.io/eliautobot/my-virtual-office:<version>` for release tags, such as `0.21.3`
+- `ghcr.io/eliautobot/my-virtual-office:<version>` for release tags, such as `0.22.0`
 - `ghcr.io/eliautobot/my-virtual-office:<commit-sha-prefix>` for exact pins
 
 Images are published for `linux/amd64` and `linux/arm64`, so the office itself runs on x86_64
@@ -455,7 +459,7 @@ and headline is filled in from data the office already has, so it never costs to
 - **Moods:** focused, stuck, relieved, asleep and waiting, from real run outcomes, shown on the
   agents' faces too.
 - **Celebrations:** "+N XP" pops, confetti, high-fives, a "Project done!" pennant and cake. Each
-  agent plays its own signature victory move on real wins (pick it in Agent Studio > Moves).
+  agent plays its own signature victory move on real wins (pick it in Agent Studio > Look & desk > Moves).
 - **Click reactions:** click an agent and it waves; click a lamp, the TV, the vending machine, the
   coffee maker, the whiteboard and other pieces and they react (only in your browser, never
   saved, never in edit mode).
@@ -605,6 +609,20 @@ changing the model in the agent's settings (Agent Studio) replaces the one picke
   editor sheet shows two rows of items.
 
 ### 👤 Agent Studio
+- Select a character to see its branch, provider and status. From the card, open **Chat**,
+  a new window, **PC**, or **Voice**. Wave or show the latest bubble when available.
+- Choose **Agent Studio → Overview** for the selected agent. **Brain** shows its provider
+  and default model. Where the provider and your access permit changes, confirm the new
+  model before it goes live. **Activity** is separate from settings.
+- **Voice** and **Settings → Voice** edit the same agent. Choose a voice service and speed,
+  or select **Use default speed** to follow the account again.
+- **Workspace** holds tasks and notes. On supported connections, managers can open agent
+  instructions and confirm an edit. If the provider has a newer copy, save your draft
+  elsewhere and reopen the file. **PC** holds the file browser, previews and saved work.
+- The chat picker groups agents by **Branch**, with unassigned agents last. Choose **Name**
+  or **Provider** in the picker to change the order, or search to narrow the results.
+
+#### Look & desk
 - **Agents** (key `G`): create agents on any provider that supports it, and change how they look
   on a big live stage drawn by the office itself, with the desk, chair and name tag. Poses (Stand,
   Walk, Sit and type, Idle), facing (front, left, right, back) and zoom.
@@ -983,8 +1001,8 @@ Or build the source you checked out:
 
 ```bash
 git pull
-docker build -t my-virtual-office:0.21.3 ./app
-VO_IMAGE=my-virtual-office:0.21.3 docker compose up -d virtual-office
+docker build -t my-virtual-office:0.22.0 ./app
+VO_IMAGE=my-virtual-office:0.22.0 docker compose up -d virtual-office
 ```
 
 `docker compose up -d virtual-office` recreates only the office container. The `vo-data` volume,
@@ -1002,6 +1020,7 @@ Checking out an older git tag alone does not change the running image. If the ol
 trouble with data written by the newer one, restore the backup into the volume (stop the
 container first, then extract `vo-data-backup.tgz` into it the same way).
 
+See [0.22.0](docs/RELEASE-NOTES-0.22.0.md) for Agent Studio, per-agent voice and the chat picker.
 See [0.21.3](docs/RELEASE-NOTES-0.21.3.md) for new Hermes chats, edits and approvals.
 See [0.21.2](docs/RELEASE-NOTES-0.21.2.md) for each Hermes model's own thinking levels.
 See [0.21.1](docs/RELEASE-NOTES-0.21.1.md) for Hermes connections that recover by themselves.
@@ -1067,7 +1086,7 @@ are missing. Live tests need `VO_TEST_URL` pointing at a disposable office.
 
 ## Documentation
 
-- [Release notes 0.21.3](docs/RELEASE-NOTES-0.21.3.md), [0.21.2](docs/RELEASE-NOTES-0.21.2.md), [0.21.1](docs/RELEASE-NOTES-0.21.1.md), [0.21.0](docs/RELEASE-NOTES-0.21.0.md), [0.20.0](docs/RELEASE-NOTES-0.20.0.md), [0.19.0](docs/RELEASE-NOTES-0.19.0.md), [0.18.0](docs/RELEASE-NOTES-0.18.0.md), [0.17.1](docs/RELEASE-NOTES-0.17.1.md), [0.17.0](docs/RELEASE-NOTES-0.17.0.md), [0.16.1](docs/RELEASE-NOTES-0.16.1.md), [0.16.0](docs/RELEASE-NOTES-0.16.0.md), [0.15.1](docs/RELEASE-NOTES-0.15.1.md), [0.15.0](docs/RELEASE-NOTES-0.15.0.md), [0.14.0](docs/RELEASE-NOTES-0.14.0.md), [0.13.1](docs/RELEASE-NOTES-0.13.1.md), [0.13.0](docs/RELEASE-NOTES-0.13.0.md), [0.12.0](docs/RELEASE-NOTES-0.12.0.md) (start here coming from 0.7.x), [0.11.0](docs/RELEASE-NOTES-0.11.0.md), [0.10.1](docs/RELEASE-NOTES-0.10.1.md), [0.10.0](docs/RELEASE-NOTES-0.10.0.md), [0.9.0](docs/RELEASE-NOTES-0.9.0.md),
+- [Release notes 0.22.0](docs/RELEASE-NOTES-0.22.0.md), [0.21.3](docs/RELEASE-NOTES-0.21.3.md), [0.21.2](docs/RELEASE-NOTES-0.21.2.md), [0.21.1](docs/RELEASE-NOTES-0.21.1.md), [0.21.0](docs/RELEASE-NOTES-0.21.0.md), [0.20.0](docs/RELEASE-NOTES-0.20.0.md), [0.19.0](docs/RELEASE-NOTES-0.19.0.md), [0.18.0](docs/RELEASE-NOTES-0.18.0.md), [0.17.1](docs/RELEASE-NOTES-0.17.1.md), [0.17.0](docs/RELEASE-NOTES-0.17.0.md), [0.16.1](docs/RELEASE-NOTES-0.16.1.md), [0.16.0](docs/RELEASE-NOTES-0.16.0.md), [0.15.1](docs/RELEASE-NOTES-0.15.1.md), [0.15.0](docs/RELEASE-NOTES-0.15.0.md), [0.14.0](docs/RELEASE-NOTES-0.14.0.md), [0.13.1](docs/RELEASE-NOTES-0.13.1.md), [0.13.0](docs/RELEASE-NOTES-0.13.0.md), [0.12.0](docs/RELEASE-NOTES-0.12.0.md) (start here coming from 0.7.x), [0.11.0](docs/RELEASE-NOTES-0.11.0.md), [0.10.1](docs/RELEASE-NOTES-0.10.1.md), [0.10.0](docs/RELEASE-NOTES-0.10.0.md), [0.9.0](docs/RELEASE-NOTES-0.9.0.md),
   [0.8.0](docs/RELEASE-NOTES-0.8.0.md),
   [0.7.4](docs/RELEASE-NOTES-0.7.4.md),
   [0.7.3](docs/RELEASE-NOTES-0.7.3.md), [0.7.2](docs/RELEASE-NOTES-0.7.2.md)

@@ -14,6 +14,14 @@ third-party components below, each under its own licence. The licence text of ea
 
 The fonts are WOFF2 web subsets: latin and latin-ext in `app/fonts`, latin only in `website/fonts`.
 
+## Provider marks
+
+The icons in `app/provider-marks/` identify compatible platforms, not endorsements.
+The names and marks belong to their owners. See [sources](app/provider-marks/SOURCES.txt),
+[Lobe Icons license](app/provider-marks/LobeHub-LICENSE.txt) and
+[upstream notices](app/provider-marks/PROJECT-NOTICES.txt). The office serves these files
+locally and does not send provider connection details to an icon service.
+
 ## Office sound and music
 
 - **Sound effects** (`app/office-sounds/`): generated for My Virtual Office with the ElevenLabs sound-effects model

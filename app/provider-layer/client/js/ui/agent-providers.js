@@ -11,6 +11,7 @@ import { bus } from '../core/state.js';
 import { auth } from '../core/auth.js';
 import { getJSON, post } from '../core/net.js';
 import { h, esc } from '../core/util.js';
+import { providerMark } from './agent-directory.js';
 import { loadOfficeProviders, renderSettings, renderConnectionRow, healthOf } from './office-settings.js';
 
 let app = null, btn = null, W = null;            // W: the open window's state, or null
@@ -223,7 +224,7 @@ function keepOffice(p) {
 /** A built-in provider's page: its state, what it is, and its settings (Save, Test). */
 function paintOffice(pane) {
   const id = W.office, known = (D.office || []).find(x => x.id === id);
-  pane.innerHTML = `<div class="ap-office-page" data-builtin="${esc(id)}"><div class="ap-ph"><div><span class="ap-kicker">Built into the office</span>
+  pane.innerHTML = `<div class="ap-office-page" data-builtin="${esc(id)}"><div class="ap-ph"><div><span class="ap-kicker ap-platform">${providerMark(id)} Built into the office</span>
     <h3>${esc(known ? known.name || id : id)}</h3><span class="ap-pill busy"><i></i>Checking…</span></div></div><div class="ap-office-body"><p class="hint">Loading…</p></div></div>`;
   const page = pane.firstElementChild;
   const head = p => {
@@ -427,25 +428,26 @@ function confirmChange({ title, rows = [], details = [], note = '', danger = fal
     box.querySelector('.ap-yes').focus();
   });
 }
+const providerBadge = (kind, status) => `<span class="ap-provider-badge" aria-hidden="true">${providerMark(kind)}<i class="ap-dot ${status}"></i></span>`;
 function paintSide() {
   const side = W.el.querySelector('.ap-side');
   const addable = D.kinds.filter(k => k.addable);
   side.innerHTML = `${D.providers.map(p => {
     const s = stateOf(p), k = D.kinds.find(x => x.id === p.kind);
     return `<button type="button" class="ap-prov${W.view === 'provider' && W.sel === p.id ? ' on' : ''}" data-id="${p.id}">
-      <i class="ap-dot ${STATE[s].cls}" aria-hidden="true"></i><span class="ap-pl"><b>${esc(p.label)}</b>
-      <small>${esc(k ? k.label : p.kind)} · <span data-i18n>${esc(p.enabled ? STATE[s].word : 'Switched off')}</span>${p.agents && p.agents.length ? ` · <span data-i18n>${p.agents.length} agent${p.agents.length === 1 ? '' : 's'}</span>` : ''}</small></span></button>`;
+      ${providerBadge(p.kind, STATE[s].cls)}<span class="ap-pl"><b>${esc(p.label)}</b>
+      <small>${p.label === k?.label ? '' : esc(k?.label || p.kind) + ' · '}<span data-i18n>${esc(p.enabled ? STATE[s].word : 'Switched off')}</span>${p.agents && p.agents.length ? ` · <span data-i18n>${p.agents.length} agent${p.agents.length === 1 ? '' : 's'}</span>` : ''}</small></span></button>`;
   }).join('')}
     ${D.hapi.length ? `<div class="ap-hapi" role="group" aria-label="Hermes API server (older connection)"><div class="ap-hapi-t">Hermes API server (older connection)</div>${D.hapi.map(q => {
       const s = stateOf(q), n = (q.agents || []).filter(a => !a.hidden).length;
       return `<button type="button" class="ap-prov ap-hapi-row${W.view === 'hapi' && W.hapi === q.id ? ' on' : ''}" data-hapi="${esc(q.id)}">
-      <i class="ap-dot ${STATE[s].cls}" aria-hidden="true"></i><span class="ap-pl"><b>${esc(q.name || q.id)}</b>
+      ${providerBadge('hermes', STATE[s].cls)}<span class="ap-pl"><b>${esc(q.name || q.id)}</b>
       <small><span data-i18n>Older API server</span> · <span data-i18n>${esc(q.enabled ? STATE[s].word : 'Switched off')}</span>${n ? ` · <span data-i18n>${n} agent${n === 1 ? '' : 's'}</span>` : ''}</small></span></button>`;
     }).join('')}</div>` : ''}
     ${builtins().length ? `<div class="ap-hapi ap-builtin" role="group" aria-label="Built into the office"><div class="ap-hapi-t">Built into the office</div>${builtins().map(q => {
       const hl = healthOf(q), off = q.values && q.values.enabled === false;
       return `<button type="button" class="ap-prov ap-builtin-row${W.view === 'office' && W.office === q.id ? ' on' : ''}" data-builtin="${esc(q.id)}">
-      <i class="ap-dot ${off ? 'off' : hl.cls}" aria-hidden="true"></i><span class="ap-pl"><b>${esc(q.name || q.id)}</b>
+      ${providerBadge(q.id, off ? 'off' : hl.cls)}<span class="ap-pl"><b>${esc(q.name || q.id)}</b>
       <small><span data-i18n>${q.id === 'claude-code' ? 'Legacy CLI' : 'Built in'}</span> · <span data-i18n>${esc(off ? 'Switched off' : hl.word)}</span></small></span></button>`;
     }).join('')}</div>` : ''}
     ${addable.length ? `<button type="button" class="btn ap-add${W.view === 'add' ? ' on' : ''}">➕ Add provider</button>` : ''}
@@ -477,7 +479,7 @@ function edgeHints() {
 function hapiHtml(q) {
   const s = stateOf(q), url = (q.fields && q.fields.apiUrl) || '', agents = (q.agents || []).filter(a => !a.hidden);
   const fix = q.enabled && q.status && q.status.state !== 'connected' ? (q.status.detail || '') : '';
-  return `<div class="ap-hapi-page"><span class="ap-kicker">Hermes API server (older connection)</span><h3>${esc(q.name || q.id)}</h3>
+  return `<div class="ap-hapi-page"><span class="ap-kicker ap-platform">${providerMark('hermes')} Hermes API server (older connection)</span><h3>${esc(q.name || q.id)}</h3>
     <p><i class="ap-dot ${STATE[s].cls}" aria-hidden="true"></i> ${esc(q.enabled ? STATE[s].word : 'Switched off')}${url ? ` · <code>${esc(url)}</code>` : ''}</p>
     ${fix ? `<p class="hint bad">${esc(fix)}</p>` : ''}
     <p class="hint">Hermes API server connections keep working as before in the office's own chat window: chat, chats list, approvals and stop.</p>
@@ -530,7 +532,7 @@ function providerHtml(p) {
         <button type="button" class="btn small primary ap-chat" data-agent="${a.id}"${s === 'connected' ? '' : ' disabled title="Not connected"'}>💬 Chat</button></div>`).join('')}</div>`
     : `<p class="hint">${s === 'connected' ? 'Its agents are being listed…' : 'Its agents appear here once it is connected.'}</p>`;
   const cfg = mgr && p.config ? p.config : null;
-  return `<div class="ap-ph"><div><span class="ap-kicker">${esc(k.label)}</span><h3>${esc(p.label)}</h3>
+  return `<div class="ap-ph"><div><span class="ap-kicker ap-platform">${providerMark(p.kind)} ${esc(k.label)}</span><h3>${esc(p.label)}</h3>
       <span class="ap-pill ${STATE[s].cls}"><i></i>${esc(p.enabled ? (s === 'connected' && st.version ? `Connected · ${k.label} ${st.version}` : STATE[s].word) : 'Switched off')}</span>
       ${k.managerRuns ? '<span class="tag">Manager only</span>' : p.scope === 'installation' ? '<span class="tag">Shared</span>' : '<span class="tag">Only you</span>'}</div>
     ${mgr ? `<div class="ap-acts">${k.verifyReconnect && p.enabled ? '<button type="button" class="btn small ap-test">Test connection</button>' : ''}<button type="button" class="btn small ap-reconnect"${p.enabled ? '' : ' disabled'}>↻ Reconnect</button><button type="button" class="btn small ap-edit">Edit</button>
@@ -579,9 +581,9 @@ function paintForm(pane) {
   W.kind = k.id;
   const admin = auth.can('connections.manage');
   pane.innerHTML = `<form class="ap-form aform" autocomplete="off">
-    <div class="ap-ph"><div><span class="ap-kicker">${edit ? 'Edit' : 'Add provider'}</span><h3${edit ? '' : ' data-i18n'}>${edit ? esc(edit.label) : 'Connect an agent platform'}</h3></div></div>
+    <div class="ap-ph"><div><span class="ap-kicker ap-platform">${edit ? providerMark(k.id)+' Edit' : 'Add provider'}</span><h3${edit ? '' : ' data-i18n'}>${edit ? esc(edit.label) : 'Connect an agent platform'}</h3></div></div>
     ${edit ? '' : `<div class="ap-kinds" role="radiogroup" aria-label="Provider">${kinds.map(x => `<button type="button" class="ap-kind${x.id === k.id ? ' on' : ''}" role="radio" aria-checked="${x.id === k.id}" data-kind="${esc(x.id)}">
-      <b>${esc(x.label)}</b></button>`).join('')}</div>`}
+      ${providerMark(x.id)}<b>${esc(x.label)}</b></button>`).join('')}</div>`}
     ${k.setup ? `<div class="ap-card wait" role="status"><h4>Set up ${esc(k.label)}</h4><p>${esc(k.setup)}</p></div>` : ''}
     ${nativeSetup[k.id] ? `<div class="ap-card ap-setup"><h4>Connect ${esc(k.label)}</h4><p>${esc(nativeSetup[k.id][0])}</p>
       <small class="hint">Saving checks access without sending a chat. Computers on a private network require an administrator and “This installation”.</small></div>` : ''}

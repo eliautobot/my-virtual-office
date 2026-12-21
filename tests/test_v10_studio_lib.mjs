@@ -156,6 +156,12 @@ export async function showStudio(page, agentId = 'alpha') {
     }
     if (window._agentPanelSelectedId !== id) _acpSelectAgent(id);
   }, agentId);
+  // The character editor now lives in Look & desk, not the landing page.
+  // Use the real tab and wait for a rendered stage before measuring it.
+  const look = page.locator('[data-studio-tab="look"]');
+  await look.waitFor({ state: 'visible' });
+  if (await look.getAttribute('aria-current') !== 'page') await look.click();
+  await page.locator('.st-stage-canvas').waitFor({ state: 'visible' });
   await page.waitForTimeout(150);
 }
 

@@ -21,6 +21,7 @@ import { S, select } from '../core/state.js';
 import { getJSON, post } from '../core/net.js';
 import { auth } from '../core/auth.js';
 import { h, esc } from '../core/util.js';
+import { directory, modes, pickerGroups, providerMark, sortMode } from './agent-directory.js';
 import { stateOf, isExt, manages } from '../core/agent-view.js';
 import { render } from './chat-md.js';
 import { Rail } from './chat-rail.js';
@@ -608,7 +609,7 @@ export function create(a, mgr, o = {}) {
       <section class="cw-main">
         <header class="cw-head" title="">
           <button type="button" class="btn icon cw-burger" title="Sidebar (Ctrl+K: search)" aria-label="Sidebar">☰</button>
-          <button type="button" class="cw-agent" aria-haspopup="listbox" title="Chat with another agent"><span class="cw-av" data-avatar>🤖</span>
+          <button type="button" class="cw-agent" aria-haspopup="dialog" aria-expanded="false" title="Chat with another agent"><span class="cw-av" data-avatar>🤖</span>
             <span class="cw-id"><b class="cw-name">Chat</b><span class="cw-status"></span></span><span class="cw-caret" aria-hidden="true">▾</span></button>
           <span class="cw-title" title="" data-noicon></span>
           <div class="cw-acts">
@@ -1367,7 +1368,16 @@ export function create(a, mgr, o = {}) {
   }
 
   // ------------------------------------------------------------------------------------------------ menus
-  function closePop() { if (W?.pop) { W.pop.remove(); W.pop = null; } }
+  function closePop() {
+    if (!W?.pop) return;
+    if (W.pop.classList.contains('cw-pop-agents')) {
+      const anchor = W.el.querySelector('.cw-agent');
+      anchor?.setAttribute('aria-expanded','false');
+      if (W.pop.contains(document.activeElement)) anchor?.focus({preventScroll:true});
+    }
+    W.pop.remove();
+    W.pop = null;
+  }
   /** A small menu under (or above) `anchor`: items [{ label, sub, on, run, danger }] or HTML with its own handler. */
   function popup(anchor, items, { cls = '', html = null, wire = null } = {}) {
     closePop();
@@ -1389,17 +1399,84 @@ export function create(a, mgr, o = {}) {
   /** The agents to chat with: one picked shows here (one another window already shows: that window comes forward); the
    *  ⧉ beside each opens it in a window of its own (Ctrl/⌘ or the middle button on its row too). */
   function agentMenu(anchor) {
+    if (W.pop?.classList.contains('cw-pop-agents')) { closePop(); return; }
     const list = chattable();
     if (!list.length) return;
     const more = mgr.canOpen();
-    // (an agent of an agent provider says which: OpenClaw · its connection's name)
-    const html = list.map((a, k) => {
+    const rows = directory(list, app.pickerDesks?.());
+    const preference = 'vo.chat.agent-sort.' + (auth.account?.id ?? 'local');
+    let mode = sortMode(store.get(preference, 'branch'));
+    const labels = {branch:'Branch', name:'Name', provider:'Provider'};
+    const html = `<div class="cw-directory-tools">
+      ${list.length > 7 ? '<div class="cw-directory-search"><input type="search" aria-label="Find an agent" placeholder="Search agents" title="Search by name, branch or provider" autocomplete="off" spellcheck="false"><small aria-live="polite"></small></div>' : ''}
+      <div class="cw-directory-sort" role="group" aria-label="Sort agents by">
+        <span>Sort by</span>${modes.map(id => `<button type="button" data-sort="${id}">${labels[id]}</button>`).join('')}
+      </div></div>
+      <div class="cw-directory-list"></div>`;
+    function rowHtml({agent:a, name, index:k, platform, connection, branch, kind}) {
       const there = a.id !== W.agentId ? mgr.showing(a.id, me) : null, on = a.id === W.agentId;
-      const sub = [there ? 'Open in another window' : '', a.provider ? `${a.provider.label} · ${a.provider.connection}` : '', a.mine ? 'yours' : a.level === 'manage' ? 'shared to manage' : 'shared with you'].filter(Boolean).join(' · ');
-      return `<div class="cw-pi-row" role="none"><button type="button" class="cw-pi${on ? ' on' : ''}" data-k="${k}" role="menuitem"><span class="cw-pi-l" data-noicon>${esc(`${a.emoji || '🤖'}  ${a.name}`)}</span><span class="cw-pi-s">${esc(sub)}</span>${on ? '<span class="cw-pi-ok" aria-hidden="true">✓</span>' : ''}</button>
+      const sub = [mode !== 'provider' && platform, (mode === 'provider' || connection !== platform) && connection,
+        mode !== 'branch' && branch, there && 'Open in another window',
+        !a.mine && (a.level === 'manage' ? 'Shared to manage' : 'Shared with you')].filter(Boolean).join(' · ');
+      return `<div class="cw-pi-row"><button type="button" class="cw-pi${on ? ' on' : ''}" data-k="${k}" ${on ? 'aria-current="true"' : ''}>
+          <span class="cw-directory-avatar" aria-hidden="true"><span class="cw-directory-face" data-noicon>${esc(a.emoji || '🤖')}</span>${providerMark(kind)}</span>
+          <span class="cw-pi-l" data-noicon>${esc(name)}</span>
+          <span class="cw-pi-s">${esc(sub)}</span>${on ? '<span class="cw-pi-ok" aria-hidden="true">✓</span>' : ''}</button>
         <button type="button" class="cw-pi-new" data-new="${k}" title="${more ? `Open ${esc(a.name)} in a new window` : 'Four chat windows are open: close one first'}" aria-label="Open ${esc(a.name)} in a new window"${more ? '' : ' disabled'}>${icon('newwin')}</button></div>`;
-    }).join('');
+    }
     popup(anchor, null, { cls: 'cw-pop-agents', html, wire: p => {
+      p.setAttribute('role','dialog');
+      p.setAttribute('aria-label','Choose an agent');
+      anchor.setAttribute('aria-expanded','true');
+      const search = p.querySelector('input');
+      const body = p.querySelector('.cw-directory-list');
+      const faces = new Map();
+      const draw = () => {
+        p.querySelectorAll('[data-sort]').forEach(b => b.setAttribute('aria-pressed',String(b.dataset.sort === mode)));
+        const groups = pickerGroups(rows, mode, search?.value);
+        if (search) p.querySelector('.cw-directory-search small').textContent = groups.reduce((n,g)=>n+g.rows.length,0) + ' / ' + rows.length;
+        body.innerHTML = groups.map(g => g.label ? `<section role="group" aria-label="${esc(g.label)}">
+          <div class="cw-directory-heading"><strong>${esc(g.label)}</strong><span>${g.rows.length}</span></div>
+          ${g.rows.map(rowHtml).join('')}</section>` : g.rows.map(rowHtml).join('')).join('') ||
+          '<div class="cw-directory-empty" role="status">No matching agents</div>';
+        // Only paint a portrait once for this popup. Sorting moves the
+        // original canvas; agents without a desk keep their own emoji.
+        for (const b of body.querySelectorAll('[data-k]')) {
+          const row = rows[Number(b.dataset.k)];
+          if (!row.portrait) continue;
+          const host = b.querySelector('.cw-directory-face');
+          if (faces.has(row.index)) host.replaceWith(faces.get(row.index));
+          else { faces.set(row.index,host); row.portrait(host); }
+        }
+        body.scrollTop = 0;
+      };
+      draw();
+      search?.addEventListener('input', draw);
+      p.querySelector('.cw-directory-sort').onclick = e => {
+        const key = e.target.closest('[data-sort]')?.dataset.sort;
+        if (!key || mode === key) return;
+        mode = sortMode(key);
+        store.set(preference, mode);
+        draw();
+      };
+      p.addEventListener('keydown', e => {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePop(); return; }
+        if (e.key === 'Enter' && e.target === search && body.querySelectorAll('button[data-k]').length === 1) {
+          e.preventDefault();
+          body.querySelector('button[data-k]').click();
+          return;
+        }
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+        const buttons = [...body.querySelectorAll('button[data-k]')];
+        if (!buttons.length) return;
+        e.preventDefault();
+        const i = buttons.indexOf(document.activeElement);
+        const next = i < 0 ? (e.key === 'ArrowDown' ? 0 : buttons.length - 1)
+          : (i + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
+        buttons[next].focus();
+      });
+      // Do not open a phone's software keyboard until the user taps Search.
+      if (!touch()) (search?.getClientRects().length ? search : p.querySelector('[aria-pressed=true]')).focus({preventScroll:true});
       const go = (e, neww) => {
         const b = e.target.closest('[data-k], [data-new]');
         if (!b || b.disabled) return;

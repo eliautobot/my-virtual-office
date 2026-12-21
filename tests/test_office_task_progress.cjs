@@ -183,3 +183,25 @@ test('out-of-order create response cannot replace newer switch',async()=>{
  f.respond(0,{ok:true,sessionKey:'hermes:h:created'});await create;
  assert.equal(f.w.sessionKey,'hermes:h:new');assert.equal(f.w.progressPanel.identity.nativeSessionId,'new');f.cleanup();
 });
+test('the task rail follows a single active native chat only on the current unpinned profile',()=>{
+ const f=fixture();
+ try {
+  const o=f.choose('hermes','h','h','hermes:h');
+  const row={id:'current',active:true};
+  f.w.replaceSessionRows([row]);
+  assert.equal(f.w.progressPanel.identity.nativeSessionId,'current');
+  f.w.replaceSessionRows([row,{id:'other',active:true}]);
+  assert.equal(f.w.progressPanel.identity,null);
+  f.w.replaceSessionRows([row]);
+  o.dataset.providerConnectionId='different';
+  f.w.syncTaskProgress();
+  assert.equal(f.w.progressPanel.identity,null);
+  f.choose('hermes','h','h','hermes:h:pinned');
+  f.w.replaceSessionRows([row]);
+  assert.equal(f.w.progressPanel.identity.nativeSessionId,'pinned');
+ } finally {f.cleanup();}
+});
+test('touch containment recognizes References as an inner scroll surface',()=>{
+ const selector=source.match(/const MOBILE_CHAT_SCROLL_SURFACE_SELECTOR = '([^']+)'/);
+ assert(selector && selector[1].split(', ').includes('.office-reference-body'));
+});

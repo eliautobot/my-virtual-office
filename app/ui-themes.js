@@ -167,7 +167,10 @@
       return channel <= .03928 ? channel / 12.92 : Math.pow((channel + .055) / 1.055, 2.4);
     });
     var luminance = .2126 * channels[0] + .7152 * channels[1] + .0722 * channels[2];
-    return luminance > .36 ? '#111111' : '#ffffff';
+    // Use dark ink as soon as white would drop below 4.5:1. In the
+    // narrow crossover range, pure black has more contrast than #111.
+    if (1.05 / (luminance + .05) >= 4.5) return '#ffffff';
+    return (luminance + .05) / .05561 >= 4.5 ? '#111111' : '#000000';
   }
 
   // Pixel presets keep the pixel font for titles, tabs and numbers only (sentences and
@@ -207,6 +210,12 @@
       Object.keys(fallback.modes[mode]).forEach(function (key) {
         fallback.modes[mode][key] = validColor(incoming[key], fallback.modes[mode][key]);
       });
+      // Ink is derived, not a user-facing color. Correct older saved
+      // accents on read without writing the user's palette back.
+      var colors = fallback.modes[mode];
+      if (colors.accent !== palettes[fallback.base][mode].accent) {
+        colors.accentContrast = readableAccentText(colors.accent);
+      }
     });
     return fallback;
   }

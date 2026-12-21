@@ -362,6 +362,15 @@ function getBranchById(branchId) {
 function getBranchDisplayName(branchId) {
     return getBranchById(branchId).name;
 }
+// A roster's fallback caption can be the provider name. Only an actual office
+// branch assignment belongs on the agent card or in the chat directory.
+function _agentBranchInfo(agent) {
+    var branch = getBranchById(agent && agent.branch);
+    if (!branch || branch.id === 'UNASSIGNED' || !String(branch.name || '').trim()) {
+        return { branchId: '', branch: 'Unassigned branch' };
+    }
+    return { branchId: branch.id, branch: branch.name };
+}
 function getBranchTheme(branchId) {
     return getBranchById(branchId).theme || 'branch-gray';
 }
@@ -11405,7 +11414,7 @@ function updateSidebar() {
             const div = document.createElement('div');
             div.className = 'agent-entry';
             div.innerHTML = `<span class="dot ${escAttr(entry.displayState)}"></span><span class="name">${escText(agent.emoji)} ${escText(agent.name)}</span><span class="state">${escText(entry.displayState)}</span>`;
-            div.onclick = () => openModal(agent);
+            div.onclick = () => window.VOOffice.openAgent(agent.id);
             return div;
         });
     });
@@ -17106,35 +17115,27 @@ function _agentMenuStatus(agent) {
 
 function _agentMenuActions(agent) {
     var key = agent.statusKey || agent.id;
-    var chatOnly = (_agentMenu.can[key] || {}).access === 'chat';
-    var hasBubble = !!(agentChatData[key] && agentChatData[key].length);
-    var bubbleShown = hasBubble && !chatMinimized[key];
-    var demo = !!(window._voLicense && window._voLicense.demo);
-    var chatApi = window.VirtualOfficeChat;
+    var hasBubble = !!agentChatData[key]?.length;
+    var shown = hasBubble && !chatMinimized[key];
+    var demo = !!window._voLicense?.demo;
     var primary = [
-        { key: 'chat', icon: 'i-chat', label: 'Chat', hint: 'Open a chat window' },
-        { key: 'pc', icon: 'i-monitor', label: 'Open PC', hint: chatOnly ? 'View only' : 'Screens and files' },
-        hasBubble
-            ? { key: 'speech', icon: 'i-bubbles', label: bubbleShown ? 'Hide bubble' : 'Show bubble', hint: bubbleShown ? 'Hide in the office' : 'Show in the office' }
-            : { key: 'speech', icon: 'i-bubbles', label: 'Bubble', hint: 'No messages yet', locked: 'note',
-                reason: 'No in-world messages for ' + (agent.name || 'this agent') + ' yet.' },
-        { key: 'settings', icon: 'i-gear', label: 'Settings', hint: 'Model and details' }
+        { key: 'chat', icon: 'i-chat', label: 'Chat', hint: 'Open conversation' },
+        { key: 'studio', icon: 'i-grid', label: 'Agent Studio', hint: demo ? 'Needs a license' : 'Manage this agent', locked: demo ? 'upsell' : '' }
     ];
     var more = [];
-    if (_reactionsOn()) more.push({ key: 'wave', icon: 'i-wave', label: 'Wave', hint: 'Say hello' });   // v0.12 (Office life: Click reactions)
-    if (chatApi && typeof chatApi.openNewWindow === 'function') {
-        more.push({ key: 'window', icon: 'i-window', label: 'New chat window', hint: 'Another window' });
+    if (window.VirtualOfficeChat?.openForAgent) more.push({ key: 'window', icon: 'i-window', label: 'New window', hint: 'Open this agent in another chat window' });
+    more.push({ key: 'pc', icon: 'i-monitor', label: 'PC', hint: _agentMenu.can[key]?.access === 'chat' ? 'View only' : 'Screens, files and saved work' });
+    if (window.VOUI?.openAgentVoice) more.push({ key: 'voice', icon: 'i-mic', label: 'Voice', hint: 'Choose a voice and speed' });
+    if (hasBubble) more.push({ key: 'speech', icon: 'i-bubbles', label: shown ? 'Hide bubble' : 'Show bubble', hint: 'Toggle the last message above this agent' });
+    else {
+        var auto = window.VOAgentHub?.autoBubbles(key);
+        more.push({ key: 'auto', icon: 'i-bubbles', label: auto ? 'Bubbles on' : 'Bubbles off', hint: 'Show new replies in bubbles on this browser', pressed: !!auto });
     }
-    if (document.getElementById('agent-workspace-panel')) {
-        more.push({ key: 'workspace', icon: 'i-info', label: 'Agent workspace', hint: 'Tasks, files and notes' });
+    if (_reactionsOn()) more.push({ key: 'wave', icon: 'i-wave', label: 'Wave', hint: 'Say hello' });
+    if (demo) {
+        more.push({ key: 'workspace', icon: 'i-folder', label: 'Workspace', hint: 'Tasks, files and notes' });
+        more.push({ key: 'settings', icon: 'i-log', label: 'Details', hint: 'Status and activity' });
     }
-    // Its voice is free (Settings > Voice, on this agent); Agent Studio (looks, desks) needs a license in the demo.
-    if (window.VOUI && typeof window.VOUI.openAgentVoice === 'function') {
-        more.push({ key: 'voice', icon: 'i-mic', label: 'Voice', hint: 'How it sounds' });
-    }
-    more.push(demo
-        ? { key: 'studio', icon: 'i-palette', label: 'Look and desk', hint: 'Needs a license', locked: 'upsell' }
-        : { key: 'studio', icon: 'i-palette', label: 'Look and desk', hint: 'Agent Studio' });
     return { primary: primary, more: more };
 }
 
@@ -17144,6 +17145,13 @@ function _agentMenuItem(def, kind) {
     btn.className = 'vo-agent-menu-' + kind + (def.locked ? ' is-locked' : '');
     btn.setAttribute('role', 'menuitem');
     btn.dataset.action = def.key;
+    btn.title = def.hint;
+    if (def.pressed !== undefined) {
+        btn.setAttribute("role","menuitemcheckbox");
+        btn.setAttribute('aria-checked',String(def.pressed));
+        btn.setAttribute('aria-label',def.label + '. ' + def.hint);
+        btn.classList.toggle('am-on',def.pressed);
+    }
     btn.tabIndex = -1;
     if (def.locked) btn.setAttribute('aria-disabled', 'true');
     var ico = document.createElement('span');
@@ -17181,9 +17189,9 @@ function _agentMenuEl() {
         if (btn && el.contains(btn)) { e.preventDefault(); _agentMenuRun(btn.dataset.action); }
     });
     el.addEventListener('focusin', function(e) {
-        var item = e.target.closest && e.target.closest('[role="menuitem"]');
+        var item = e.target.closest && e.target.closest('[role^="menuitem"]');
         if (!item) return;
-        el.querySelectorAll('[role="menuitem"]').forEach(function(other) { other.tabIndex = other === item ? 0 : -1; });
+        el.querySelectorAll('[role^="menuitem"]').forEach(function(other) { other.tabIndex = other === item ? 0 : -1; });
     });
     // Tabbing out of the menu closes it.
     el.addEventListener('focusout', function(e) {
@@ -17211,6 +17219,7 @@ function _renderAgentMenu(agent) {
     avatar.className = 'vo-agent-menu-avatar';
     avatar.setAttribute('aria-hidden', 'true');
     avatar.textContent = agent.emoji || '🤖';
+    window.VOAgentHub?.portrait(avatar, agent);
     var titles = document.createElement('div');
     titles.className = 'vo-agent-menu-titles';
     var name = document.createElement('div');
@@ -17221,7 +17230,16 @@ function _renderAgentMenu(agent) {
     sub.className = 'vo-agent-menu-sub';
     var provider = document.createElement('span');
     provider.className = 'vo-agent-menu-provider';
-    provider.textContent = _providerKindDisplay(agent.providerKind, agent);
+    var logo = window.voPL?.providerLogo?.(agent.providerKind);
+    if (logo) {
+        var mark = document.createElement('img');
+        mark.src = logo;
+        mark.alt = '';
+        mark.dataset.platform = agent.providerKind;
+        mark.className = 'vo-provider-logo';
+        provider.appendChild(mark);
+    }
+    provider.append(_providerKindDisplay(agent.providerKind, agent));
     var state = document.createElement('span');
     state.className = 'vo-agent-menu-status';
     state.dataset.tone = status.tone;
@@ -17235,7 +17253,25 @@ function _renderAgentMenu(agent) {
         chip.title = 'This connection allows chat; its PC and files are view only.';
         sub.appendChild(chip);
     }
-    titles.appendChild(name);
+    var branch = _agentBranchInfo(agent);
+    var tag = document.createElement('span');
+    tag.className = 'am-branch';
+    tag.dataset.assigned = String(!!branch.branchId);
+    tag.title = branch.branchId ? 'Branch: ' + branch.branch : branch.branch;
+    tag.setAttribute('aria-label', tag.title);
+    var branchName = document.createElement('span');
+    branchName.textContent = branch.branch;
+    tag.append(_agentMenuIcon('i-branch'), branchName);
+    var identity = document.createElement('div');
+    identity.className = 'am-identity';
+    identity.append(name,tag);
+    titles.appendChild(identity);
+    if (agent.role) {
+        var job = document.createElement('div');
+        job.className = 'am-role';
+        job.textContent = agent.role;
+        titles.appendChild(job);
+    }
     titles.appendChild(sub);
     var close = document.createElement('button');
     close.type = 'button';
@@ -17262,14 +17298,14 @@ function _renderAgentMenu(agent) {
         var more = document.createElement('div');
         more.className = 'vo-agent-menu-more';
         more.setAttribute('role', 'group');
-        more.setAttribute('aria-label', 'More');
+        more.setAttribute('aria-label', 'Quick actions');
         acts.more.forEach(function(def) { defs[def.key] = def; more.appendChild(_agentMenuItem(def, 'row')); });
         body.appendChild(more);
     }
     el.appendChild(head);
     el.appendChild(body);
     _agentMenu.defs = defs;
-    var items = el.querySelectorAll('[role="menuitem"]');
+    var items = el.querySelectorAll('[role^="menuitem"]');
     var keep = focusedAction ? el.querySelector('[data-action="' + focusedAction + '"]') : null;
     if (items.length) (keep || items[0]).tabIndex = 0;
     if (keep) try { keep.focus({ preventScroll: true }); } catch (e) {}
@@ -17314,7 +17350,7 @@ function _openAgentMenu(agent, opts) {
     // Keyboard and API opens put focus on the first action; a pointer open
     // focuses the card itself (no ring on a card nobody chose), so arrows,
     // Enter and Esc still work at once.
-    var first = opts.pointer ? el : el.querySelector('[role="menuitem"]');
+    var first = opts.pointer ? el : el.querySelector('[role^="menuitem"]');
     if (first) try { first.focus({ preventScroll: true }); } catch (e) {}
     _markSceneDirty();
 }
@@ -17359,20 +17395,20 @@ function _agentMenuRun(actionKey) {
         _voShowUpsell('agents', 'Agent Studio is a licensed feature', _VO_STUDIO_UPSELL_BODY);
         return;
     }
-    _closeAgentMenu({ restoreFocus: actionKey === 'speech' });
-    if (actionKey === 'wave') { _reactAgent(agent, 'wave'); return; }
-    if (actionKey === 'voice') { window.VOUI.openAgentVoice(agent.statusKey || agent.id); return; }
-    if (actionKey === 'window') { window.VirtualOfficeChat.openNewWindow(); return; }
-    if (actionKey === 'workspace') { _openAgentWorkspace(agent, agent.desk || null); return; }
-    if (actionKey === 'studio') {
-        if (!_agentPanel || !_agentPanel.classList.contains('visible')) toggleAgentPanel();
-        if (_agentPanel && _agentPanel.classList.contains('visible')) _acpSelectAgent(agent.id);
+    if (actionKey === 'auto') {
+        const key = agent.statusKey || agent.id;
+        VOAgentHub.setAuto(key,!VOAgentHub.autoBubbles(key));
+        _renderAgentMenu(agent);
         return;
     }
+    _closeAgentMenu({ restoreFocus: actionKey === 'speech' });
+    if (actionKey === 'wave') { _reactAgent(agent, 'wave'); return; }
+    if (actionKey === 'window') { window.VirtualOfficeChat.openForAgent(agent.statusKey || agent.id, { newWindow: true }); return; }
+    if (actionKey === 'workspace') { _openAgentWorkspace(agent, agent.desk || null); return; }
     _runAgentCharacterAction(agent, actionKey);
 }
 
-// Arrow keys move like the cards look (2 x 2 grid, then rows); Home/End too.
+// Arrow keys move like the cards look (two main buttons, then quick actions); Home/End too.
 function _agentMenuNeighbour(items, cur, dir) {
     var r0 = cur.getBoundingClientRect();
     var cx = r0.left + r0.width / 2, cy = r0.top + r0.height / 2;
@@ -17401,7 +17437,7 @@ function _agentMenuKeydown(e) {
         _closeAgentMenu({ restoreFocus: true });
         return;
     }
-    var items = Array.prototype.slice.call(el.querySelectorAll('[role="menuitem"]'));
+    var items = Array.prototype.slice.call(el.querySelectorAll('[role^="menuitem"]'));
     if (!items.length) return;
     var cur = document.activeElement;
     var next = null;
@@ -17656,7 +17692,7 @@ function _runAgentCharacterAction(agent, action) {
             if (typeof _acpShowToast === 'function') _acpShowToast('💭 No in-world messages for ' + (agent.name || 'this agent') + ' yet.');
             return;
         }
-        chatMinimized[agentKey] = !chatMinimized[agentKey];
+        if (chatMinimized[agentKey]) _openChatBubble(agentKey); else _closeChatBubble(agentKey);
         return;
     }
     if (action === 'chat') {
@@ -17668,6 +17704,7 @@ function _runAgentCharacterAction(agent, action) {
         return;
     }
     if (action === 'pc') {
+        if (window.VOAgentHub && !window._voLicense?.demo) { VOAgentHub.open(agent, 'pc'); return; }
         if (window.VirtualOfficePreviews && typeof window.VirtualOfficePreviews.openPC === 'function') {
             window.VirtualOfficePreviews.openPC(agentKey);
         } else if (typeof _acpShowToast === 'function') {
@@ -17675,7 +17712,11 @@ function _runAgentCharacterAction(agent, action) {
         }
         return;
     }
-    if (action === 'settings') openModal(agent);
+    if (action === 'voice' && window._voLicense?.demo) { window.VOUI.openAgentVoice(agentKey); return; }
+    if (action === 'settings' && window._voLicense?.demo) { openModal(agent); return; }
+    if (['settings', 'studio', 'voice', 'brain', 'workspace', 'activity', 'look'].includes(action)) {
+        window.VOAgentHub.open(agent, action === 'settings' || action === 'studio' ? 'overview' : action);
+    }
 }
 
 // Human name for a provider kind (DL-10). Unknown kinds (extensions) use the
@@ -18463,14 +18504,25 @@ function _renderAgentWorkspace() {
         body.innerHTML = '<div class="agent-workspace-empty">' + escHtml((data && data.error) || 'Workspace unavailable') + '</div>';
         return;
     }
+    if (_agentWorkspace.activeTab === 'documents') {
+        window.VOAgentHub.documents(body, _agentWorkspace.agent);
+        return;
+    }
     if (_agentWorkspace.activeTab === 'bulletin') body.innerHTML = _renderAgentWorkspaceBulletin(data);
     else if (_agentWorkspace.activeTab === 'tasks') body.innerHTML = _renderAgentWorkspaceTasks(data);
     else if (_agentWorkspace.activeTab === 'files') body.innerHTML = _renderAgentWorkspaceFiles(data);
     else if (_agentWorkspace.activeTab === 'skills') body.innerHTML = _renderAgentWorkspaceSkills(data);
     else if (_agentWorkspace.activeTab === 'notes') body.innerHTML = _renderAgentWorkspaceNotes(data);
+    else if (_agentWorkspace.activeTab === 'settings' && body.closest('.ah-page')) {
+        var score = data.score || {};
+        body.innerHTML = '<form class="agent-workspace-settings" data-aw-form="score"><section class="ah-block">' +
+            '<h3>Leaderboard</h3><p class="ah-help">' + escText(score.completed || 0) + ' completed · Streak: ' + escText(score.streak || 0) + '</p>' +
+            '<label>Points <input type="number" required name="leaderboardPoints" value="' + escAttr(data.workspace.settings?.leaderboardPoints ?? score.score ?? 0) + '"></label>' +
+            '<button class="ah-button ah-primary" type="submit">Save points</button></section></form>';
+    }
     else if (_agentWorkspace.activeTab === 'settings') body.innerHTML = _renderAgentWorkspaceSettings(data);
     else body.innerHTML = _renderAgentWorkspaceOverview(data);
-    if (_agentWorkspace.activeTab === 'settings' && data.agent && _agentWorkspaceModelMode(data) === 'picker' && (!data.settings || data.settings.modelEditable !== false)) _populateAgentWorkspaceModels(data);
+    if (_agentWorkspace.activeTab === 'settings' && !body.closest('.ah-page') && data.agent && _agentWorkspaceModelMode(data) === 'picker' && (!data.settings || data.settings.modelEditable !== false)) _populateAgentWorkspaceModels(data);
     if (_agentWorkspace.activeTab === 'skills') {
         var workshopApplicable = data.agent && (data.agent.providerKind || 'openclaw') === 'openclaw';
         if (workshopApplicable) {
@@ -18611,9 +18663,9 @@ async function _agentWorkspacePost(action, payload) {
     return json;
 }
 
-async function _agentWorkspaceRequest(action, payload) {
+async function _agentWorkspaceRequest(action, payload, subjectKey) {
     // Every write goes to the agent shown in the panel, never the menu target.
-    var key = _agentWorkspace.panelKey;
+    var key = subjectKey || _agentWorkspace.panelKey;
     if (!key) return;
     var body = Object.assign({ action: action, actor: 'user' }, payload || {});
     var res = await fetch('/api/agent-workspace/' + encodeURIComponent(key), {
@@ -18627,6 +18679,7 @@ async function _agentWorkspaceRequest(action, payload) {
 }
 
 async function _saveAgentWorkspaceFileWithPreview(form) {
+    var owner = _agentWorkspace.panelKey;
     var path = form.elements.path.value;
     var content = form.elements.content.value;
     var revision = form.elements.revision ? form.elements.revision.value : '';
@@ -18638,11 +18691,13 @@ async function _saveAgentWorkspaceFileWithPreview(form) {
         }
         var diff = String(preview.diff || '').slice(0, 7000);
         if (!(await _voConfirm({ title: 'Save this change to ' + path + '?', body: 'Review the changes:\n\n' + diff, okLabel: 'Save change' }))) return;
+        if (!form.isConnected || owner !== _agentWorkspace.panelKey) return;
         var saved = await _agentWorkspaceRequest('saveFile', {
             path: path,
             content: content,
             expectedRevision: revision
         });
+        if (!form.isConnected || owner !== _agentWorkspace.panelKey) return;
         _agentWorkspace.data = saved;
         _renderAgentWorkspace();
         _acpShowToast('✅ Saved with backup.');
@@ -18653,6 +18708,7 @@ async function _saveAgentWorkspaceFileWithPreview(form) {
 }
 
 async function _showAgentWorkspaceFileHistory(path) {
+    var owner = _agentWorkspace.panelKey;
     try {
         var history = await _agentWorkspaceRequest('listFileRevisions', { path: path });
         var revisions = history.revisions || [];
@@ -18668,8 +18724,11 @@ async function _showAgentWorkspaceFileHistory(path) {
         var selected = revisions[Number(choice) - 1];
         if (!selected) throw new Error('Invalid revision number');
         if (!(await _voConfirm({ title: 'Restore ' + path + '?', body: 'Restore the version from ' + (selected.createdAt || selected.backupId) + '. A backup of the current file is made first.', okLabel: 'Restore' }))) return;
+        if (owner !== _agentWorkspace.panelKey) return;
         await _agentWorkspaceRequest('restoreFileRevision', { path: path, backupId: selected.backupId });
+        if (owner !== _agentWorkspace.panelKey) return;
         await _loadAgentWorkspace(_agentWorkspace.agent);
+        if (owner !== _agentWorkspace.panelKey) return;
         await _agentWorkspacePost('readFile', { path: path });
         _acpShowToast('✅ Revision restored.');
     } catch (e) {
@@ -18677,8 +18736,7 @@ async function _showAgentWorkspaceFileHistory(path) {
     }
 }
 
-async function _agentWorkspaceSetModel(model) {
-    var agent = _agentWorkspace.agent;
+async function _agentWorkspaceSetModel(model, agent = _agentWorkspace.agent) {
     var key = _agentWorkspaceKey(agent);
     if (!key) return { ok: false, error: 'No agent selected' };
     var res = await fetch('/api/native-models/openclaw/agent-model', {
@@ -18702,14 +18760,16 @@ function _findAgentSkill(name) {
 }
 
 async function _openLibrarySkill(name) {
+    var owner = _agentWorkspace.panelKey;
     try {
         var res = await fetch('/api/skills-library/' + encodeURIComponent(name), { cache: 'no-store' });
         var data = await res.json();
-        if (!_agentWorkspace.data) return;
+        if (!_agentWorkspace.data || owner !== _agentWorkspace.panelKey) return;
         _agentWorkspace.data.librarySkillEditor = { name: data.skill || data.name || name, content: data.content || '', revision: data.revision || '' };
         delete _agentWorkspace.data.skillEditor;
         _renderAgentWorkspace();
     } catch (e) {
+        if (owner !== _agentWorkspace.panelKey) return;
         if (_agentWorkspace.data) _agentWorkspace.data.librarySkillEditor = { name: name, content: '' };
         _renderAgentWorkspace();
     }
@@ -18727,7 +18787,7 @@ function _openAgentWorkspace(agent, deskItem) {
     document.getElementById('agent-workspace-emoji').textContent = agent.emoji || '🤖';
     document.getElementById('agent-workspace-name').textContent = agent.name || 'Agent Workspace';
     document.getElementById('agent-workspace-subtitle').textContent = _providerKindDisplay(agent.providerKind, agent) + ' · ' + (agent.role || agent.statusKey || agent.id || 'Workspace');
-    panel.classList.remove('hidden');
+    if (!panel.closest('.ah-page')) panel.classList.remove('hidden');
     if (!panel.style.left && !panel.style.right) {
         panel.style.right = '24px';
         panel.style.top = '48px';
@@ -18738,7 +18798,7 @@ function _openAgentWorkspace(agent, deskItem) {
 
 function _clampAgentWorkspacePanel() {
     var panel = document.getElementById('agent-workspace-panel');
-    if (!panel || panel.classList.contains('hidden') || panel.classList.contains('maximized')) return;
+    if (!panel || panel.classList.contains('hidden') || panel.classList.contains('maximized') || panel.closest('.ah-page')) return;
     var rect = panel.getBoundingClientRect();
     var left = Math.max(0, Math.min(window.innerWidth - Math.min(80, rect.width), rect.left));
     var top = Math.max(0, Math.min(window.innerHeight - Math.min(80, rect.height), rect.top));
@@ -18759,6 +18819,11 @@ function _initAgentWorkspaceUI() {
 
     if (menuBtn) menuBtn.addEventListener('click', function(e) {
         e.stopPropagation();
+        if (!window._voLicense?.demo) {
+            _hideAgentWorkspaceMenu();
+            window.VOAgentHub.open(_agentWorkspace.menuAgent || _agentWorkspace.agent, 'workspace');
+            return;
+        }
         _openAgentWorkspace(_agentWorkspace.menuAgent || _agentWorkspace.agent, _agentWorkspace.menuDesk || _agentWorkspace.desk);
     });
     if (closeBtn) closeBtn.addEventListener('click', function() { panel.classList.add('hidden'); });
@@ -18827,6 +18892,8 @@ function _initAgentWorkspaceUI() {
             } else if (form.dataset.awForm === 'library-skill-save') {
                 return _agentWorkspacePost('saveLibrarySkill', { name: form.elements.name.value, content: form.elements.content.value,
                     revision: ((_agentWorkspace.data || {}).librarySkillEditor || {}).revision || '' });
+            } else if (form.dataset.awForm === 'score') {
+                return _agentWorkspacePost('updateSettings', {leaderboardPoints: Number(form.elements.leaderboardPoints.value)});
             } else if (form.dataset.awForm === 'settings') {
                 var payload = {
                     leaderboardPoints: Number(form.elements.leaderboardPoints.value || 0),
@@ -18846,8 +18913,10 @@ function _initAgentWorkspaceUI() {
                 var selectedModel = canSetModel && form.elements.model ? form.elements.model.value : '';
                 var isOpenClawModel = !currentData.agent || (currentData.agent.providerKind || 'openclaw') === 'openclaw';
                 if (canSetModel && !isOpenClawModel) payload.model = selectedModel;
-                return Promise.resolve(_agentWorkspacePost('updateSettings', payload)).then(function(saved) {
-                    return canSetModel && isOpenClawModel ? _agentWorkspaceSetModel(selectedModel) : { ok: true };
+                var saved, subject = _agentWorkspace.agent;
+                return Promise.resolve(_agentWorkspacePost('updateSettings', payload)).then(function(result) {
+                    saved = result;
+                    return canSetModel && isOpenClawModel ? _agentWorkspaceSetModel(selectedModel, subject) : { ok: true };
                 }).then(function(result) {
                     var status = document.getElementById('agent-workspace-settings-status');
                     if (status) status.textContent = result && result.ok === false ? (result.error || 'Model not changed') : 'Saved';
@@ -19547,7 +19616,7 @@ function _ingestAgentChat(data, keys) {
             if (_chatInitialLoad || previousKey === undefined) {
                 // First sight of this agent's chat: keep it minimized.
                 if (chatMinimized[key] === undefined) chatMinimized[key] = true;
-            } else if (chatClosedAtMsg[key] !== lastKey) {
+            } else if (chatClosedAtMsg[key] !== lastKey && window.VOAgentHub?.autoBubbles(key) !== false) {
                 // A genuinely new message: open the bubble and type it out.
                 chatTypewriterState[key] = { msgKey: lastKey, start: performance.now(), done: false };
                 _openChatBubble(key, compact);
@@ -26235,7 +26304,7 @@ document.addEventListener('click', function(e) {
     if (!b || _voLazyReady('studio')) return;
     e.preventDefault();
     var id = b.getAttribute('data-studio-open');
-    _voLazyLoad('studio', function() { if (window.VOStudio && typeof window.VOStudio.openFor === 'function') window.VOStudio.openFor(id); });
+    _voLazyLoad('studio', function() { if (window.VOStudio?.openFor(id)) window.VOAgentHub?.show('look'); });
 });
 function toggleAgentPanel() {
     if (window._voLicense && window._voLicense.demo) {
@@ -26252,11 +26321,16 @@ function toggleAgentPanel() {
     if (!_agentPanel) _buildAgentPanel();
     if (_agentPanel.classList.contains('visible')) {
         _agentPanel.classList.remove('visible');
+        window.VOAgentHub?.detach();
     } else {
         _agentPanel.classList.add('visible');
         _acpRefreshList();
         if (!_agentPanelSelectedId && agents.length > 0) {
             _acpSelectAgent(agents[0].id);
+        } else if (_agentPanelSelectedId) {
+            var selected = _acpSubject(_agentPanelSelectedId);
+            if (selected) _acpBuildEditor(selected);
+            else if (agents.length) _acpSelectAgent(agents[0].id);
         }
     }
 }
@@ -26536,6 +26610,7 @@ function _acpSaveNow(es) {
             action: 'updateSettings',
             actor: 'user',
             officeSaved: true, // the office copy goes out with saveOfficeConfig() above, one save
+            officeOnly: document.documentElement.dataset.voReview === 'true', // a look edit in a review build must not rename a live provider profile
             name: es.name,
             displayName: es.name,
             role: es.role,
@@ -26726,6 +26801,7 @@ function _acpRedo() {
 // their own native undo (their input events still feed the history above).
 document.addEventListener('keydown', function(e) {
     if (!_agentPanel || !_agentPanel.classList.contains('visible')) return;
+    if (_agentPanel.querySelector('.ah-page')) return; // look history is local to the look editor
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
     var key = String(e.key || '').toLowerCase();
     var redo = (key === 'z' && e.shiftKey) || (key === 'y' && !e.shiftKey);
@@ -31091,6 +31167,21 @@ window.VOOffice = {
     },
     bubblesExpanded: function() { return _anyChatBubbleExpanded(); },
     focusAgent: function(agentId) { return focusOfficeAgent(agentId); },
+    // Fresh on each picker open so branch renames and desk changes are
+    // reflected immediately; no inference from provider or display names.
+    agentDirectory: function() {
+        getBranchList();
+        var desks = new Map();
+        agents.forEach(function(a) {
+            var id = a.statusKey || a.id;
+            if (id) desks.set(String(id), Object.assign(_agentBranchInfo(a), {
+                kind: a.providerKind, platform: _providerKindDisplay(a.providerKind, a),
+                name: a.name, role: a.role,
+                portrait: function(host) { window.VOAgentHub?.portrait(host, a, 'card', 48); }
+            }));
+        });
+        return desks;
+    },
     // Open an agent: with an action ('chat' | 'pc' | 'settings' | 'speech'/'bubble')
     // run it; without one, centre the agent and open its action menu.
     openAgent: function(agentId, action) {

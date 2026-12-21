@@ -138,7 +138,7 @@ export class Voice {
     const v = a && a.voice && typeof a.voice === 'object' ? a.voice : {};
     const map = o => (o && typeof o === 'object' && !Array.isArray(o) ? Object.fromEntries(Object.entries(o).filter(([k, x]) => /^\d{1,9}$/.test(k) && typeof x === 'string' && x).slice(0, 50)) : {});
     return { connection: v.connection ?? null, voice: v.voice || '', model: v.model || '', speed: Number(v.speed) || 1, instructions: v.instructions || '', browserVoice: v.browserVoice || '',
-      voices: map(v.voices), auto: map(v.auto) };
+      ...(v.speedOverride === true ? { speedOverride: true } : {}), voices: map(v.voices), auto: map(v.auto) };
   }
   /** The voice chosen for an agent on this service (in its Studio), or '' (none chosen: one is picked for it). */
   chosenVoice(av, c) {
@@ -158,6 +158,10 @@ export class Voice {
     }
     const cur = this.agentVoice(a), next = { ...cur, ...x };
     delete next.unique;
+    // A stored 1 in older records was the implicit default. An explicit 1×
+    // selection must still win over an owner who prefers a different rate.
+    if (body.inheritSpeed === true) { delete next.speedOverride; next.speed = 1; }
+    else if (x.speed !== undefined) next.speedOverride = true;
     if (body.for !== undefined && body.for !== null && body.for !== '') {
       // its voice on one service — whichever speaks for it (its own, its owner's or the installation's); '' lets one be
       // picked for it again
@@ -285,7 +289,7 @@ export class Voice {
     const me = this.me(P);
     const av = agent ? this.agentVoice(agent) : null, mine = this.prefs(agent ? (agent.ownerId ?? this.ownerPrincipal(agent)?.account?.id ?? me) : me);
     const browserVoice = (av && av.browserVoice) || mine.browserVoice || '';
-    const speed = (av && Number(av.speed) && Number(av.speed) !== 1 ? Number(av.speed) : Number(mine.speak.speed)) || 1;   // (its own, else its owner's)
+    const speed = (av && (av.speedOverride || av.speed !== 1) ? av.speed : Number(mine.speak.speed)) || 1;
     const pick = (source, c, o) => ({ source, connection: c, voice: o.voice || '', model: o.model || '', speed: Number(o.speed) || 1, instructions: o.instructions || '', browserVoice,
       metered: c.scope === 'installation' });
     const tryIt = (source, o, who) => {
@@ -301,7 +305,8 @@ export class Voice {
       r = pick('choice', c, choice);
     } else if (agent) {
       const owner = this.ownerPrincipal(agent);
-      r = tryIt('agent', av, owner) || tryIt('owner', mine.speak, owner);
+      // Inheriting a service is independent of inheriting its speaking speed.
+      r = tryIt('agent', { ...av, speed }, owner) || tryIt('owner', { ...mine.speak, speed }, owner);
     } else r = tryIt('owner', mine.speak, P);
     if (!r) {
       const c = this.installation('speak');

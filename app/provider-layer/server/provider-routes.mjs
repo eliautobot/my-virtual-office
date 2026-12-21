@@ -4,6 +4,7 @@
 // chat, references, attachments, agents }. Each route names the capability it needs; vo-router.mjs checks it, the CSRF
 // token and re-authentication before a handler runs.
 import fs from 'node:fs';
+import { documentAction } from './studio-documents.mjs';
 import { AuthError, LIMITS } from '../vo-router.mjs';
 import { ConnectionError } from './connections.js';
 import { ProviderError } from './agent-providers.js';
@@ -64,6 +65,13 @@ export function addProviderRoutes(router, d) {
       throw e;
     }
   };
+  for (const edit of [false, true]) {
+    router.add({ method: 'POST', path: edit ? '/api/pl/studio/save-document' : '/api/pl/studio/documents',
+      cap: 'connections.use', reauth: edit, handler: ({ P, body }) => provCall(() => {
+        if ((body?.op === 'docSet') !== edit) throw new AuthError(400, 'bad_request', 'Wrong document operation.');
+        return documentAction(d, P, body);
+      }) });
+  }
   router.add({ method: 'GET', path: '/api/agent-providers', cap: 'connections.use', handler: ({ P }) => ok({
     providers: d.agentProviders.list(P), kinds: d.registry.list().filter(k => k.implemented && k.live && !k.internal).map(k => pageKind(P, k)), host: d.host.status() }) });
   router.add({ method: 'POST', path: '/api/agent-providers/detect', cap: 'connections.manage', handler: ({ body }) => provCall(() => d.agentProviders.detect(String((body && body.kind) || ''))) });

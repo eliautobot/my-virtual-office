@@ -344,7 +344,8 @@ try {
     assert.ok(sheet.left <= 0.5 && Math.abs(sheet.right - sheet.vw) <= 0.5 && Math.abs(sheet.bottom - sheet.vh) <= 0.5, `sheet not at the bottom edge: ${JSON.stringify(sheet)}`);
     assert.ok(sheet.top > sheet.vh * 0.25, `sheet covers too much of the screen (top ${sheet.top})`);
     assert.equal(sheet.name, 'Alpha');
-    assert.deepEqual(sheet.actions.slice(0, 4), ['chat', 'pc', 'speech', 'settings'], 'primary actions');
+    assert.deepEqual(sheet.actions.slice(0, 2), ['chat', 'studio'], 'primary actions');
+    assert.deepEqual(sheet.actions.slice(2, 6), ['window', 'pc', 'voice', 'speech'], 'quick controls with a recent message');
     assert.ok(sheet.minRow >= 44 && sheet.close >= 44, `phone targets under 44 px: row ${sheet.minRow}, close ${sheet.close}`);
     pass('one tap = one click, and tapping a character opens its menu as a bottom sheet with 44 px rows');
 
@@ -795,6 +796,9 @@ try {
         locked: [...el.querySelectorAll('[aria-disabled="true"]')].map(i => i.dataset.action + ':' + i.querySelector('small').textContent),
         chip: !!el.querySelector('.vo-agent-menu-chip'), pcHint: el.querySelector('[data-action="pc"] small') && el.querySelector('[data-action="pc"] small').textContent,
         workspace: el.querySelector('[data-action="workspace"] strong') && el.querySelector('[data-action="workspace"] strong').textContent,
+        studio: el.querySelector('[data-action="studio"] strong')?.textContent,
+        branch: el.querySelector('.am-branch')?.textContent,
+        auto: el.querySelector('[data-action="auto"][role="menuitemcheckbox"]')?.getAttribute('aria-checked'),
         oldName: /Agent details/.test(el.textContent) };
     });
     for (const id of ['alpha', 'beta', 'gamma']) {
@@ -807,23 +811,25 @@ try {
       assert.equal(st.focus, 'chat', `${id}: keyboard focus did not move into the menu`);
       if (id === 'beta') assert.match(st.status, /^Working/, 'beta status');
       if (id === 'alpha') assert.equal(st.status, 'Idle', 'alpha status');
-      // Same name as the desk's right-click "Workspace" item.
-      assert.equal(st.workspace, 'Agent workspace', `${id}: the workspace row is not called "Agent workspace"`);
+      assert.equal(st.studio, 'Agent Studio', id + ': missing Studio entry point');
+      assert.equal(st.workspace, null, id + ': Workspace belongs inside Studio');
+      assert.equal(st.branch, 'Unassigned branch', id + ': do not substitute the provider for a branch');
       assert.equal(st.oldName, false, `${id}: the menu still says "Agent details"`);
     }
     await page.keyboard.press('ArrowRight');
-    assert.equal((await menuState()).focus, 'pc', 'ArrowRight did not move to Open PC');
+    assert.equal((await menuState()).focus, 'studio', 'ArrowRight did not move to Agent Studio');
     await page.keyboard.press('ArrowDown');
-    assert.equal((await menuState()).focus, 'settings', 'ArrowDown did not move to Settings');
+    assert.equal((await menuState()).focus, 'auto', 'ArrowDown did not reach the quick bubble preference');
     await page.keyboard.press('Escape');
     let st = await menuState();
     assert.ok(st.hidden && st.open.length === 0, 'Esc did not close the menu');
-    // Demo: Look and desk is locked and says why; Chat only shows the chip.
+    // Demo: Studio explains its lock; chat-only PC remains view-only.
     await page.evaluate(() => { window._voLicense = { demo: true }; agentChatData.alpha = []; _agentMenu.can.alpha = { access: 'chat', at: Date.now() }; VOOffice.openAgent('alpha'); });
     await page.waitForTimeout(300);
     st = await menuState();
     assert.ok(st.locked.some(l => /^studio:.*license/i.test(l)), `demo lock missing: ${st.locked}`);
-    assert.ok(st.locked.some(l => /^speech:No messages/.test(l)), `bubble without messages is not locked: ${st.locked}`);
+    assert.equal(st.auto, 'true', 'no previous message: offer the browser bubble preference');
+    assert.equal(st.workspace, 'Workspace', 'demo users retain the direct workspace route');
     assert.ok(st.chip && st.pcHint === 'View only', 'Chat only connection not shown');
     // Clicking elsewhere (the top bar) closes it.
     await page.mouse.click(5, 5);

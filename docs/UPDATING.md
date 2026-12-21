@@ -6,6 +6,11 @@ and how the check works. Office in Docker, OpenClaw on another computer, or comi
 Read [approve the office once](#openclaw-in-docker-or-on-another-computer-approve-the-office-once)
 and [Upgrading from 0.7.x](#upgrading-from-07x) too.
 
+For [0.22.0](RELEASE-NOTES-0.22.0.md), keep your existing data and provider connections.
+Update the server and web assets together, then reload any open tabs. A confirmed change
+to a provider model or instruction file affects the connected agent. Rolling back the
+office application alone does not undo that change.
+
 ## 1. Back up your data first
 
 Everything the office keeps (settings, layout, license, passcode, projects, Agent PC history,
@@ -44,15 +49,15 @@ docker compose up -d virtual-office
 ```
 
 To stay on a chosen version instead of `latest`, set `VO_IMAGE` (in `.env` or on the command
-line), for example `VO_IMAGE=ghcr.io/eliautobot/my-virtual-office:0.21.3`.
+line), for example `VO_IMAGE=ghcr.io/eliautobot/my-virtual-office:0.22.0`.
 
 ### Docker Compose, built from the source you checked out
 
 ```bash
 cd my-virtual-office
 git pull
-docker build -t my-virtual-office:0.21.3 ./app
-VO_IMAGE=my-virtual-office:0.21.3 docker compose up -d virtual-office
+docker build -t my-virtual-office:0.22.0 ./app
+VO_IMAGE=my-virtual-office:0.22.0 docker compose up -d virtual-office
 ```
 
 Use the version you pulled in the tag (it is `VO_VERSION` in `app/server.py`).

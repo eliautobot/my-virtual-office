@@ -49,6 +49,7 @@
     <link rel="stylesheet" href="vo-window-frame.css?v=20261208-v0161d">
     <link rel="stylesheet" href="ui-themes.css?v=20261207-v0141">
     <link rel="stylesheet" href="office-layouts.css?v=20261101-v08">
+    <link rel="stylesheet" href="agent-hub.css?v=1">
 </head>
 <body>
     <svg xmlns="http://www.w3.org/2000/svg" class="vo-sprite" aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden">
@@ -1099,11 +1100,12 @@
         </div>
         <div class="agent-workspace-tabs">
             <button class="active" data-aw-tab="overview" type="button">Overview</button>
-            <button data-aw-tab="bulletin" type="button">Bulletin</button>
-            <button data-aw-tab="tasks" type="button">Tasks</button>
+            <button data-aw-tab="documents" type="button" hidden>Instructions</button>
             <button data-aw-tab="files" type="button">Files</button>
-            <button data-aw-tab="skills" type="button">Skills</button>
+            <button data-aw-tab="tasks" type="button">Tasks</button>
             <button data-aw-tab="notes" type="button">Notes</button>
+            <button data-aw-tab="bulletin" type="button">Bulletin</button>
+            <button data-aw-tab="skills" type="button">Skills</button>
             <button data-aw-tab="settings" type="button">Settings</button>
         </div>
         <div id="agent-workspace-body" class="agent-workspace-body"></div>
@@ -1468,12 +1470,13 @@
     <script src="chat-media.js?v=20261101-hp-d1"></script>
     <script src="chat-sidepanel.js?v=20261207-v0141"></script>
     <script src="chat-windows.js?v=20261102-chat-ux"></script>
-    <script src="chat.js?v=20261212-history1"></script>
+    <script src="chat.js?v=20261221-session-scope"></script>
     <script src="vo-provider-layer.js?v=20261212-cc1"></script>
     <script type="module" src="agent-preview-bootstrap.mjs?v=20261208-v0161"></script>
     <script src="sms-panel.js?v=20261208-v0161"></script>
     <script src="pc-monitor.js?v=0"></script>
     <script src="api-usage.js?v=20260610-native-usage"></script>
+    <script src="agent-hub.js?v=1"></script>
     <script src="ui-modern.js?v=20261217-v0210"></script>
     <script src="vo-apps.js?v=20261208-v0161e"></script>
     <link rel="x-vo-lazy" data-part="studio" href="v10-studio.js?v=20261207-v0160">
