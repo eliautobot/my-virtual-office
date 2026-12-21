@@ -1,5 +1,20 @@
 # Hermes Provider Adapter
 
+## Native session compatibility (Hermes serve)
+
+The adapter follows Hermes Desktop on each connection: `gateway.ready.session_authority === true`
+selects the shared session owner. It is **not** inferred from a version number or HTTP relay mode.
+That owner takes `source: 'gui'`, a create request ID, the selected model/provider and `reasoning`.
+Each submit has its own submission ID. Editing or regenerating waits for a confirmed
+`session.mutate` rewind against the current revision, execution generation and stored message ID,
+then submits the replacement. A conflicting or uncertain rewind never falls through to an append.
+
+Approvals and single questions are tied to the profile, session, prompt and execution. On reconnect
+the session snapshot decides which prompts are still open; older replay events cannot reopen them.
+Batched questions are requested only when `client.capabilities` advertises `canonical_clarify_batch`.
+Without session authority, the older protocol keeps its product source, `reasoning_effort`, lazy
+resume, truncate-on-submit and server requests. A write never switches protocols on error.
+
 > **Version 0.11:** the full connection (`hermes serve`) now runs on the integration copied from My Virtual World
 > (on by default): Agent Providers and the chat window are new, see the
 > [0.11.0 release notes](RELEASE-NOTES-0.11.0.md). Hermes API server connections work as described here.

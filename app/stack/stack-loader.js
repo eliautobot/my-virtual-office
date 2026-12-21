@@ -13,7 +13,7 @@
 // game.js reads window.VOStack.on() (stack-scene.js), which follows VOGraphics.resolved().
 (function () {
     'use strict';
-    var VERSION = '0.21.2';
+    var VERSION = '0.21.3';
     var FORMS = 'stack/stack-forms.js';
     var FILES = [
         'stack/stack-core.js', 'stack/stack-gl.js', 'stack/stack-hi.js', 'stack/stack-scene.js', 'stack/stack-overlay.js',

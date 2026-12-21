@@ -182,7 +182,7 @@ try {
   {
     const state = newState({ folder: { ...FOLDER, path: '/openclaw', found: false, readable: false, agents: [] } });
     const { context, page } = await wizardStep2(state);
-    await page.waitForFunction(() => /No openclaw\.json in this folder/.test(document.getElementById('agent-status').textContent));
+    await page.waitForFunction(() => /Could not find openclaw\.json in this folder/.test(document.getElementById('agent-status').textContent));
     check(!(await hidden(page, '#no-agents-help')), 'layer: a folder without openclaw.json shows the tips');
     check(/The office reads OpenClaw from \/openclaw/.test(await text(page, '#agent-status')), 'layer: says which folder the office reads (VO_OPENCLAW_PATH wins)');
     await context.close();
