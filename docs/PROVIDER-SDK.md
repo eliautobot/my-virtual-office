@@ -339,7 +339,7 @@ chat, and everything the manifest does not say is off.
 | Field | Meaning |
 |---|---|
 | `ok` | `true`, or `false` with `reason` (`offline`, `signin`, `gone`, `licence`), `message` and `fix`. On `false` the chat shows the message and fix and offers nothing. |
-| `agent`, `kind`, `transport` | The office agent and its provider. `transport` is one of `hermes-serve`, `hermes-api`, `openclaw`, `codex`, `claude-code`, `opencode`, `antigravity`, `builtin`; the chat uses it only to pick the send and stream path. |
+| `agent`, `kind`, `transport` | The office agent and its provider. `transport` is one of `hermes-serve`, `hermes-api`, `openclaw`, `claude-code`, `builtin`; the chat uses it only to pick the send and stream path. |
 | `manage` | `true` when the caller may manage (a browser session or the office machine). The agent API token never manages. |
 | `access` | `full` or `chat` (Chat only). |
 | `connection` | `{id, name, state, detail, fix}` for the connection line in the chat header. |

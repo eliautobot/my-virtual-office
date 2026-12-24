@@ -7,6 +7,9 @@ Model:
 - Passcode set: browsers must log in once (HttpOnly ``vo_session`` cookie). Requests
   from this machine (loopback, with a local Host header and no proxy headers) and
   requests carrying the agent API token skip the passcode so local agents keep working.
+- Changing or removing the passcode always needs the present one, from this machine too: agents run here and could
+  otherwise make themselves the owner. Who forgot it proves to be the owner outside HTTP: ``python3 vo_access.py
+  reset-passcode`` leaves a file in the office's data folder, which only who runs the office can write to.
 - Always on: requests that change state must come from the office's own origin
   (no cross-site writes), and the Host header must be one the office answers to
   (blocks DNS-rebinding pages that point a foreign name at this machine).
@@ -20,6 +23,8 @@ import ipaddress
 import json
 import os
 import secrets
+import stat
+import sys
 import threading
 import time
 import urllib.parse
@@ -36,6 +41,8 @@ LOGIN_MAX_FAILURES = 8
 RECENT_CONFIRM_SEC = 600  # passcode typed this recently allows agent-platform setting changes
 MIN_PASSCODE_LENGTH = 4
 MAX_PASSCODE_LENGTH = 200
+
+RESET_FILE = "passcode-reset"  # (in the data folder: the office removes its passcode when it finds this file)
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 _LOCAL_SUFFIXES = (".localhost", ".local", ".lan", ".home", ".home.arpa", ".internal", ".ts.net", ".localdomain")
@@ -174,6 +181,7 @@ class AccessStore:
 
     def __init__(self, status_dir: str, env=None):
         self.path = os.path.join(status_dir, "access.json")
+        self._reset = os.path.join(status_dir, RESET_FILE)
         self._lock = threading.RLock()
         self._env = env if env is not None else os.environ
         self._failures: dict[str, list[float]] = {}
@@ -223,9 +231,21 @@ class AccessStore:
         os.replace(tmp, self.path)
 
     # ── passcode ─────────────────────────────────────────────────────────
+    def _take_reset(self) -> None:
+        """Remove the passcode when who runs the office asked for it in the data folder (main below)."""
+        try:
+            if not stat.S_ISREG(os.lstat(self._reset).st_mode):
+                return
+            os.unlink(self._reset)      # (first: a file that cannot be removed must not open the office again and again)
+        except OSError:
+            return
+        self.set_passcode("")
+        print("[access] The office passcode was removed because of the file passcode-reset in the data folder.")
+
     @property
     def protected(self) -> bool:
         with self._lock:
+            self._take_reset()
             return bool(self._data.get("passcodeHash")) or bool(self._data.get("unreadable"))
 
     def _hash_passcode(self, passcode: str, salt: bytes, iterations: int) -> str:
@@ -421,6 +441,7 @@ class RequestAccess:
             "protected": bool(self.protected),
             "authenticated": bool(self.authenticated),
             "viaLoopback": bool(self.via_loopback),
+            "signedIn": bool(self.via_session),
             "canManage": bool(self.can_manage),
         }
 
@@ -472,3 +493,25 @@ def safe_next_path(value: str) -> str:
     if parts.scheme or parts.netloc:
         return "/"
     return value[:1000]
+
+
+def main(argv) -> int:
+    """``python3 vo_access.py reset-passcode [data folder]``: for who runs the office and forgot its passcode."""
+    if len(argv) not in (1, 2) or argv[0] != "reset-passcode":
+        print("Use: python3 vo_access.py reset-passcode [the office's data folder]")
+        return 2
+    folder = argv[1] if len(argv) == 2 else os.environ.get("VO_STATUS_DIR") or "/data"
+    path = os.path.join(folder, RESET_FILE)
+    try:
+        if not os.path.isdir(folder):
+            raise OSError("there is no such folder")
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600))
+    except OSError as exc:
+        print(f"The passcode was not removed: {folder}: {exc}")
+        return 1
+    print("Done. The office removes its passcode as soon as somebody opens it. Set a new one in Settings, Security.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -371,7 +371,6 @@ html[data-ui-preset] :where(
   .agent-workspace-file-row,
   .agent-workspace-folder,
   .agent-workspace-activity-item,
-  #branch-edit-popup,
   #text-label-editor,
   #iw-editor,
   #edit-color-picker,
@@ -387,8 +386,6 @@ html[data-ui-preset] :where(
 }
 
 html[data-ui-preset] :where(
-  #branch-edit-popup input,
-  #branch-edit-popup #be-agents,
   #text-label-editor input,
   #text-label-editor #tl-preview,
   #iw-editor label,
@@ -405,8 +402,6 @@ html[data-ui-preset] :where(
 }
 
 html[data-ui-preset] :where(
-  #branch-edit-popup label,
-  #branch-edit-popup #be-color-hex,
   #text-label-editor label,
   #text-label-editor #tl-color-hex,
   #text-label-editor #tl-size-val,
@@ -422,7 +417,6 @@ html[data-ui-preset] :where(
 }
 
 html[data-ui-preset] :where(
-  #be-save,
   #tl-save,
   #iw-save,
   .agent-create-actions button[type="submit"],
@@ -434,7 +428,6 @@ html[data-ui-preset] :where(
 }
 
 html[data-ui-preset] :where(
-  #be-cancel,
   #tl-cancel,
   #iw-cancel,
   #branch-assign-menu button,

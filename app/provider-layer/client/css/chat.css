@@ -286,7 +286,7 @@
 .cw-attach { font-size: 18px; line-height: 1; width: 34px; height: 34px; padding: 0; border: 1px solid var(--line-3); }
 .cw-send { width: 36px; height: 36px; border-radius: 50%; border: 0; background: var(--primary); color: var(--on-primary); font-size: 18px; font-weight: 700; cursor: pointer; flex: none; }
 .cw-send:disabled { opacity: .35; cursor: default; }
-.cw-send.stop { background: var(--text); font-size: 13px; }
+.chatwin .cw-box .cw-send.stop { background-color: var(--text); color: var(--cw-bg); font-size: 13px; }
 .cw-note { text-align: center; font-size: 11.5px; color: var(--muted-2); margin-top: 6px; }
 .cw-files { max-height: min(26vh, 180px); overflow-y: auto; display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 0 6px; }
 .cw-files.hidden { display: none; }

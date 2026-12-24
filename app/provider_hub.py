@@ -506,8 +506,10 @@ HUB = ChatHub()
 # ── SSE writer ───────────────────────────────────────────────────────────
 _STREAMS = collections.Counter()
 _STREAMS_LOCK = threading.Lock()
-_LIVE = {}    # stream token (threading.Event, set = replaced) -> (client, slot key or None)
+_LIVE = {}    # stream token (threading.Event, set = replaced) -> (client, slot key or None, share key or None)
 _SLOTS = {}   # (client, slot) -> token of the stream holding that named slot
+_SHARED = collections.Counter()   # (browser id, share name) -> streams the tabs of that browser hold of this kind
+LATER_SEC = 3                     # a tab beyond its browser's share asks for its news this often
 _PAGE_ID = re.compile(r"^[A-Za-z0-9_.:-]{6,80}$")
 TOO_MANY_STREAMS = ("This browser has too many live chats open with the office. "
                     "Close a chat window or a tab and try again.")
@@ -571,20 +573,37 @@ def _release(token):
     entry = _LIVE.pop(token, None)
     if entry is None:
         return
-    client, named = entry
+    client, named, shared = entry
     _STREAMS[client] -= 1
     if _STREAMS[client] <= 0:
         del _STREAMS[client]
+    if shared is not None:
+        _SHARED[shared] -= 1
+        if _SHARED[shared] <= 0:
+            del _SHARED[shared]
     if named is not None and _SLOTS.get(named) is token:
         del _SLOTS[named]
 
 
+def stream_browser(handler):
+    """Which browser a stream belongs to (``X-VO-Browser``, one id for all tabs), or "". Pages send it only when their tabs
+    share few connections: a browser opens six to one address over HTTP/1.1, and every live stream keeps one."""
+    try:
+        value = str(handler.headers.get("X-VO-Browser") or "").strip()
+    except Exception:
+        return ""
+    return value if _PAGE_ID.match(value) else ""
+
+
 def serve_sse(handler, keys, since=None, hub=None, client=None, heartbeat=None, max_seconds=None,
-              stop=None, slot=None):
+              stop=None, slot=None, browser="", share=None, glance=False):
     """Answer an SSE request: ``id: <seq>`` + ``data: {frame}``; heartbeat comment every
     ``heartbeat`` s; ``resync`` frame then close on overflow. Max 8 streams per client (page id,
     see ``stream_client``) and 64 in all (429 JSON + Retry-After). ``slot`` names a stream a page
     holds once (the office life stream): a new one with the same client and slot replaces the old.
+    ``share`` (name, most): how many such streams the tabs of one ``browser`` keep open together, so that many tabs leave
+    it connections for everything else. Beyond that: 429 as above, or with ``glance`` the news since ``since`` at once and a
+    ``later`` frame that says when to ask again (nothing is missed, it only comes a moment later).
     Returns when the page goes away (closed socket, ``max_seconds`` / ``stop``)."""
     hub = hub or HUB
     heartbeat = heartbeat or HEARTBEAT_SEC
@@ -596,14 +615,19 @@ def serve_sse(handler, keys, since=None, hub=None, client=None, heartbeat=None, 
             old = _SLOTS[named]
             old.set()
             _release(old)
-        if _STREAMS[client] >= STREAMS_PER_CLIENT or sum(_STREAMS.values()) >= STREAMS_MAX:
-            handler._send_json({"ok": False, "error": "too_many_streams", "message": TOO_MANY_STREAMS}, 429,
-                               headers={"Retry-After": str(RETRY_AFTER_SEC)})
-            return False
-        _STREAMS[client] += 1
-        _LIVE[token] = (client, named)
-        if named is not None:
-            _SLOTS[named] = token
+        shared = (browser, share[0]) if browser and share else None
+        full = shared is not None and _SHARED[shared] >= share[1]
+        if not (full and glance):      # (a glance is over at once and counts for nothing)
+            if full or _STREAMS[client] >= STREAMS_PER_CLIENT or sum(_STREAMS.values()) >= STREAMS_MAX:
+                handler._send_json({"ok": False, "error": "too_many_streams", "message": TOO_MANY_STREAMS}, 429,
+                                   headers={"Retry-After": str(RETRY_AFTER_SEC)})
+                return False
+            _STREAMS[client] += 1
+            _LIVE[token] = (client, named, shared)
+            if named is not None:
+                _SLOTS[named] = token
+            if shared is not None:
+                _SHARED[shared] += 1
     sub = None
     try:
         sub = hub.subscribe(keys, since)
@@ -615,6 +639,15 @@ def serve_sse(handler, keys, since=None, hub=None, client=None, heartbeat=None, 
         handler.end_headers()
         _write(handler, f"retry: 3000\n: seq {hub.seq}\n\n")
         started = wrote = time.time()
+        while full and not sub.closed:
+            try:
+                frame = sub.get(timeout=0)
+            except queue.Empty:
+                frame = {"type": "later", "retry": LATER_SEC}
+            number = f"id: {frame['seq']}\n" if "seq" in frame else ""
+            if not _write(handler, f"{number}data: {json.dumps(frame, ensure_ascii=False, separators=(',', ':'))}\n\n") \
+                    or frame.get("type") in ("later", "resync"):
+                return True
         while not sub.closed and not token.is_set():
             if stop is not None and stop.is_set():
                 break

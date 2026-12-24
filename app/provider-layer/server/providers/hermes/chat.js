@@ -22,6 +22,7 @@ import { nativeCall, nativeResult, sideOf, controlOf } from './native.js';
 
 export const LAZY = '@new';
 export const SOURCE = 'myvirtualoffice';
+const GONE = 'This chat is no longer in Hermes. It was probably deleted there.';
 const DOWN_GRACE_MS = 120000;        // a run whose connection is down this long is ended as interrupted
 // Hermes' live transcript of a session (session.history: the whole session, every time — megabytes for a long one) is read
 // only to show a turn its store keeps hidden; read once per change of the stored record, kept a short while, one read at a
@@ -78,7 +79,9 @@ export class LinkChat {
       if (have.profile !== profile) throw fail('bad_request', 'This chat belongs to another Hermes profile.');
       return have.sid;
     }
-    const r = await this.resume(key, profile);
+    let r;
+    try { r = await this.resume(key, profile); }
+    catch (e) { throw e.rpcCode === 4007 ? fail('not_found', GONE) : e; }
     if (!r || !r.session_id) throw fail('provider_error', 'Hermes did not open the session');
     this.bind(key, String(r.session_id), profile, r);
     if (r.info && typeof r.info === 'object') this.noteInfo(key, r.info);
@@ -408,7 +411,8 @@ export class LinkChat {
    */
   async run(p) {
     const l = this.link;
-    await l.whenConnected();
+    // (nothing has gone to Hermes yet, whatever is wrong with the connection: who sent this may safely send it again)
+    await l.whenConnected().catch(e => { throw fail('not_sent', e.message, { fix: e.fix }); });
     const profile = String(p.agentKey || '');
     if (!profile) throw fail('bad_request', 'Which agent?');
     let key = p.sessionKey && p.sessionKey !== LAZY ? String(p.sessionKey) : null, sid;
@@ -416,6 +420,10 @@ export class LinkChat {
       if (p.rewind != null) throw fail('bad_request', 'Nothing to edit yet.');
       ({ key, sid } = await this.create(profile, p.model, p.effort));
     } else {
+      // (expect: whoever asks goes on with what was said before. A session deleted in Hermes can come back empty: it is said
+      // so, before anything is sent)
+      if (p.expect) await l.rest('GET', '/api/sessions/' + encodeURIComponent(this.renamed.get(key) || key), { query: { profile } })
+        .catch(e => { if (e.code === 'not_found') { this.live.delete(key); throw fail('not_found', GONE); } });
       sid = await this.liveFor(key, profile);
       await this.prefsFor(key, sid, profile, p.model, p.effort);
     }

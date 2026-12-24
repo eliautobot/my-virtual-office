@@ -15,6 +15,8 @@
     if (text != null) node.textContent = text;
     return node;
   };
+  // A sentence with its {values}, in the interface language (vo-i18n.js; a fixed text alone needs none of this).
+  const say = (text,values = {}) => window.VOI18n ? VOI18n.t(text,values) : text.replace(/\{(\w+)\}/g,(all,k) => k in values ? values[k] : all);
   const ico = id => _agentMenuIcon('i-' + id);
   function btn(text, icon, handler, cls = '') {
     const b = el('button','ah-button ' + cls);
@@ -123,7 +125,7 @@
       const av = el('div','ah-avatar');
       portrait(av,a);
       const info = el('div','ah-who');
-      info.append(el('strong','',a.name),el('span','',label(a) + ' · ' + _agentMenuStatus(a).label));
+      info.append(el('strong','',a.name),el('span','',label(a) + ' · ' + say(_agentMenuStatus(a).label)));
       bar.append(av,info,btn('Chat','chat',()=>chat(a),'ah-quiet'));
       root.append(bar);
     }
@@ -180,6 +182,7 @@
     const actions = el('div','ah-row');
     actions.append(btn('Chat','chat',()=>chat(a),'ah-primary'), btn('Edit look & desk','palette',()=>show('look')));
     copy.append(meta,el('h1','',a.name), el('p','',a.role || label(a)),actions);
+    window.VOOrg?.card?.(copy, key(a), {onOpen:()=>toggleAgentPanel()});
     hero.append(copy,figure);
     body.append(hero);
     const tiles = el('div','ah-tiles');
@@ -211,7 +214,7 @@
     auto.checked = autoBubbles(key(a));
     auto.onchange = () => { setAuto(key(a),auto.checked); update(); };
     bubbleLabel.append(auto,el('span','','Show new replies in bubbles'));
-    bubbleLabel.title = 'Only for '+a.name+' on this browser';
+    bubbleLabel.title = say('Only for {name} on this browser',{name:a.name});
     quick.append(bubbleLabel, controls);
     body.append(quick);
     const line = btn('Activity','pulse',()=>show('activity'),'ah-line');
@@ -230,9 +233,9 @@
     release = () => clearInterval(clock);
     getWork(a).then(d => {
       const w = d.workspace;
-      if (w) setWork(workTitle,count((w.tasks||[]).filter(t=>!t.done),'open task')+' · '+count(w.notes,'note'));
+      if (w) setWork(workTitle,count((w.tasks||[]).filter(t=>!t.done),'{n} open task','{n} open tasks')+' · '+count(w.notes,'{n} note','{n} notes'));
     }).catch(()=>{});
-    getPC(a).then(d => setPC('Files & previews',count(d.outputs,'output')+' · '+count(d.saved,'saved item'))).catch(()=>{});
+    getPC(a).then(d => setPC('Files & previews',count(d.outputs,'{n} output','{n} outputs')+' · '+count(d.saved,'{n} saved item','{n} saved items'))).catch(()=>{});
     Promise.resolve(window.voPLReady).then(async () => {
       if (!body.isConnected) return;
       const x = profile(a);
@@ -240,7 +243,7 @@
       x.voice().then(async ({speak:v,services})=>{
         if (!v) return;
         const browser = v.source === 'browser';
-        const hint = (v.speed || 1) + '× speed · ' + (browser ? 'Browser' : v.chosen ? 'Custom voice' : 'Automatic voice');
+        const hint = say('{n}× speed',{n:v.speed || 1}) + ' · ' + say(browser ? 'Browser' : v.chosen ? 'Custom voice' : 'Automatic voice');
         setVoice(browser ? v.browserVoice || 'Browser voice' : v.voice || v.service?.name || 'Default voice',hint);
         if (!browser && v.voice && services?.some(s=>s.id === v.service?.id && s.speak) && body.isConnected) {
           const {voices} = await x.voiceChoices(v.service.id);
@@ -255,7 +258,7 @@
       }
     }).catch(()=>{});
   }
-  const count = (arr,n) => ((arr || []).length + ' ' + n + (arr?.length === 1 ? '' : 's'));
+  const count = (arr,one,many) => say((arr || []).length === 1 ? one : many,{n:(arr || []).length});
   async function data(path,a) {
     const r = await fetch('/api/' + path + '/' + encodeURIComponent(key(a)),{cache:'no-store'});
     const d = await r.json();
@@ -334,7 +337,7 @@
       const m = c ? await modelFor(x,c,true) : {display:a.model || x?.provider.model || 'Provider managed'};
       if (!body.isConnected) return;
       panel.replaceChildren(el('h3','','Default model'),el('strong','ah-model',m.display === 'inherit' ? 'Provider default' : m.display));
-      if (m.effort) panel.append(el('p','ah-help','Thinking level: ' + m.effort));
+      if (m.effort) panel.append(el('p','ah-help',say('Thinking level: {level}',{level:m.effort})));
       if (m.options?.length) {
         const select = el('select','ah-select');
         select.setAttribute('aria-label','Default model');
@@ -345,7 +348,7 @@
           if (!next || next.value === m.selected) return;
           save.disabled = select.disabled = true;
           try {
-            const yes = await _voConfirm({title:'Change the live model for ' + a.name + '?',body:connection + ' / ' + x.native + ': ' + m.display + ' → ' + next.label + '. This changes the provider, including other offices using this agent. Existing chats can keep their own model.',okLabel:'Change model'});
+            const yes = await _voConfirm({title:say('Change the live model for {name}?',{name:a.name}),body:connection + ' / ' + x.native + ': ' + m.display + ' → ' + next.label + '. ' + say('This changes the provider, including other offices using this agent. Existing chats can keep their own model.'),okLabel:'Change model'});
             if (!yes || !body.isConnected) return;
             if (kind === 'openclaw') await x.menu('agents.update',{agentId:x.native,model:next.value || null});
             else {
@@ -356,7 +359,7 @@
                 await x.menu('model.default',{...change,confirm:true});
               }
             }
-            if (body.isConnected) { _voNotify('Model saved for '+a.name,'success'); show('brain'); }
+            if (body.isConnected) { _voNotify(say('Model saved for {name}',{name:a.name}),'success'); show('brain'); }
           } catch(e) { _voNotify(explain(e),'error'); }
           finally { select.disabled=false; save.disabled = select.value === m.selected; }
         },'ah-primary');
@@ -374,14 +377,14 @@
         const original = input.value = a.model || '';
         const apply = btn('Apply model','check',async()=>{
           const model = input.value.trim();
-          if (!await _voConfirm({title:'Change the live model for '+a.name+'?',body:'This updates the provider default for this agent. Other offices using this profile may see the change.',okLabel:'Change model'})) return;
+          if (!await _voConfirm({title:say('Change the live model for {name}?',{name:a.name}),body:'This updates the provider default for this agent. Other offices using this profile may see the change.',okLabel:'Change model'})) return;
           if (!body.isConnected || input.value.trim() !== model) return;
           input.disabled = apply.disabled = true;
           try {
             const result = a.providerKind === 'openclaw' ? await _agentWorkspaceSetModel(model,a) :
               await _agentWorkspaceRequest('updateSettings',{model},key(a));
             if (!result || result.ok === false) throw new Error(result?.error || 'The provider did not confirm the change.');
-            _voNotify('Model saved for '+a.name,'success');
+            _voNotify(say('Model saved for {name}',{name:a.name}),'success');
             await _fetchRoster();
             if (body.isConnected) show('brain');
           } catch(e) { _voNotify(explain(e),'error'); }
@@ -403,7 +406,7 @@
     body.append(scope);
   }
   async function voice(body,a) {
-    heading(body,'Voice','Changes save automatically for '+a.name+' and also appear in Settings → Voice.');
+    heading(body,'Voice',say('Changes save automatically for {name} and also appear in Settings → Voice.',{name:a.name}));
     const group = el('div','ah-voice-layout');
     const stage = el('div','ah-sound');
     const face = el('div','ah-speaker');
@@ -506,7 +509,7 @@
         const seq = ++serial;
         for (const other of list.children) other.classList.toggle('selected',other===b);
         const id = stamp(name);
-        message(editor,'Opening '+name+'…');
+        message(editor,say('Opening {name}…',{name}));
         try {
           const r = await x.documents('doc',{name});
           if (!panel.isConnected || seq !== serial) return;
@@ -521,7 +524,7 @@
           status.setAttribute('role','status');
           const row = el('div','ah-row');
           const reset = btn('Discard draft','undo',async()=>{
-            if (await _voConfirm({title:'Discard changes to '+name+'?',body:'Your draft will be replaced by the version on the provider.',okLabel:'Discard'})) {
+            if (await _voConfirm({title:say('Discard changes to {name}?',{name}),body:'Your draft will be replaced by the version on the provider.',okLabel:'Discard'})) {
               drafts.delete(id);
               pending(name,b);
               if (editor.isConnected && seq===serial) select(name,b);
@@ -529,7 +532,7 @@
           });
           const save = btn('Save file','save',async()=>{
             const value = text.value;
-            const ok = await _voConfirm({title:'Update '+name+' for '+a.name+'?',body:'This writes to the live agent on '+x.provider.connection+'. Other offices using this agent will see the change.',okLabel:'Update live file'});
+            const ok = await _voConfirm({title:say('Update {file} for {name}?',{file:name,name:a.name}),body:say('This writes to the live agent on {connection}. Other offices using this agent will see the change.',{connection:x.provider.connection}),okLabel:'Update live file'});
             if (!ok || !editor.isConnected || seq!==serial || value !== text.value) return;
             text.readOnly = save.disabled = reset.disabled = true;
             status.textContent = 'Saving…';
@@ -592,7 +595,7 @@
     };
     const start = el('label','ah-row','Open PC on');
     start.append(initial);
-    preferences.append(start,el('span','ah-help','For '+a.name+' on this browser.'));
+    preferences.append(start,el('span','ah-help',say('For {name} on this browser.',{name:a.name})));
     const bubble = btn('','monitor',()=>{ api.toggleBubble(id); sync(); },'ah-quiet');
     function sync() {
       const show = api.isBubbleVisible(id);
@@ -620,7 +623,7 @@
     head.append(btn('Refresh','refresh',()=>show('activity')));
     body.append(head);
     const now = el('div','ah-block');
-    now.append(chip(a),el('p','',a.task || 'No current task'));
+    now.append(chip(a),el('p','',a.task || say('No current task')));
     body.append(now);
     const ex = _agentLastExchange(a);
     function group(title, entries) {

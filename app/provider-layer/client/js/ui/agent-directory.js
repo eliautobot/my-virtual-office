@@ -1,6 +1,8 @@
 // My Virtual Office. Copyright (c) 2026 My Virtual Office. Licensed under the GNU AGPL-3.0 (see LICENSE).
 // Only our local files are valid image sources. Names, endpoints and profile
 // labels are user controlled, and must never turn into URLs.
+import { t } from '../core/i18n.js';
+
 const platforms = new Set(['openclaw', 'agent-zero', 'letta', 'paperclip', 'nanobot', 'mausbot', 'hermes', 'codex', 'claude-code', 'opencode', 'antigravity']);
 export function providerLogo(kind) {
   if (!platforms.has(kind)) return '';
@@ -29,8 +31,8 @@ export function directory(list, deskFor) {
     const platform = clean(desk?.platform || provider.label) || (kind === 'office' ? 'Office' : kind);
     const branchId = clean(desk?.branchId);
     const assigned = !!branchId && branchId !== 'UNASSIGNED' && !!clean(desk?.branch);
-    const branch = assigned ? clean(desk.branch) : 'Unassigned branch';
-    const connection = clean(provider.connection);
+    const branch = assigned ? clean(desk.branch) : t('Unassigned branch');
+    const connection = clean(provider.connection) === 'This office' ? t('This office') : clean(provider.connection);
     const name = clean(agent.name) || clean(desk?.name) || 'Agent';
     const match = fold([name, desk?.name, desk?.role, platform, connection, branch].filter(Boolean).join(' '));
     return { agent, index, name, kind, platform, connection, branch, branchId: assigned ? branchId : '', match, portrait:desk?.portrait };

@@ -1198,7 +1198,7 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
     const wrap = document.createElement('div');
     wrap.className = 'agent-pc-browser';
     const heading = section === 'recent' ? 'Recent work' : section[0].toUpperCase() + section.slice(1);
-    wrap.innerHTML = `<div class="agent-pc-browser-header"><h2>${escapeHtml(heading)}</h2><small>${items.length} item${items.length === 1 ? '' : 's'}</small></div>`;
+    wrap.innerHTML = `<div class="agent-pc-browser-header"><h2>${escapeHtml(heading)}</h2><small>${items.length === 1 ? '1 item' : `${items.length} items`}</small></div>`;
     if (!items.length) {
       const empty = document.createElement('div');
       empty.className = 'agent-pc-empty';

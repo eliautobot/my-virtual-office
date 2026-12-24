@@ -17,6 +17,7 @@ import { normalizeSessionProjectionRunId } from '@openclaw/gateway-client';
 import { RunTranslator, historyOf, forkInputId, modelsOf, sessionOf, usageOf, usageFromTranscript, textOf, commandsOf, mediaOf, mergeMedia } from './translate.js';
 
 export const LAZY = '@new';
+const MEDIA_WAIT_MS = 4000;   // how long an answer waits for the pictures and files the agent sent with it
 const UNCONFIRMED = 'OpenClaw could not confirm the outcome of this message. Check the conversation before sending it again.';
 const SEND_TIMEOUT_MS = 30000;
 const DOWN_GRACE_MS = 120000;   // a run whose connection is down this long is ended as interrupted
@@ -110,7 +111,7 @@ export class LinkChat {
     if (this.downTimer || !this.runs.size) return;
     this.downTimer = setTimeout(() => {
       this.downTimer = null;
-      for (const [, r] of this.runs) r.tr.feed({ event: 'chat', payload: { state: 'error', errorMessage: 'The connection to OpenClaw was lost' } });
+      for (const [, r] of this.runs) r.tr.feed({ event: 'chat', payload: { state: 'interrupted', errorMessage: 'The connection to OpenClaw was lost' } });
     }, DOWN_GRACE_MS);
     this.downTimer.unref?.();
   }
@@ -120,8 +121,8 @@ export class LinkChat {
     clearTimeout(this.downTimer); this.downTimer = null;
     for (const w of this.watched.values()) clearTimeout(w.timer);
     for (const x of this.reviews.open.values()) this.reviews.close(x, 'closed');
-    for (const [, r] of [...this.runs]) r.tr.feed({ event: 'chat', payload: { state: 'error', errorMessage: why } });
-    for (const [, f] of [...this.foreign]) f.tr.feed({ event: 'chat', payload: { state: 'error', errorMessage: why } });
+    for (const [, r] of [...this.runs]) r.tr.feed({ event: 'chat', payload: { state: 'interrupted', errorMessage: why } });
+    for (const [, f] of [...this.foreign]) f.tr.feed({ event: 'chat', payload: { state: 'interrupted', errorMessage: why } });
   }
   /** Reconnects must not turn an older answer (or a missing answer) into success. */
   async reconcile(runId, r) {
@@ -178,7 +179,7 @@ export class LinkChat {
       if (!current()) return;
       if (!r.readFailed) { r.readFailed = true; this.checkAgain(runId, r); return; }
     }
-    if (current()) r.tr.feed({ event: 'chat', payload: { state: 'error', errorMessage: UNCONFIRMED } });
+    if (current()) r.tr.feed({ event: 'chat', payload: { state: 'interrupted', errorMessage: 'OpenClaw could not confirm how it ended, so check the conversation first' } });
   }
   checkAgain(runId, r) {
     clearTimeout(r.check);
@@ -260,6 +261,8 @@ export class LinkChat {
         return;
       }
     }
+    // (it sends a picture or a file along: its history shows it a moment after the answer — withMedia)
+    if (evt.event === 'agent' && p.stream === 'assistant' && Array.isArray(d?.mediaUrls) && d.mediaUrls.length) r.mediaDue = true;
     r.tr.feed(evt);
   }
   /** (My Virtual Office) an approval or a question from a run that isn't ours (another channel's, a job's): the office's
@@ -452,7 +455,8 @@ export class LinkChat {
    */
   async run(p) {
     const l = this.link;
-    await l.whenConnected();
+    // (nothing has gone to the gateway yet, whatever is wrong with the connection: who sent this may safely send it again)
+    await l.whenConnected().catch(e => { throw fail('not_sent', e.message, { fix: e.fix }); });
     const agentId = String(p.agentKey || '');
     if (!agentId) throw fail('bad_request', 'Which agent?');
     let key = p.sessionKey && p.sessionKey !== LAZY ? String(p.sessionKey) : null;
@@ -461,6 +465,11 @@ export class LinkChat {
       const c = await l.request('sessions.create', { agentId });
       if (!c || !c.key) throw fail('provider_error', 'OpenClaw did not make the session');
       key = String(c.key);
+    } else if (p.expect) {
+      // (whoever asks goes on with what was said before: a chat deleted in OpenClaw would begin again without a word of it)
+      await nativeSessions(l, { agentKey: agentId, sessionKey: key }).catch(e => {
+        if (e.code === 'not_found') throw fail('not_found', 'This chat is no longer in OpenClaw. It was probably deleted there.');
+      });
     }
     await this.hold(key, agentId, true);
     const runId = String(p.runId);
@@ -511,7 +520,7 @@ export class LinkChat {
     const send = x => { try { this.emit({ ...base, ...x }); } catch { /* the bus refused one event */ } };
     if (e.type !== 'run.end') { send(e); return; }
     const check = r?.followup && e.status === 'ok' && !e.text && !e.media?.length;
-    this.withMedia(base.sessionKey, ids(), e, r?.agentId || this.watched.get(base.sessionKey)?.agentId, check ? r : null).then(x => {
+    this.withMedia(base.sessionKey, ids(), e, r?.agentId || this.watched.get(base.sessionKey)?.agentId, check ? r : null, !!r?.mediaDue).then(x => {
       if (check && !x.text && !x.media?.length) {
         if (r.consumed) x = { ...x, steered: true };
         else if (r.cancelled) x = { ...x, status: 'stopped' };
@@ -520,7 +529,17 @@ export class LinkChat {
       send(x); after();
     });
   }
-  async withMedia(sessionKey, runIds, e, agentId, followup = null) {
+  /** due: the run said that it sends media. OpenClaw copies them first, so they may stand in its history a little later than
+   *  the words: looked for again, a few seconds at most (one it refuses never comes). */
+  async withMedia(sessionKey, runIds, e, agentId, followup = null, due = false) {
+    let x = await this.mediaNow(sessionKey, runIds, e, agentId, followup);
+    for (const until = Date.now() + MEDIA_WAIT_MS; due && e.status === 'ok' && !x.media?.length && this.link.connected && Date.now() < until;) {
+      await new Promise(go => setTimeout(go, 150));
+      x = await this.mediaNow(sessionKey, runIds, e, agentId, followup);
+    }
+    return x;
+  }
+  async mediaNow(sessionKey, runIds, e, agentId, followup) {
     if (e.status !== 'ok' || !this.link.offers('chat.history')) return e;
     try {
       const query = { sessionKey, ...(agentId ? { agentId } : {}), limit: 8, ...(followup ? { inputRunIds: runIds } : {}) };

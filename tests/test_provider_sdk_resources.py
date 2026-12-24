@@ -14,10 +14,8 @@ if APP_ROOT not in sys.path:
     sys.path.insert(0, APP_ROOT)
 
 import server  # noqa: E402
-from providers.antigravity import AntigravityProvider  # noqa: E402
 from providers.claude_code import ClaudeCodeProvider  # noqa: E402
 from providers.hermes import HermesProvider  # noqa: E402
-from providers.opencode import OpenCodeProvider  # noqa: E402
 from providers.registry import ProviderManifest  # noqa: E402
 
 
@@ -116,8 +114,6 @@ class ProviderSdkResourceTests(unittest.TestCase):
             "openclaw": "skills",
             "hermes": "skills",
             "claude-code": ".claude/skills",
-            "opencode": ".opencode/skills",
-            "antigravity": ".agents/skills",
         }
         manifests = {row["id"]: row for row in registry.manifests()}
         self.assertEqual(set(expected_skill_paths), set(manifests))
@@ -134,7 +130,7 @@ class ProviderSdkResourceTests(unittest.TestCase):
 
     def test_provider_adapters_do_not_embed_developer_home_paths(self):
         provider_root = Path(APP_ROOT) / "providers"
-        for filename in ("antigravity.py", "opencode.py"):
+        for filename in ("claude_code.py", "hermes.py", "builtin.py"):
             content = (provider_root / filename).read_text(encoding="utf-8")
             self.assertIsNone(re.search(r"/home/[A-Za-z0-9._-]+", content))
 
@@ -275,8 +271,6 @@ class ProviderSdkResourceTests(unittest.TestCase):
             providers = [
                 (HermesProvider(home_path=str(hermes_home), binary=binary), "Hermes", "hermes-test", "skills"),
                 (ClaudeCodeProvider(home_path=str(self.root / "claude-home"), binary=binary, workspace_root=str(self.root / "claude")), "Claude", "claude-test", ".claude/skills"),
-                (OpenCodeProvider(home_path=str(self.root / "opencode-home"), binary=binary, workspace_root=str(self.root / "opencode")), "OpenCode", "opencode-test", ".opencode/skills"),
-                (AntigravityProvider(home_path=str(self.root / "antigravity-home"), binary=binary, workspace_root=str(self.root / "antigravity")), "Antigravity", "antigravity-test", ".agents/skills"),
             ]
             for provider, name, profile, relative in providers:
                 result = provider.create_agent(name=name, profile=profile)

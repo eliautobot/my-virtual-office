@@ -4,12 +4,12 @@ When a new version is out, the office shows a small banner ("Version X is availa
 **Settings > General > Version** says so too. This page explains how to update, how to go back,
 and how the check works. Office in Docker, OpenClaw on another computer, or coming from 0.7.x?
 Read [approve the office once](#openclaw-in-docker-or-on-another-computer-approve-the-office-once)
-and [Upgrading from 0.7.x](#upgrading-from-07x) too.
+and [what changed since 0.7.x](#access-and-security-changes-since-07x) too.
 
-For [0.22.0](RELEASE-NOTES-0.22.0.md), keep your existing data and provider connections.
-Update the server and web assets together, then reload any open tabs. A confirmed change
-to a provider model or instruction file affects the connected agent. Rolling back the
-office application alone does not undo that change.
+For [0.23.0](RELEASE-NOTES-0.23.0.md), keep your existing data and provider connections. Update the
+server and web assets together, then reload any open tabs. Two things are set up again, once, if you
+used them: [OpenCode and Antigravity](#opencode-and-antigravity-in-agent-providers). The company and
+its group chats start empty, and no agent is contacted until you invite one.
 
 ## 1. Back up your data first
 
@@ -49,15 +49,15 @@ docker compose up -d virtual-office
 ```
 
 To stay on a chosen version instead of `latest`, set `VO_IMAGE` (in `.env` or on the command
-line), for example `VO_IMAGE=ghcr.io/eliautobot/my-virtual-office:0.22.0`.
+line), for example `VO_IMAGE=ghcr.io/eliautobot/my-virtual-office:0.23.0`.
 
 ### Docker Compose, built from the source you checked out
 
 ```bash
 cd my-virtual-office
 git pull
-docker build -t my-virtual-office:0.22.0 ./app
-VO_IMAGE=my-virtual-office:0.22.0 docker compose up -d virtual-office
+docker build -t my-virtual-office:0.23.0 ./app
+VO_IMAGE=my-virtual-office:0.23.0 docker compose up -d virtual-office
 ```
 
 Use the version you pulled in the tag (it is `VO_VERSION` in `app/server.py`).
@@ -96,6 +96,22 @@ update, a "What's new" window lists the changes once.
 
 If the page looks odd right after an update, reload it once (Ctrl+Shift+R) so the browser picks
 up the new files.
+
+## OpenCode and Antigravity in Agent Providers
+
+0.23.0 connects both the way their own apps and editors do, from **Agent Providers**. The office's older engines (they
+ran the `opencode` and `agy` command lines themselves, inside the office's container) are gone, and so are their settings: the
+`VO_OPENCODE_*` and `VO_ANTIGRAVITY_*` variables and the `openCode` and `antigravity` blocks of `vo-config.json` are no longer
+read and can be removed. If you used neither, there is nothing to do.
+
+1. **OpenCode** needs OpenCode 2. Update it on the computer with your project, start its server there with a password and add it
+   under **Agent Providers > Add provider > OpenCode**: [OpenCode in Agent Providers](OPENCODE_PROVIDER.md).
+2. **Antigravity**: add it under **Agent Providers > Add provider > Antigravity**, one connection for each project folder. An office
+   in Docker reaches the Antigravity of its own computer over SSH: [Antigravity in Agent Providers](ANTIGRAVITY_PROVIDER.md).
+3. The older agents' desks, looks and journals carry over: OpenCode's general agent takes the desk of "OpenCode Main", and one made
+   in the office takes its own again when OpenCode has an agent of that name. An Antigravity connection takes the desk of the older
+   agent that worked in a folder of the same name. The folders of the older agents
+   (`/data/opencode-agents`, `/data/antigravity-agents`) are left as they are.
 
 ## Upgrading to 0.15: Codex in Agent Providers
 
@@ -269,7 +285,7 @@ Good to know:
   says how many). Secret files directly in the data folder
   that an older office made as root keep their owner, as above. A data folder owned by root
   (Docker's default named volume) stays as it is. Files written by the agent programs the office
-  starts (Codex, Claude Code, OpenCode, Antigravity) in their folders there are still made as
+  starts (Claude Code) in their folders there are still made as
   root while they run; the next start gives them back.
 - Tools on the host that wrote into a root-owned Docker data folder only because it was open to
   everyone (for example `office.py` run on the host) need the right owner now. Either run the
@@ -310,6 +326,11 @@ version ignores them.
 
 Limits of going back:
 
+- **From 0.23 to 0.22:** 0.22 reads the same data. It does not know the company, its jobs and group
+  chats (`organization/` in the data folder) nor OpenCode and Antigravity in Agent Providers, and
+  leaves them alone: back on 0.23 they are there again. Its own older OpenCode and Antigravity
+  engines work only with their `VO_OPENCODE_*` and `VO_ANTIGRAVITY_*` settings, so keep a note of
+  them if you may go back.
 - **From 0.12 to 0.11 or older:** looks, moves and the pet are saved as they are, but an older
   build only knows its own lists. There a new hair style may show as no hair, a new pet kind shows
   as the lobster, and new tops, neckwear, costumes, hats, moves, the pet bed and the food bowl may

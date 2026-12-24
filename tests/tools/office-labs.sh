@@ -1,13 +1,11 @@
 #!/usr/bin/env bash
-# A private office with EVERY chat provider on labs and fakes, for the one-window chat e2e (tests/e2e/pl_office_chat.mjs):
+# A private office with the providers the office runs itself, and OpenClaw, on labs and fakes, for the one-window chat e2e (tests/e2e/pl_office_chat.mjs):
 #   Claude Code "Clara"          tests/tools/fake-claude   (stream-json, resume)
-#   OpenCode    "OpenCode Main"  tests/tools/fake-opencode (run --format json)
-#   Antigravity "Gravity"        tests/tools/fake-agy      (--print)
 #   Hermes API  "Astra"          tests/tools/lab-hermes-api.sh (a real `hermes gateway` API server, stub model)
 #   OpenClaw    "Main", "Ops"    tests/tools/lab-openclaw.sh   (a real OpenClaw gateway, stub model; the layer's connection)
 # The office is tests/tools/pl-office.sh (the provider layer) with a vo-config.json written here first: each
-# provider's `binary` is the fake, every provider home is under the office's scratch HOME (never ~/.claude,
-# ~/.config/opencode, ~/.gemini or ~/.hermes), and PATH has no real CLI. Every socket is on 127.0.0.1.
+# provider's `binary` is the fake, every provider home is under the office's scratch HOME (never ~/.claude
+# or ~/.hermes), and PATH has no real CLI. Every socket is on 127.0.0.1.
 # Usage: tests/tools/office-labs.sh start|run|stop|status|env   (run = start and stay in the foreground until stopped)
 # Inputs (environment, all optional):
 #   LABS_ROOT       scratch root (default /tmp/vo-office-labs): office/, oc/, hapi/ below it
@@ -35,7 +33,7 @@ fake_wrappers() {
   # The office runs each provider binary with its own narrow environment; a wrapper per fake adds LABS_FAKE_ENV.
   mkdir -p "$ROOT/bin"
   local f
-  for f in fake-claude fake-opencode fake-agy; do
+  for f in fake-claude; do
     {
       echo '#!/bin/sh'
       for kv in ${LABS_FAKE_ENV:-}; do printf 'export %q\n' "$kv"; done
@@ -49,12 +47,12 @@ seed_office() {
   local H="$OFFICE/home" D="$OFFICE/data"
   mkdir -p "$H" "$D"
   # Named office agents (the office's own creation format), so names differ from the lab OpenClaw's "Main".
-  mkdir -p "$D/claude-agents/clara" "$D/opencode-agents" "$D/antigravity-agents"
+  mkdir -p "$D/claude-agents/clara"
   cat > "$D/claude-agents/clara/office-agent.json" <<'JSON'
 {"profile": "clara", "name": "Clara", "emoji": "✳️", "role": "Claude Code lab agent", "prompt": "Answer briefly.", "creationMode": "virtual-office"}
 JSON
   # A demo office shows at most 3 agents (app/license.py DEMO_LIMITS): the lab office gets a local activation receipt
-  # (scratch data only, never a real key) so all six agents sit at desks. LABS_DEMO=1 keeps the demo limit.
+  # (scratch data only, never a real key) so all its agents sit at desks. LABS_DEMO=1 keeps the demo limit.
   if [ "${LABS_DEMO:-0}" != 1 ]; then
     cat > "$D/license.json" <<'JSON'
 {"activated": true, "key": "OFFICE-LABS-SCRATCH", "instanceId": "office-labs", "tier": "FULL", "activatedAt": "2026-11-13T00:00:00Z"}
@@ -68,8 +66,6 @@ JSON
   cat > "$D/vo-config.json" <<JSON
 {"claudeCode": {"enabled": true, "binary": "$ROOT/bin/fake-claude", "homePath": "$H/.claude", "workspaceRoot": "$D/claude-agents",
                 "includeMain": false, "includeNativeAgents": false, "registerNativeAgents": false},
- "openCode": {"enabled": true, "binary": "$ROOT/bin/fake-opencode", "homePath": "$H/.config/opencode", "workspaceRoot": "$D/opencode-agents"},
- "antigravity": {"enabled": true, "binary": "$ROOT/bin/fake-agy", "homePath": "$H/.gemini/config", "workspaceRoot": "$D/antigravity-agents"},
  "hermes": $hermes,
  "officeLife": {"enabled": true}}
 JSON
@@ -100,7 +96,7 @@ stop() {
   [ -d "$ROOT/hapi" ] && hapi_env "$HERE/lab-hermes-api.sh" stop || true
   [ -d "$ROOT/oc" ] && oc_env "$HERE/lab-openclaw.sh" stop || true
   # fakes the office started and left behind (a killed run): only processes running a fake from $ROOT/bin or this tree
-  pkill -f "^python3 $HERE/fake-(claude|opencode|agy)" 2>/dev/null || true
+  pkill -f "^python3 $HERE/fake-claude" 2>/dev/null || true
   echo "office-labs: stopped"
 }
 

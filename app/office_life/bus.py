@@ -5,8 +5,10 @@ key, so the page stream reuses ``provider_hub.serve_sse`` unchanged (ring of 200
 ``since`` resume, ``resync``, heartbeat, per-client stream cap).
 
 ``publish(ev)``: clean -> enabled -> visible-roster filter -> dedupe (TTL map, bounded) and open
-state (needs until close, interns/moods per agent compare, open stand-up and tournament) ->
-journal append -> fan-out. ``run`` and ``state`` events are journal only (never streamed).
+state (needs until close, interns/moods per agent compare, open stand-up and tournament, and of the
+organization layer: waiting, blocked and in-review jobs, branch health and huddles) -> journal
+append -> fan-out. ``run`` and ``state`` events are journal only (never streamed); job events are
+stream only (the organization layer keeps its own record).
 """
 
 import collections
@@ -20,6 +22,10 @@ from . import events
 
 LIFE_KEY = ("life", provider_hub.STAR, provider_hub.STAR)
 TTL_MAX = 5000
+JOBS_MAX = 500          # waiting, blocked and in-review jobs remembered, each
+BRANCHES_MAX = 200
+HUDDLES_MAX = 100
+_HEALTH_FIELDS = ("level", "open", "waiting", "blocked", "needs", "done")
 
 
 class LifeBus(provider_hub.ChatHub):
@@ -39,6 +45,12 @@ class LifeBus(provider_hub.ChatHub):
         self._moods = {}
         self._standup = None
         self._tournament = None
+        # a job is in one state at a time: it stands in at most one of the first three
+        self._waits = collections.OrderedDict()     # job -> work.wait event
+        self._blocked = collections.OrderedDict()   # job -> work.blocked event
+        self._reviews = collections.OrderedDict()   # job -> work.review event
+        self._health = collections.OrderedDict()    # branch -> branch.health event
+        self._huddles = collections.OrderedDict()   # job -> huddle.start event
 
     def configure(self, journal=None, roster=None, enabled=None):
         with self._lock:
@@ -76,6 +88,17 @@ class LifeBus(provider_hub.ChatHub):
             return None
         if kind == "handoff" and ev.get("to") not in visible:
             return None
+        if kind in events.WORK:
+            if ev.get("to") and ev["to"] not in visible:
+                if kind in ("work.request", "work.handoff"):
+                    return None
+                del ev["to"]
+            if kind == "work.wait" and ev["onKind"] == "agent" and ev.get("on") not in visible:
+                ev.pop("on", None)
+            if kind == "huddle.start":
+                ev["agents"] = [key for key in ev["agents"] if key in visible]
+                if len(ev["agents"]) < 2:
+                    return None
         if kind == "project.done" and "agents" in ev:
             ev["agents"] = [key for key in ev["agents"] if key in visible]
         if kind == "standup.start":
@@ -99,10 +122,64 @@ class LifeBus(provider_hub.ChatHub):
                 self._ttl.popitem(last=False)
         return False
 
+    @staticmethod
+    def _keep(table, key, ev, limit):
+        table[key] = dict(ev)
+        table.move_to_end(key)
+        while len(table) > limit:
+            table.popitem(last=False)
+
+    def _job_moves(self, job):
+        """The job left waiting, blocked or review; True when it stood in one of them."""
+        held = [table.pop(job, None) for table in (self._waits, self._blocked, self._reviews)]
+        return any(held)
+
+    def _admit_work(self, ev, now):
+        """The organization layer's events. The layer may tell the bus what stands open as often as it
+        likes (at start, after a reconnect): only a change is news."""
+        kind = ev["type"]
+        job = ev.get("job")
+        if kind == "branch.health":
+            held = self._health.get(ev["branch"])
+            if held and all(held.get(name) == ev.get(name) for name in _HEALTH_FIELDS):
+                return False
+            self._keep(self._health, ev["branch"], ev, BRANCHES_MAX)
+            return True
+        if kind == "huddle.start":
+            held = self._huddles.get(job)
+            if held and held["agents"] == ev["agents"]:
+                return False
+            self._keep(self._huddles, job, ev, HUDDLES_MAX)
+            return True
+        if kind == "huddle.end":
+            return self._huddles.pop(job, None) is not None
+        if kind == "work.wait.end":
+            return self._job_moves(job)
+        table, same = {"work.wait": (self._waits, ("agent", "on", "onKind")),
+                       "work.blocked": (self._blocked, ("agent",)),
+                       "work.review": (self._reviews, ("agent", "to"))}.get(kind, (None, ()))
+        if table is not None:
+            held = table.get(job)
+            if held and all(held.get(name) == ev.get(name) for name in same):
+                return False
+            self._job_moves(job)
+            self._keep(table, job, ev, JOBS_MAX)
+            return True
+        key, ttl = events.dedupe_key(ev)
+        if self._seen(key, ttl, now):
+            return False
+        if kind in ("work.request", "work.accept", "work.decline", "work.done"):
+            self._job_moves(job)
+        if kind in ("work.decline", "work.done"):
+            self._huddles.pop(job, None)
+        return True
+
     def _admit(self, ev, now):
         """Apply dedupe and the open state; False when the event repeats what is already known."""
         kind = ev["type"]
         agent = ev.get("agent") or ""
+        if kind in events.WORK:
+            return self._admit_work(ev, now)
         if kind == "needs.open":
             slot = (agent, events.need_slot(ev))
             if slot in self._needs:
@@ -176,16 +253,22 @@ class LifeBus(provider_hub.ChatHub):
         ev = self.clean(event, int(now * 1000))
         if ev is None:
             return None
-        if ev["type"] != "settings" and not self.enabled():
+        enabled = ev["type"] == "settings" or self.enabled()
+        if not enabled and ev["type"] not in events.WORK_STATE:
             return None
         ev = self._roster_filter(ev, self.visible())
         if ev is None:
+            return None
+        if not enabled:
+            # Office life is off: nothing is shown, but what stands open is known when it is switched on
+            with self._lock:
+                self._admit(ev, now)
             return None
         frame = None
         with self._lock:
             if not self._admit(ev, now):
                 return None
-            if self.journal is not None and ev["type"] not in ("settings",):
+            if self.journal is not None and ev["type"] != "settings" and ev["type"] not in events.WORK:
                 self.journal.append(ev)
             if ev["type"] not in events.JOURNAL_ONLY:
                 self._seq += 1
@@ -257,6 +340,11 @@ class LifeBus(provider_hub.ChatHub):
                            key=lambda ev: ev.get("at") or 0)
             interns = {agent: count for agent, count in self._interns.items() if shown(agent)}
             moods = {agent: mood for agent, mood in self._moods.items() if shown(agent)}
+            work = {name: [copy.deepcopy(ev) for ev in table.values() if shown(ev["agent"])]
+                    for name, table in (("waits", self._waits), ("blocked", self._blocked), ("reviews", self._reviews))}
+            work["health"] = {branch: copy.deepcopy(ev) for branch, ev in self._health.items()}
+            work["huddles"] = [copy.deepcopy(ev) for ev in self._huddles.values()
+                               if sum(1 for key in ev["agents"] if shown(key)) >= 2]
             standup = copy.deepcopy(self._standup)
             tournament = None
             if self._tournament:
@@ -265,7 +353,16 @@ class LifeBus(provider_hub.ChatHub):
                               "matches": [copy.deepcopy(tour["matches"][k]) for k in sorted(tour["matches"])],
                               "cheers": [{"match": m, "agent": a, "count": n}
                                          for (m, a), n in sorted(tour["cheers"].items())]}
+        for ev in work["waits"]:
+            if ev["onKind"] == "agent" and not shown(ev.get("on")):
+                ev.pop("on", None)
+        for ev in work["reviews"]:
+            if not shown(ev.get("to")):
+                ev.pop("to", None)
+        for ev in work["huddles"]:
+            ev["agents"] = [key for key in ev["agents"] if shown(key)]
         out = {"needs": needs, "interns": interns, "moods": moods}
+        out.update({name: value for name, value in work.items() if value})
         if standup:
             out["standup"] = standup
         if tournament:

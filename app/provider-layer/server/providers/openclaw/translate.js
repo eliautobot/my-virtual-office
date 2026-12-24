@@ -144,14 +144,15 @@ export class RunTranslator {
       } else if (d) { this.text += d; this.emit({ type: 'run.delta', text: d }); }
       return;
     }
-    if (p.state === 'final' || p.state === 'aborted' || p.state === 'error') {
+    // ('interrupted' is this adapter's own, never the gateway's: contact was lost, so nobody here knows how the turn went)
+    if (p.state === 'final' || p.state === 'aborted' || p.state === 'error' || p.state === 'interrupted') {
       const fin = p.message && p.message.content !== undefined ? mediaOf(p.message.content) : { text: '', media: [] };
       let sm = fin;
       if (!fin.text || (isPreview(p.message) && extendsPreview(fin.text, this.text))) {
         const stream = splitMedia(this.text);
         sm = { ...stream, media: mergeMedia(fin.media, stream.media) };
       }
-      const status = p.state === 'final' ? 'ok' : p.state === 'aborted' ? 'stopped' : 'error';
+      const status = p.state === 'final' ? 'ok' : p.state === 'aborted' ? 'stopped' : p.state === 'interrupted' ? 'interrupted' : 'error';
       const u = p.usage || (p.message && p.message.usage) || null;
       const e = { type: 'run.end', status, text: sm.text, ms: Date.now() - this.t0 };
       const notice = replyNotice(p.message) || replyNotice(p);
@@ -162,7 +163,7 @@ export class RunTranslator {
       if (this.thinking) e.thinking = this.thinking;
       if (u && Number.isFinite(u.input)) e.tokensIn = u.input;
       if (u && Number.isFinite(u.output)) e.tokensOut = u.output;
-      if (status === 'error') {
+      if (status === 'error' || status === 'interrupted') {
         const d = p.errorDetail || {};
         e.error = [p.errorMessage || 'The agent could not answer', d.httpStatus ? `(${d.provider || 'provider'} ${d.httpStatus})` : ''].filter(Boolean).join(' ').slice(0, 400);
       }

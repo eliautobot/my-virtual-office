@@ -1,7 +1,7 @@
 """The office bridge inside the real server.py (OfficeHandler on 127.0.0.1), with fakes only at each provider's edge.
 
-Claude Code (a fake CLI call fed through the real run worker and its queue), Hermes API (a fake API client), OpenCode /
-Antigravity / an extension (a fake provider registry): every kind's event sequence through server.py's own run paths,
+Claude Code (a fake CLI call fed through the real run worker and its queue), Hermes API (a fake API client), Globex /
+Initech / an extension (a fake provider registry): every kind's event sequence through server.py's own run paths,
 approvals for Hermes, busy and stop, history, attachments, a stranger refused, and the layer off leaving everything as
 before. Codex and every agent of a provider-layer connection are the layer's own: never listed here.
 No real CLI, account or model. Run: python3 tests/test_office_bridge_server.py
@@ -42,9 +42,9 @@ ROSTER = [
      "capabilities": {**FULL, "attachments": False}, "emoji": "H"},
     {"id": "hermes-layer", "statusKey": "hermes-layer", "name": "Hermes L", "providerKind": "hermes", "profile": "x",
      "providerConnectionId": "pl-2", "capabilities": FULL},
-    {"id": "opencode-main", "statusKey": "opencode-main", "name": "OpenCode", "providerKind": "opencode",
+    {"id": "globex-main", "statusKey": "globex-main", "name": "Globex", "providerKind": "globex",
      "profile": "main", "providerAgentId": "main", "capabilities": {**FULL, "approvals": False}},
-    {"id": "agy-main", "statusKey": "agy-main", "name": "Agy", "providerKind": "antigravity", "profile": "main",
+    {"id": "agy-main", "statusKey": "agy-main", "name": "Agy", "providerKind": "initech", "profile": "main",
      "providerAgentId": "main", "capabilities": {"chat": True, "interrupt": True, "models": True}},
     {"id": "acme-bot", "statusKey": "acme-bot", "name": "Acme", "providerKind": "acme", "profile": "bot",
      "providerAgentId": "bot", "capabilities": {"chat": True, "streaming": True, "tools": True}},
@@ -52,7 +52,7 @@ ROSTER = [
 
 
 class FakeRegistry:
-    """app/providers/registry.py's invoke for OpenCode, Antigravity and an extension kind."""
+    """app/providers/registry.py's invoke for Globex, Initech and an extension kind."""
 
     def __init__(self):
         self.sent = []
@@ -63,8 +63,8 @@ class FakeRegistry:
         if method == "send_chat_message":
             self.sent.append((kind, profile, args[0] if args else "", kw.get("session_id"), kw.get("files")))
             progress = kw.get("on_progress")
-            if kind == "antigravity":
-                # ("conv:" messages: Antigravity's one conversation, its id named only with the answer, as agy --print)
+            if kind == "initech":
+                # ("conv:" messages: Initech's one conversation, its id named only with the answer, as agy --print)
                 text = args[0] if args else ""
                 return {"ok": True, "reply": "Agy done.", "sessionId": "agy-conv-1" if "conv:" in text else ""}
             if progress:
@@ -79,7 +79,7 @@ class FakeRegistry:
         return None
 
     def get(self, kind):
-        return None   # (no create_session: a new chat starts lazily with the next message, as OpenCode's does)
+        return None   # (no create_session: a new chat starts lazily with the next message, as Globex's does)
 
 
 class FakeHermesClient:
@@ -233,10 +233,10 @@ class BridgeInServerTests(unittest.TestCase):
         self.assertEqual(status, 200, body)
         got = {a["officeId"]: (a["provider"], a["transport"]) for a in body["agents"]}
         labels = {a["officeId"]: a["providerLabel"] for a in body["agents"]}
-        self.assertEqual((labels["opencode-main"], labels["acme-bot"]), ("OpenCode", "Acme"))
+        self.assertEqual((labels["globex-main"], labels["acme-bot"]), ("Globex", "Acme"))
         self.assertEqual(got, {"claude-main": ("claude-code", "cli"),
-                               "hermes-api": ("hermes", "api"), "opencode-main": ("opencode", "sdk"),
-                               "agy-main": ("antigravity", "sdk"), "acme-bot": ("acme", "sdk")})
+                               "hermes-api": ("hermes", "api"), "globex-main": ("globex", "sdk"),
+                               "agy-main": ("initech", "sdk"), "acme-bot": ("acme", "sdk")})
 
     def test_f_claude_code_with_attachment(self):
         src = os.path.join(self.layer_dir, "attachments", "1", "d41d8cd9")
@@ -277,7 +277,7 @@ class BridgeInServerTests(unittest.TestCase):
 
     def test_h_generic_providers(self):
         for agent, kinds in (
-            ("opencode-main", ["run.start", "run.progress", "run.delta", "run.delta", "tool.start", "tool.end", "run.delta", "run.end"]),
+            ("globex-main", ["run.start", "run.progress", "run.delta", "run.delta", "tool.start", "tool.end", "run.delta", "run.end"]),
             ("acme-bot", ["run.start", "run.progress", "run.delta", "run.delta", "tool.start", "tool.end", "run.delta", "run.end"]),
             ("agy-main", ["run.start", "run.progress", "run.delta", "run.end"]),
         ):
@@ -285,11 +285,11 @@ class BridgeInServerTests(unittest.TestCase):
             evs = self.events(started["runId"])
             self.assertEqual([e["type"] for e in evs], kinds, agent)
             self.assertEqual(evs[-1]["status"], "ok", agent)
-        self.assertEqual({s[0] for s in self.registry.sent}, {"opencode", "acme", "antigravity"})
-        status, sess = self.call("GET", "/api/office-bridge/sessions?agent=opencode-main")
+        self.assertEqual({s[0] for s in self.registry.sent}, {"globex", "acme", "initech"})
+        status, sess = self.call("GET", "/api/office-bridge/sessions?agent=globex-main")
         self.assertEqual(status, 200, sess)
-        self.assertIn("opencode-s1", [s["key"] for s in sess["sessions"]])
-        status, hist = self.call("GET", "/api/office-bridge/history?agent=opencode-main&session=opencode-s1")
+        self.assertIn("globex-s1", [s["key"] for s in sess["sessions"]])
+        status, hist = self.call("GET", "/api/office-bridge/history?agent=globex-main&session=globex-s1")
         self.assertEqual(status, 200, hist)
         self.assertEqual(hist["messages"][-1]["role"], "assistant")
         self.assertEqual(hist["messages"][-1]["text"], "Working done.")
@@ -298,7 +298,7 @@ class BridgeInServerTests(unittest.TestCase):
         self.assertEqual((status, sess["supported"]), (200, False))
 
     def test_i_new_generic_chat_keeps_its_first_question(self):
-        """(Was a pre-existing server.py bug, fixed at integration) a new OpenCode / Antigravity / extension chat's first
+        """(Was a pre-existing server.py bug, fixed at integration) a new Globex / Initech / extension chat's first
         user message is kept when its native id becomes the active session mid-run (_save_provider_run_progress now
         activates it with its mirror, instead of marking it active over the empty active file)."""
         started = self.run_ok("acme-bot", "first question")
@@ -308,8 +308,8 @@ class BridgeInServerTests(unittest.TestCase):
 
     def test_j_new_chat_first_turn_kept_in_the_old_window_shape(self):
         """A new chat (the old window's call shape: @new: until the provider names its id) of a profile with no active
-        session (a fresh Antigravity): its first question and answer stay, the native id becomes the active chat; a
-        second new chat that resolves to the same native id (Antigravity's one conversation) adds to it, never over it."""
+        session (a fresh Initech): its first question and answer stay, the native id becomes the active chat; a
+        second new chat that resolves to the same native id (Initech's one conversation) adds to it, never over it."""
         kind, profile = "zeta", "fresh"
         def turn(new_id, question, answer):
             server._save_provider_session_history(kind, profile, new_id, [
@@ -328,21 +328,21 @@ class BridgeInServerTests(unittest.TestCase):
         self.assertEqual(texts, ["first question", "first answer", "second question", "second answer"])
 
 
-    def test_k_new_antigravity_conversation_keeps_its_first_turn(self):
-        """Antigravity names its conversation only with the answer: the run worker makes it the active chat with its
+    def test_k_new_initech_conversation_keeps_its_first_turn(self):
+        """Initech names its conversation only with the answer: the run worker makes it the active chat with its
         transcript (the first question and answer), not over an empty active file; a second turn adds to it."""
         for text in ("conv: first question", "conv: second question"):
             started = self.run_ok("agy-main", text)
             self.events(started["runId"])
-        self.assertEqual(server._load_provider_active_session("antigravity", "main").get("sessionId"), "agy-conv-1")
-        rows = [(m["role"], m["text"]) for m in server._load_provider_session_history("antigravity", "main", "agy-conv-1")]
+        self.assertEqual(server._load_provider_active_session("initech", "main").get("sessionId"), "agy-conv-1")
+        rows = [(m["role"], m["text"]) for m in server._load_provider_session_history("initech", "main", "agy-conv-1")]
         self.assertEqual([t for r, t in rows if r == "user"], ["conv: first question", "conv: second question"])
         self.assertEqual([t for r, t in rows if r == "assistant"], ["Agy done.", "Agy done."])
 
     def test_long_history_all_office_providers(self):
         data = [{"role": "user" if i % 2 == 0 else "assistant", "text": f"row {i}", "ts": 1700000000000 + i} for i in range(1299)]
         for agent, kind, profile in (("claude-main", "claude-code", "main"), ("hermes-api", "hermes", "default"),
-                                     ("opencode-main", "opencode", "main"), ("agy-main", "antigravity", "main"),
+                                     ("globex-main", "globex", "main"), ("agy-main", "initech", "main"),
                                      ("acme-bot", "acme", "bot")):
             with self.subTest(agent=agent):
                 save = lambda rows: server._save_chat_session_mirror(kind, profile, "long", rows)

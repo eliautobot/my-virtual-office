@@ -1,6 +1,6 @@
 """The office's own providers for the copied chat window (unify WP-A, .work/unify/DESIGN.md 3.1).
 
-Claude Code, OpenCode, Antigravity, Hermes API-server agents and extension providers keep
+Claude Code, Hermes API-server agents and extension providers keep
 running through their existing office code paths in app/server.py. This module is the one place that runs them for the
 copied window and speaks the provider layer's event vocabulary (provider-layer/server/providers/bus.js EVENT_SPEC):
 run.start, run.delta {text | thinking, replace}, tool.start/update/end, approval.requested/resolved, usage.update and
@@ -60,6 +60,8 @@ WATCH_S = 10.0
 IDLE_LIMIT_S = 3600.0
 KEEPALIVE_S = 10.0
 APPROVAL_OPTIONS = ["allow-once", "deny"]
+# (what Claude Code and other command-line providers say when they are asked to go on with a chat they do not have)
+_CHAT_GONE = re.compile(r"no conversation found|(conversation|session)\b[^\n]{0,120}\bnot found", re.I)
 _TERMINAL = {"run.completed": "ok", "run.failed": "error", "run.cancelled": "stopped", "run.canceled": "stopped",
              "run.interrupted": "stopped", "run.stopped": "stopped"}
 _OPEN = {"", "running", "pending", "in_progress", "inprogress", "started", "queued", "active"}
@@ -236,6 +238,7 @@ class Translator:
         self.text = ""
         self.preview = None
         self.thinking = ""
+        self.asked_session = str(session_key or "")      # the chat this run goes on with ("": a new one)
         self.tools = {}           # key -> {"state": open|ok|failed, "out": str, "name": str}
         self.approval = None      # the pending approval dict as the provider gave it
         self.decided = {}         # approvalId -> (approved, decision) answered through the bridge
@@ -424,7 +427,9 @@ class Translator:
         if status == "error" and not error:
             error = self.error or "The run failed"
         self.ended, self.end_status = True, status
-        events.append(self._ev("run.end", status=status, error=_clip(error, 2000) or None,
+        # (the program said so before it did anything: the chat was deleted there, and this message went nowhere)
+        gone = status == "error" and self.asked_session and not self.tools and not self.text and _CHAT_GONE.search(error)
+        events.append(self._ev("run.end", status=status, error=_clip(error, 2000) or None, code="chat_gone" if gone else None,
                                text=self.text or None, historyPreview=self.preview, thinking=self.thinking or None, model=self.model or None,
                                tokensIn=self.tokens[0] or None, tokensOut=self.tokens[1] or None,
                                ms=max(0, _now_ms() - self.started_ms)))
@@ -460,7 +465,7 @@ class BufferStream:
 
 
 class ProviderRunStream:
-    """OpenCode, Antigravity, extensions (/api/provider-runs): `_PROVIDER_RUNS[run]` (condition, events with ids)."""
+    """Provider extensions (/api/provider-runs): `_PROVIDER_RUNS[run]` (condition, events with ids)."""
 
     def __init__(self, meta):
         self.meta = meta
@@ -1068,8 +1073,7 @@ def _send(handler, status, payload):
     handler.wfile.write(data)
 
 
-PROVIDER_LABELS = {"claude-code": "Claude Code", "opencode": "OpenCode", "antigravity": "Antigravity",
-                   "hermes": "Hermes"}
+PROVIDER_LABELS = {"claude-code": "Claude Code", "hermes": "Hermes"}
 
 
 # ── what an office agent is, for the layer (ext_json.office) ────────────────

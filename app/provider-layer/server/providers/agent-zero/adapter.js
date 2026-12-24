@@ -34,7 +34,7 @@ export default remoteAdapter('agent-zero',{
   create:l=>new ZeroChat(l),
   agents:l=>({defaultId:'main',agents:[{id:'main',name:l.label,emoji:'🅰️',role:'Agent Zero assistant'}]}),
   operations:{
-    stop:desk('stop'),models:desk('models'),patchSession:desk('patchSession'),
+    stop:desk('stop'),deleteSession:desk('deleteSession'),models:desk('models'),patchSession:desk('patchSession'),
     run:desk('run'),history:desk('history'),sessions:desk('sessions'),
     async menu(l,{method,params}) {
       if (method==='native.info') return native.nativeInfo(l);

@@ -121,6 +121,7 @@
 
     function now() { return Date.now(); }
     var ownPageId = 'p' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+    function streamHeaders() { return window.VOSave && window.VOSave.streamHeaders ? window.VOSave.streamHeaders() : { Accept: 'text/event-stream', 'X-VO-Client': pageId() }; }
     function pageId() { return (typeof window !== 'undefined' && window.VOSave && window.VOSave.pageId) || ownPageId; }
     function serverNow() { return now() - S.skew; }
     function toMs(v) { v = Number(v); if (!v) return 0; return v < 1e12 ? v * 1000 : v; }
@@ -340,7 +341,7 @@
         stream = me;
         S.lastByteAt = now();
         var url = '/api/office-life/stream' + (S.seq != null ? '?since=' + encodeURIComponent(S.seq) : '');
-        fetch(url, { cache: 'no-store', credentials: 'same-origin', headers: { Accept: 'text/event-stream', 'X-VO-Client': pageId() }, signal: ctrl ? ctrl.signal : undefined })
+        fetch(url, { cache: 'no-store', credentials: 'same-origin', headers: streamHeaders(), signal: ctrl ? ctrl.signal : undefined })
             .then(function (res) {
                 if (stream !== me) return;
                 if (res.status === 429) { stream = null; tooManyStreams(Number(res.headers.get('Retry-After')) || 0); return; }

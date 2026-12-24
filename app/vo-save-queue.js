@@ -211,7 +211,28 @@
     // One id per page load: live streams count against this page, not the address (tabs, reloads, proxies).
     var pageId = 'p' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
-    var api = { queue: queue, merge3: merge3, same: same, clone: clone, RETRY_MS: RETRY_MS, pageId: pageId };
+    /** One id for all tabs of this browser, so that their live streams leave it connections for everything else (the server
+     *  counts them: provider_hub.stream_browser). '' over HTTP/2 and newer, where tabs do not run out of connections. */
+    function browserId() {
+        try {
+            var nav = performance.getEntriesByType('navigation')[0];
+            if (nav && /^h[23]/.test(nav.nextHopProtocol || '')) return '';
+            var id = localStorage.getItem('vo-browser-id') || '';
+            if (!/^b[a-z0-9]{8,40}$/.test(id)) {
+                id = 'b' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+                localStorage.setItem('vo-browser-id', id);
+            }
+            return id;
+        } catch (e) { return ''; }      // (no storage: this tab counts for itself)
+    }
+    /** The headers a live stream is asked for with. */
+    function streamHeaders() {
+        var out = { Accept: 'text/event-stream', 'X-VO-Client': pageId }, id = browserId();
+        if (id) out['X-VO-Browser'] = id;
+        return out;
+    }
+
+    var api = { queue: queue, merge3: merge3, same: same, clone: clone, RETRY_MS: RETRY_MS, pageId: pageId, streamHeaders: streamHeaders };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (root) root.VOSave = api;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null));

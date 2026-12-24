@@ -120,7 +120,8 @@ try {
         a.gender = 'M';
         Object.assign(a, { isSitting: false, state: 'idle', idleAction: null, meetingId: null, carryItem: null, _lifePose: null, _lifeCarry: null,
           _seatCache: null, _xSeat: null, _seatT: 1, _seatFrom: null, _seatGoal: null, _walkFace: null, _pvx: null, _pvy: null,
-          _forceView: null, tick: p.tick || 0, _offlineSprites: null, idleFaceDir: null, faceDir: 1, _path: null, notify: false, _lastSeat: null, _swv: null, _dIdle: null, waitingApprovalCount: 0 });
+          _forceView: null, tick: p.tick || 0, _offlineSprites: null, idleFaceDir: null, faceDir: 1, _path: null, notify: false, _lastSeat: null, _swv: null, _dIdle: null, waitingApprovalCount: 0,
+          _slk: 0 });   // wide awake: who slept in a check before lifts the head for a while yet, by the clock
         const at = (x, y) => { a.x = a.targetX = a._prevTargetX = x; a.y = a.targetY = a._prevTargetY = y; };
         if (p.desk) {
           at(p.desk.x, p.desk.y); a.desk = { x: p.desk.x, y: p.desk.y }; a.deskType = p.desk.type === 'bossDesk' ? 'boss' : 'regular';

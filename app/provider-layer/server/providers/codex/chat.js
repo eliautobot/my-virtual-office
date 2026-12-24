@@ -119,7 +119,9 @@ export class CodexChat {
   async subscribe(threadId) {
     if (this.subscribed.get(threadId) === this.link.gen) return;
     await this.presets().catch(() => []);
-    const r = await this.link.request('thread/resume', { threadId, excludeTurns: true });
+    const r = await this.link.request('thread/resume', { threadId, excludeTurns: true }).catch(e => {
+      throw /no rollout found|thread not found/i.test(e.message || '') ? fail('not_found', 'This chat is no longer in Codex. It was probably deleted there.') : e;
+    });
     this.subscribed.set(threadId, this.link.gen);
     this.remember(threadId, r);
     if (r && r.thread && r.thread.status && r.thread.status.type === 'active') {
@@ -330,7 +332,8 @@ export class CodexChat {
    */
   async run(p) {
     const l = this.link;
-    await l.whenConnected();
+    // (nothing has gone to Codex yet, whatever is wrong with the connection: who sent this may safely send it again)
+    await l.whenConnected().catch(e => { throw fail('not_sent', e.message, { fix: e.fix }); });
     const where = await this.agentOf(String(p.agentKey || ''));
     let threadId = p.sessionKey && p.sessionKey !== LAZY ? String(p.sessionKey) : null;
     const runId = String(p.runId);

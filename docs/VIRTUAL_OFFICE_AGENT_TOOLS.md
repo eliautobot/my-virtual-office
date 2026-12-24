@@ -56,7 +56,7 @@ set these are for a signed-in person or the office machine without the token (se
 - `POST /api/agent/create`
 - `DELETE /api/agent/delete`
 
-`POST /api/agent/create` accepts any enabled provider whose manifest declares `agentCreate`: `openclaw`, `codex`, `claude-code`, `opencode`, `antigravity` and provider extensions. Aliases such as `claude` and `agy` also work. Hermes creation is available only with `VO_HERMES_LOCAL_PROFILES_ENABLED=true` and a Hermes CLI inside the container; it then maps one office agent to one Hermes profile and runs `hermes profile create/delete`. API-only Hermes connections cannot create profiles. OpenClaw creation goes through Gateway `agents.create` / `agents.files.set` so the agent is runnable immediately and files are owned by the OpenClaw user. Codex creation maps one office agent to a Codex workspace, writes `AGENTS.md` plus `.codex/agents/<profile>.toml`, and chats through Codex's native app-server JSON-RPC protocol. Claude Code creation maps one office agent to a Claude Code workspace, writes `AGENTS.md`, `CLAUDE.md`, and `.claude/agents/<profile>.md`, and chats through Claude Code's native `stream-json` CLI protocol. Deleting an agent never deletes your own files: a standard agent folder inside the office-managed root is removed, but for an agent created in a custom folder only the files Virtual Office wrote are removed (then any folders left empty).
+`POST /api/agent/create` accepts any enabled provider whose manifest declares `agentCreate`: `openclaw`, `claude-code` and provider extensions. Aliases such as `claude` also work. Hermes creation is available only with `VO_HERMES_LOCAL_PROFILES_ENABLED=true` and a Hermes CLI inside the container; it then maps one office agent to one Hermes profile and runs `hermes profile create/delete`. API-only Hermes connections cannot create profiles. OpenClaw creation goes through Gateway `agents.create` / `agents.files.set` so the agent is runnable immediately and files are owned by the OpenClaw user. Codex creation maps one office agent to a Codex workspace, writes `AGENTS.md` plus `.codex/agents/<profile>.toml`, and chats through Codex's native app-server JSON-RPC protocol. Claude Code creation maps one office agent to a Claude Code workspace, writes `AGENTS.md`, `CLAUDE.md`, and `.claude/agents/<profile>.md`, and chats through Claude Code's native `stream-json` CLI protocol. Deleting an agent never deletes your own files: a standard agent folder inside the office-managed root is removed, but for an agent created in a custom folder only the files Virtual Office wrote are removed (then any folders left empty).
 
 Codex creation supports two location modes:
 
@@ -101,22 +101,7 @@ Claude Code configuration is product-neutral:
 - `VO_CLAUDE_CODE_INCLUDE_NATIVE_AGENTS`: read `$CLAUDE_CONFIG_DIR/agents/*.md`, enabled by default
 - `VO_CLAUDE_CODE_REGISTER_NATIVE_AGENTS`: write `$CLAUDE_CONFIG_DIR/agents/<profile>.md` when creating standard VO Claude Code agents, enabled by default
 
-OpenCode configuration (off by default, enable with `VO_OPENCODE_ENABLED=true`; the CLI must be inside the container):
-
-- `VO_OPENCODE_BIN`: OpenCode CLI executable, default `opencode`
-- `VO_OPENCODE_CONFIG_DIR`: OpenCode config directory, default `/data/opencode-config` in Docker
-- `VO_OPENCODE_WORKSPACE_ROOT`: Office-created OpenCode agent workspaces
-- `VO_OPENCODE_MAIN_WORKSPACE`: workspace of the OpenCode Main agent
-- `VO_OPENCODE_INCLUDE_MAIN`, `VO_OPENCODE_INCLUDE_AGENTS`, `VO_OPENCODE_REGISTER_AGENTS`: discovery and registration switches, enabled by default
-- `VO_OPENCODE_MODEL`, `VO_OPENCODE_TIMEOUT_SEC` (default 900): optional, not forwarded by the shipped compose file
-
-Antigravity configuration (off by default, enable with `VO_ANTIGRAVITY_ENABLED=true`; authentication stays with its native CLI):
-
-- `VO_ANTIGRAVITY_BIN`: Antigravity CLI executable, default `agy`
-- `VO_ANTIGRAVITY_HOME`: Antigravity config directory, default `/data/antigravity-config` in Docker
-- `VO_ANTIGRAVITY_WORKSPACE_ROOT`: Office-created Antigravity agent workspaces
-- `VO_ANTIGRAVITY_PRINT_TIMEOUT`: per-run print timeout, default `5m`
-- `VO_ANTIGRAVITY_MODEL`, `VO_ANTIGRAVITY_SANDBOX`, `VO_ANTIGRAVITY_TIMEOUT_SEC` (default 600): optional, not forwarded by the shipped compose file
+Codex, OpenCode and Antigravity agents are not created here: they come from their connections in **Agent Providers** ([Codex](CODEX_PROVIDER.md), [OpenCode](OPENCODE_PROVIDER.md), [Antigravity](ANTIGRAVITY_PROVIDER.md)). Asked for one, this route answers 409 `use_agent_providers` and says where to go.
 
 Never hardcode host usernames, personal auth paths, or a developer's local container layout into provider support.
 

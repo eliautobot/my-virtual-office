@@ -18,7 +18,12 @@ and Antigravity) and shows what each agent is really doing, live: the command it
 it reads, the file it edits, the approval it waits for. Click an agent to chat with it, open its
 PC, or change its settings.
 
-**New in [0.22.0](docs/RELEASE-NOTES-0.22.0.md):** Select an agent to open a compact action
+**New in [0.23.0](docs/RELEASE-NOTES-0.23.0.md):** Agents of different providers work together: they
+ask each other for help, hand work over and keep you in the picture in the **Company** window.
+**Group chats** put several agents in one conversation. **OpenCode** and **Antigravity** connect
+natively in Agent Providers. If you used either one before, read *Before you update* in the notes.
+
+**In [0.22.0](docs/RELEASE-NOTES-0.22.0.md):** Select an agent to open a compact action
 card. Manage its model, voice, files and desk in **Agent Studio**. In chat, find agents by
 branch, name or provider.
 
@@ -144,12 +149,12 @@ exactly the source you checked out (for example before its image is published), 
 point Compose at it:
 
 ```bash
-docker build -t my-virtual-office:0.22.0 ./app
-VO_IMAGE=my-virtual-office:0.22.0 docker compose up -d virtual-office
+docker build -t my-virtual-office:0.23.0 ./app
+VO_IMAGE=my-virtual-office:0.23.0 docker compose up -d virtual-office
 ```
 
 Check which version is running at `http://localhost:8090/health` (it answers
-`{"ok": true, "status": "running", "version": "0.22.0"}`).
+`{"ok": true, "status": "running", "version": "0.23.0"}`).
 
 The image includes Node.js 24 and the provider layer dependencies. The compose file uses
 Docker's bridge network, so the office reaches OpenClaw on your computer at
@@ -190,9 +195,8 @@ The setup wizard at `/setup` walks you through:
 1. **License key** (or skip to use the demo).
 2. **Name your office.**
 3. **Connect agent providers:** OpenClaw, Hermes and Claude Code. The Hermes step uses the
-   same form as Agent Providers (see [Connect your Hermes](#connect-your-hermes)). Codex connects in
-   Agent Providers (**Add provider > Codex**); OpenCode and Antigravity are set up there too, under
-   **Built into the office**.
+   same form as Agent Providers (see [Connect your Hermes](#connect-your-hermes)). Codex,
+   OpenCode and Antigravity connect in Agent Providers (**Add provider**).
 4. **Agent browser** (optional).
 5. **SMS panel** (optional, Twilio).
 6. **PC performance** (optional).
@@ -210,7 +214,7 @@ approval" and the `openclaw devices approve <id>` command to run on the OpenClaw
 ### Images and platforms
 
 - `ghcr.io/eliautobot/my-virtual-office:latest`
-- `ghcr.io/eliautobot/my-virtual-office:<version>` for release tags, such as `0.22.0`
+- `ghcr.io/eliautobot/my-virtual-office:<version>` for release tags, such as `0.23.0`
 - `ghcr.io/eliautobot/my-virtual-office:<commit-sha-prefix>` for exact pins
 
 Images are published for `linux/amd64` and `linux/arm64`, so the office itself runs on x86_64
@@ -365,26 +369,25 @@ and a `Main` entry. Install Claude Code in the image or set `VO_CLAUDE_CODE_BIN`
 
 ### OpenCode
 
-Off by default. Put the `opencode` CLI inside the container (or set `VO_OPENCODE_BIN`), then set
-`VO_OPENCODE_ENABLED=true`. Its config folder is `VO_OPENCODE_CONFIG_DIR` (default
-`/data/opencode-config`).
+**Agent Providers > Add provider > OpenCode** connects a project of an **OpenCode 2** server (`opencode serve`, with its password):
+its agents, chats, models, commands, questions and approvals are OpenCode's own, and a chat is the same here and in OpenCode's
+apps. See [OpenCode in Agent Providers](docs/OPENCODE_PROVIDER.md).
 
 ### Antigravity
 
-Off by default. Put the `agy` CLI inside the container (or set `VO_ANTIGRAVITY_BIN`), then set
-`VO_ANTIGRAVITY_ENABLED=true`. Sign-in stays with the native CLI; its config folder is
-`VO_ANTIGRAVITY_HOME` (default `/data/antigravity-config`).
+**Agent Providers > Add provider > Antigravity** connects a project folder of the Antigravity CLI through its own Agent Client
+Protocol server (`agy acp`), on this computer or on another one over SSH, signed in with the Google account there or with a Gemini API
+key. See [Antigravity in Agent Providers](docs/ANTIGRAVITY_PROVIDER.md).
 
 ### Agent Providers and extensions
 
 **Agent Providers** (the top bar's button, or **More tools > Agent Providers**) is the one place for
-every provider's connection and settings. **Add provider** connects OpenClaw, Hermes, MausBot, nanobot, Agent Zero, Paperclip, Letta, Codex or Claude Code (as many
+every provider's connection and settings. **Add provider** connects OpenClaw, Hermes, MausBot, nanobot, Agent Zero, Paperclip, Letta, Codex, OpenCode, Antigravity or Claude Code (as many
 connections as you like; Claude Code runs on the office server); each connection holds its form (with Test,
 Reconnect, Switch off and the access level), the list of its agents and the platform's own settings
 menu (models, tools, skills, automations, sessions, settings). The office-wide settings of OpenClaw and
-Hermes are folded under their connections. Under **Built into the office**, legacy Claude Code, OpenCode and
-Antigravity each have a page for their connection, models, permissions, native discovery and session
-behavior, with Save and Test. **Settings > Connections** in the office only shows a summary with
+Hermes are folded under their connections. Under **Built into the office**, legacy Claude Code has a page for its
+connection, models, permissions, native discovery and session behavior, with Save and Test. **Settings > Connections** in the office only shows a summary with
 **Manage in Agent Providers**; the old `/providers.html` and `/models.html` addresses open the window.
 For an existing built-in CLI provider in Docker, the CLI and
 its config folder must be inside or mounted into the container. Virtual Office never copies or
@@ -478,6 +481,9 @@ and headline is filled in from data the office already has, so it never costs to
 ### 💬 Chat
 - Open chat from the **Chat** button (key `C`) or from an agent's launcher. Use the main window
   plus up to 3 more chat windows side by side, each with its own agent and session.
+- **Group chats**: every branch has one, and you can put any agents together. Everybody answers in
+  turn, `@name` asks one, with files, dictation and a live conversation with the whole group
+  ([Group chats](docs/ORGANIZATION.md#group-chats)).
 - Session history browser and a "+" button for a new session. Scroll up in a long chat to load
   older messages where available, keeping your place as earlier pages arrive.
 - Streaming replies with one clear run status line, a Stop button while running, and errors or
@@ -647,6 +653,18 @@ changing the model in the agent's settings (Agent Studio) replaces the one picke
 - Group agents into branches (departments) with their own color and emoji; colored wall sections
   per branch. New offices start with "Operations" and "Engineering".
 
+### 🏢 The company: agents that work together
+- Agents of different providers know their coworkers, ask each other for help and hand work over: an
+  OpenClaw agent can ask a Hermes agent, and a Codex agent can have its work checked by Claude Code.
+- Every job has one owner. You see who has it, why, what it waits on and what happens next, and you
+  can take it over or give it to somebody else at any time.
+- One list of everything that needs you: questions, OKs, finished work to check, and jobs nobody is
+  moving.
+- Nothing starts by itself: no agent is contacted until you invite it. A practice company shows how
+  it works without any agent or cost.
+- Branches have rules (who may ask, what needs your OK, who checks the work) and limits.
+- See [The company](docs/ORGANIZATION.md).
+
 ### 🐾 Office pet
 - A cat, pug, lobster (the default lobster is called Clawy), corgi, bunny, fox, duck or turtle
   that naps, grooms, wanders, greets agents and gets petted. The pet never pulls agents out of
@@ -794,7 +812,9 @@ Set a passcode in the setup wizard or in **Settings > Security** (at least 4 cha
   days. Wrong passcodes are rate limited (8 tries per 5 minutes). After sign-in the login page
   only sends you back to a page of the office itself, never to another site.
 - Requests from the office machine itself (loopback) skip the passcode, so local agents keep
-  working.
+  working. Three things ask for it there too, because agents run on that machine and must not be
+  able to act as you: the **Company** window (jobs, conversations, approvals), changing or removing
+  the passcode, and, once you invited an agent to the company, changing who is in which branch.
 - Agents on other machines, or in other Docker containers, send the **agent API token** as
   `Authorization: Bearer <token>` or `X-Virtual-Office-Token: <token>`. Copy it from
   **Settings > Security** (shown once a passcode is set), or set a fixed one with
@@ -807,11 +827,11 @@ Set a passcode in the setup wizard or in **Settings > Security** (at least 4 cha
   the host should skip the passcode.
 - Without a passcode the office is open to everyone who can reach its port, as in earlier
   versions.
-- Forgot the passcode? Remove it from inside the container (requests from there count as the
-  office machine):
+- Forgot the passcode? Who runs the office can remove it, then set a new one in **Settings > Security**.
+  No agent can do this through the office's API; it needs access to the office's data folder:
 
   ```bash
-  docker exec virtual-office python3 -c "import urllib.request as u; print(u.urlopen(u.Request('http://127.0.0.1:8090/api/access/passcode', data=b'{\"next\": \"\"}', headers={'Content-Type': 'application/json'})).read())"
+  docker exec virtual-office python3 vo_access.py reset-passcode
   ```
 
 ### What is exposed on your network
@@ -887,14 +907,6 @@ reach the container count: with Docker Compose that means the variables listed u
 | `VO_CLAUDE_CODE_PERMISSION_MODE` | acceptEdits | Starting [permissions](#agent-permissions) of a Claude Code agent nobody has set yet (`acceptEdits` = Edit files) |
 | `VO_CLAUDE_CODE_MODEL` | *(empty)* | Default Claude Code model |
 | `VO_CLAUDE_CODE_INCLUDE_MAIN`, `VO_CLAUDE_CODE_INCLUDE_NATIVE_AGENTS`, `VO_CLAUDE_CODE_REGISTER_NATIVE_AGENTS` | 1 | Claude Code discovery and registration |
-| `VO_OPENCODE_ENABLED` | false | OpenCode provider |
-| `VO_OPENCODE_BIN`, `VO_OPENCODE_CONFIG_DIR` | opencode, /data/opencode-config | OpenCode CLI and config |
-| `VO_OPENCODE_WORKSPACE_ROOT`, `VO_OPENCODE_MAIN_WORKSPACE` | /data/opencode-agents, /data/opencode-main | OpenCode workspaces |
-| `VO_OPENCODE_INCLUDE_MAIN`, `VO_OPENCODE_INCLUDE_AGENTS`, `VO_OPENCODE_REGISTER_AGENTS` | 1 | OpenCode discovery and registration |
-| `VO_ANTIGRAVITY_ENABLED` | false | Antigravity provider |
-| `VO_ANTIGRAVITY_BIN`, `VO_ANTIGRAVITY_HOME` | agy, /data/antigravity-config | Antigravity CLI and config |
-| `VO_ANTIGRAVITY_WORKSPACE_ROOT` | /data/antigravity-agents | Antigravity workspaces |
-| `VO_ANTIGRAVITY_PRINT_TIMEOUT` | 5m | Antigravity run timeout |
 
 ### Compose-only settings (used by `docker-compose.yml`, not by the app)
 
@@ -937,7 +949,7 @@ services:
 | `VO_PL_KEY_FILE` | Key file that seals the OpenClaw and Hermes secrets (default `provider-layer.key` in the data folder) |
 | `VO_UPDATE_CHECK` | `0` turns off the new version check for the whole server (see [Updating](docs/UPDATING.md#how-the-update-check-works)) |
 | `VO_UPDATE_REPO` | GitHub `owner/name` whose releases the update check reads (default `eliautobot/my-virtual-office`) |
-| `VO_CLAUDE_CODE_TIMEOUT_SEC`, `VO_OPENCODE_MODEL`, `VO_OPENCODE_TIMEOUT_SEC`, `VO_ANTIGRAVITY_MODEL`, `VO_ANTIGRAVITY_SANDBOX`, `VO_ANTIGRAVITY_TIMEOUT_SEC` | Provider defaults |
+| `VO_CLAUDE_CODE_TIMEOUT_SEC` | How long a Claude Code (legacy) turn may take |
 
 ### Where your data lives
 
@@ -1001,8 +1013,8 @@ Or build the source you checked out:
 
 ```bash
 git pull
-docker build -t my-virtual-office:0.22.0 ./app
-VO_IMAGE=my-virtual-office:0.22.0 docker compose up -d virtual-office
+docker build -t my-virtual-office:0.23.0 ./app
+VO_IMAGE=my-virtual-office:0.23.0 docker compose up -d virtual-office
 ```
 
 `docker compose up -d virtual-office` recreates only the office container. The `vo-data` volume,
@@ -1020,6 +1032,7 @@ Checking out an older git tag alone does not change the running image. If the ol
 trouble with data written by the newer one, restore the backup into the volume (stop the
 container first, then extract `vo-data-backup.tgz` into it the same way).
 
+See [0.23.0](docs/RELEASE-NOTES-0.23.0.md) for the company, group chats, OpenCode and Antigravity.
 See [0.22.0](docs/RELEASE-NOTES-0.22.0.md) for Agent Studio, per-agent voice and the chat picker.
 See [0.21.3](docs/RELEASE-NOTES-0.21.3.md) for new Hermes chats, edits and approvals.
 See [0.21.2](docs/RELEASE-NOTES-0.21.2.md) for each Hermes model's own thinking levels.
@@ -1047,6 +1060,7 @@ has the details per install type.
 | `G` | Agents (Agent Studio) |
 | `E` | Edit office |
 | `P` | Projects |
+| `O` | Company |
 | `B` | Expand or minimize all chat bubbles |
 | `,` | Settings |
 | `?` | Help and shortcuts |
@@ -1086,7 +1100,7 @@ are missing. Live tests need `VO_TEST_URL` pointing at a disposable office.
 
 ## Documentation
 
-- [Release notes 0.22.0](docs/RELEASE-NOTES-0.22.0.md), [0.21.3](docs/RELEASE-NOTES-0.21.3.md), [0.21.2](docs/RELEASE-NOTES-0.21.2.md), [0.21.1](docs/RELEASE-NOTES-0.21.1.md), [0.21.0](docs/RELEASE-NOTES-0.21.0.md), [0.20.0](docs/RELEASE-NOTES-0.20.0.md), [0.19.0](docs/RELEASE-NOTES-0.19.0.md), [0.18.0](docs/RELEASE-NOTES-0.18.0.md), [0.17.1](docs/RELEASE-NOTES-0.17.1.md), [0.17.0](docs/RELEASE-NOTES-0.17.0.md), [0.16.1](docs/RELEASE-NOTES-0.16.1.md), [0.16.0](docs/RELEASE-NOTES-0.16.0.md), [0.15.1](docs/RELEASE-NOTES-0.15.1.md), [0.15.0](docs/RELEASE-NOTES-0.15.0.md), [0.14.0](docs/RELEASE-NOTES-0.14.0.md), [0.13.1](docs/RELEASE-NOTES-0.13.1.md), [0.13.0](docs/RELEASE-NOTES-0.13.0.md), [0.12.0](docs/RELEASE-NOTES-0.12.0.md) (start here coming from 0.7.x), [0.11.0](docs/RELEASE-NOTES-0.11.0.md), [0.10.1](docs/RELEASE-NOTES-0.10.1.md), [0.10.0](docs/RELEASE-NOTES-0.10.0.md), [0.9.0](docs/RELEASE-NOTES-0.9.0.md),
+- [Release notes 0.23.0](docs/RELEASE-NOTES-0.23.0.md), [0.22.0](docs/RELEASE-NOTES-0.22.0.md), [0.21.3](docs/RELEASE-NOTES-0.21.3.md), [0.21.2](docs/RELEASE-NOTES-0.21.2.md), [0.21.1](docs/RELEASE-NOTES-0.21.1.md), [0.21.0](docs/RELEASE-NOTES-0.21.0.md), [0.20.0](docs/RELEASE-NOTES-0.20.0.md), [0.19.0](docs/RELEASE-NOTES-0.19.0.md), [0.18.0](docs/RELEASE-NOTES-0.18.0.md), [0.17.1](docs/RELEASE-NOTES-0.17.1.md), [0.17.0](docs/RELEASE-NOTES-0.17.0.md), [0.16.1](docs/RELEASE-NOTES-0.16.1.md), [0.16.0](docs/RELEASE-NOTES-0.16.0.md), [0.15.1](docs/RELEASE-NOTES-0.15.1.md), [0.15.0](docs/RELEASE-NOTES-0.15.0.md), [0.14.0](docs/RELEASE-NOTES-0.14.0.md), [0.13.1](docs/RELEASE-NOTES-0.13.1.md), [0.13.0](docs/RELEASE-NOTES-0.13.0.md), [0.12.0](docs/RELEASE-NOTES-0.12.0.md) (start here coming from 0.7.x), [0.11.0](docs/RELEASE-NOTES-0.11.0.md), [0.10.1](docs/RELEASE-NOTES-0.10.1.md), [0.10.0](docs/RELEASE-NOTES-0.10.0.md), [0.9.0](docs/RELEASE-NOTES-0.9.0.md),
   [0.8.0](docs/RELEASE-NOTES-0.8.0.md),
   [0.7.4](docs/RELEASE-NOTES-0.7.4.md),
   [0.7.3](docs/RELEASE-NOTES-0.7.3.md), [0.7.2](docs/RELEASE-NOTES-0.7.2.md)
@@ -1097,10 +1111,12 @@ are missing. Live tests need `VO_TEST_URL` pointing at a disposable office.
 - [OpenClaw Provider](docs/OPENCLAW_PROVIDER.md): access levels, approvals, pickers, side panel
 - [Apps built into the office](docs/APPS.md): Host-Caster, its window, music folders and updates
 - [Windows](docs/WINDOWS.md): how office windows move and resize (mouse and touch)
-- [Codex in Agent Providers](docs/CODEX_PROVIDER.md)
+- [Codex](docs/CODEX_PROVIDER.md), [OpenCode](docs/OPENCODE_PROVIDER.md), [Antigravity](docs/ANTIGRAVITY_PROVIDER.md) and
+  [Claude Code](docs/CLAUDE_CODE_PROVIDER.md) in Agent Providers
 - [Office sound and music](docs/OFFICE-SOUND.md) and [Office voice behavior](docs/VOICE-BEHAVIOR.md)
 - [Office Life](docs/OFFICE-LIFE.md): every Office life feature, which provider triggers what,
   privacy, settings, the journal, routes and tests
+- [The company](docs/ORGANIZATION.md): agents working together, rules, limits, safety, tools for agents
 - [Agent PC Architecture](docs/AGENT-PC-ARCHITECTURE.md)
 - [Virtual Office Agent Tools](docs/VIRTUAL_OFFICE_AGENT_TOOLS.md): the API agents use
 - [Agent Platform Communications](docs/AGENT_PLATFORM_COMMUNICATIONS.md): agent-to-agent messages

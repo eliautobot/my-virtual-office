@@ -1,6 +1,6 @@
 // My Virtual Office. Copyright (c) 2026 My Virtual Office. Licensed under the GNU AGPL-3.0 (see LICENSE).
 // (VO) The office's own provider settings, inside Agent Providers (one place for every provider's settings):
-//  - a provider built into the office (Claude Code, OpenCode, Antigravity, any other in its registry): its page;
+//  - a provider built into the office (Claude Code, any other in its registry): its page;
 //  - OpenClaw's and Hermes' office-wide settings (home folder, timeouts, session sync): folded under their connections;
 //  - an older Hermes API-server connection: its row of Hermes' list, edited or removed on its own page.
 // What is drawn comes from the office's schema (GET /api/provider-settings): sections, fields, labels, help. Saving

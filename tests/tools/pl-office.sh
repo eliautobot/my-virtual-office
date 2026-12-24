@@ -45,8 +45,8 @@ JSON
     PYTHONPATH="$TREE/app" PL_DATA="$ROOT/data" "$PY" -c 'import os, vo_access; vo_access.AccessStore(os.environ["PL_DATA"]).set_passcode(os.environ["PL_PASSCODE"])'
   fi
   [ -f "$ROOT/data/vo-config.json" ] || cat > "$ROOT/data/vo-config.json" <<'JSON'
-{"codex": {"enabled": false}, "claudeCode": {"enabled": false}, "openCode": {"enabled": false},
- "antigravity": {"enabled": false}, "hermes": {"enabled": true}, "officeLife": {"enabled": true}}
+{"codex": {"enabled": false}, "claudeCode": {"enabled": false},
+ "hermes": {"enabled": true}, "officeLife": {"enabled": true}}
 JSON
   cat > "$ROOT/run/serve.py" <<'PYEOF'
 import os, runpy, socketserver, sys

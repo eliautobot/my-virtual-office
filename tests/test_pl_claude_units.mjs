@@ -4,6 +4,7 @@ import test from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { createClaudeAdapter } from '../app/provider-layer/server/providers/claude-code/adapter.js';
 import { blocksOf, checkAccount, eligible, modelsOf, runtimeError, workspace } from '../app/provider-layer/server/providers/claude-code/runtime.js';
 import { Turn } from '../app/provider-layer/server/providers/claude-code/turn.js';
@@ -79,6 +80,24 @@ test('Attachments become typed content, never server paths; unsupported or overs
   await assert.rejects(blocksOf({attachments:[{mime:'video/mp4'}]}),{code:'unsupported_file'});
   fs.truncateSync(file,250001);
   await assert.rejects(blocksOf({attachments:[files[0]]}),{code:'attachment_size'});
+});
+test('With file access any file goes into a folder of the connection; reading there is allowed, writing is not',async t=>{
+  const base = dir(t), root = path.join(base,'data','agent-data'), project = path.join(base,'project'), file = path.join(base,'a');
+  fs.mkdirSync(project); fs.writeFileSync(file,Buffer.from([80,75,0,1]));
+  const sha256 = createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  for (const access of ['read','edit']) {
+    const w = await workspace({...args,config:{access,folder:project}},root);
+    const b = await blocksOf({input:'look',canStageFiles:true,attachments:[{mime:'application/zip',path:file,name:'plans.zip',size:4,sha256}]},w);
+    const at = JSON.parse(b[0].text.split('\n').find(l=>l.startsWith('{'))).path;
+    assert.ok(at.startsWith(w.inbox+path.sep)); assert.deepEqual(fs.readFileSync(at),fs.readFileSync(file));
+    assert.match(b[0].text,/cannot open archives/); assert.deepEqual(fs.readdirSync(project),[]);
+    assert.ok(await eligible(w,'Read',{file_path:at}));
+    for (const name of ['Write','Edit']) assert.ok(!await eligible(w,name,{file_path:at}));
+    await assert.rejects(blocksOf({attachments:[{mime:'application/zip',path:file,name:'plans.zip'}]},w),{code:'unsupported_file'});   // someone who may not manage it
+  }
+  const chat = await workspace({...args,config:{access:'chat'}},root);
+  assert.equal(chat.inbox,null);
+  await assert.rejects(blocksOf({canStageFiles:true,attachments:[{mime:'application/zip',path:file,name:'plans.zip'}]},chat),e=>e.code==='unsupported_file'&&/plans\.zip/.test(e.message));
 });
 const models = modelsOf({models:[{value:'sonnet',resolvedModel:'claude-1',supportedEffortLevels:['high']},{value:'other',resolvedModel:'claude-2'}]},[{id:'claude-1'}]);
 const req = {sessionKey:'@new',model:'sonnet',effort:'high'};

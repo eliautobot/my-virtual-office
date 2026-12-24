@@ -185,3 +185,10 @@ test('legacy raw uploads preserve bytes, active and unknown formats can only dow
     assert.deepEqual(r.body,content);
   }
 });
+
+test('a file an agent sent gets a name that says what it is', async () => {
+  const { nameFor } = await import('../app/provider-layer/server/chat/attachments.js');
+  assert.deepEqual([nameFor('plan.png', 'image/png'), nameFor('drawing', 'image/png'), nameFor('', 'video/mp4'), nameFor('a/b\\c.txt', 'text/plain'), nameFor('data.bin', 'application/octet-stream')].map(n => n.split('.').at(-1)),
+    ['png', 'png', 'mp4', 'txt', 'bin']);
+  assert.equal(nameFor('photo.jpeg', 'image/jpeg'), 'photo.jpeg');
+});

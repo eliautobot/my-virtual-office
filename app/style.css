@@ -904,51 +904,8 @@ button:active { transform: translateY(3px); box-shadow: none; }
     padding: 8px;
     background: rgba(0,0,0,0.3);
 }
-.branch-manager-actions {
-    display:flex;
-    justify-content:flex-end;
-    margin-bottom:8px;
-}
-.branch-manager-actions button,
-.branch-actions button {
-    background:#1f1f35;
-    color:var(--gold);
-    border:1px solid #4a4a70;
-    border-radius:4px;
-    padding:4px 6px;
-    font-size: var(--vo-pixel-sm);
-    font-family: var(--vo-font-ui);
-    cursor:pointer;
-}
-.branch-actions {
-    display:flex;
-    gap:4px;
-    margin-left:auto;
-}
-.branch-section {
-    border: 2px solid var(--ui-border);
-    border-radius: 6px;
-    padding: 8px;
-    background: rgba(0,0,0,0.3);
-    margin-bottom:10px;
-}
-.branch-section.branch-gold { border-color: var(--gold); }
-.branch-section.branch-blue { border-color: var(--pq-blue); }
-.branch-section.branch-orange { border-color: var(--eng-orange); }
-.branch-section.branch-cyan { border-color: #00bcd4; }
-.branch-section.branch-red { border-color: #ff6d00; }
-.branch-section.branch-gray { border-color: #90a4ae; }
-.branch-section.branch-gold h4 { color: var(--gold); }
-.branch-section.branch-blue h4 { color: #64b5f6; }
-.branch-section.branch-orange h4 { color: #ffab40; }
-.branch-section.branch-cyan h4 { color: #4dd0e1; }
-.branch-section.branch-red h4 { color: #ff8a65; }
-.branch-section.branch-gray h4 { color: #b0bec5; }
-.branch-section h4, .activity-feed h4, .branch-manager-panel h4 { font-size: var(--vo-text-xs); margin-bottom: 8px; cursor: pointer; user-select: none; }
-.branch-header-row { display:flex; align-items:center; gap:6px; }
-.branch-unassigned-note { font-size: var(--vo-text-xs); color:#9e9e9e; margin-top:4px; }
+.activity-feed h4, .branch-manager-panel h4 { font-size: var(--vo-text-xs); margin-bottom: 8px; cursor: pointer; user-select: none; }
 .collapsible h4:hover { opacity: 0.8; }
-.section-arrow { font-size: var(--vo-text-xs); margin-right: 2px; }
 
 .agent-list {
     max-height: 120px;
@@ -959,39 +916,6 @@ button:active { transform: translateY(3px); box-shadow: none; }
 }
 .agent-list::-webkit-scrollbar { width: 4px; }
 .agent-list::-webkit-scrollbar-thumb { background: var(--ui-border); border-radius: 2px; }
-
-.agent-entry {
-    display: flex; align-items: center; gap: 6px;
-    padding: 4px 6px; border-radius: 3px;
-    background: rgba(255,255,255,0.03);
-    font-size: var(--vo-text-xs);
-    cursor: pointer;
-    touch-action: manipulation;
-}
-.agent-entry .dot {
-    width: 6px; height: 6px; border-radius: 50%;
-    flex-shrink: 0;
-}
-.agent-entry .dot.working { background: #e53935; box-shadow: 0 0 4px #e53935; }
-.agent-entry .dot.idle { background: #4caf50; box-shadow: 0 0 4px #4caf50; }
-.agent-entry .dot.meeting { background: #2196f3; box-shadow: 0 0 4px #2196f3; }
-.agent-entry .dot.break, .agent-entry .dot.lounge { background: #ff9800; box-shadow: 0 0 4px #ff9800; }
-.agent-entry .dot.moving { background: #9c27b0; box-shadow: 0 0 4px #9c27b0; }
-.agent-entry .dot.chatting { background: #66bb6a; box-shadow: 0 0 4px #66bb6a; }
-.agent-entry .dot.stretching { background: #ffb74d; box-shadow: 0 0 4px #ffb74d; }
-.agent-entry .dot.walking { background: #ce93d8; box-shadow: 0 0 4px #ce93d8; }
-.agent-entry .dot.visiting { background: #66bb6a; box-shadow: 0 0 4px #66bb6a; }
-.agent-entry .dot.browsing { background: #ff7043; box-shadow: 0 0 4px #ff7043; }
-.agent-entry .dot.lounging { background: #5c6bc0; box-shadow: 0 0 4px #5c6bc0; }
-.agent-entry .dot.reading { background: #7e57c2; box-shadow: 0 0 4px #7e57c2; }
-.agent-entry .dot.gazing { background: #4fc3f7; box-shadow: 0 0 4px #4fc3f7; }
-.agent-entry .dot.snacking { background: #ffa726; box-shadow: 0 0 4px #ffa726; }
-.agent-entry .dot.hydrating { background: #29b6f6; box-shadow: 0 0 4px #29b6f6; }
-.agent-entry .dot.watching\ TV { background: #ab47bc; box-shadow: 0 0 4px #ab47bc; }
-.agent-entry .dot[class*="coffee"] { background: #8d6e63; box-shadow: 0 0 4px #8d6e63; }
-.agent-entry .dot[class*="sipping"] { background: #8d6e63; box-shadow: 0 0 4px #8d6e63; }
-.agent-entry .name { color: #ccc; min-width: 40px; }
-.agent-entry .state { color: #888; font-size: var(--vo-text-xs); margin-left: auto; }
 
 .status-panel {
     background: rgba(0,0,0,0.4);
@@ -3777,8 +3701,6 @@ button:active { transform: translateY(3px); box-shadow: none; }
 @media (max-width: 640px) {
     .brand h2 { font-size: var(--vo-text-xs); }
     
-    .branch-section h4 { font-size: var(--vo-text-xs); }
-    .agent-entry { font-size: var(--vo-text-xs); }
     .status-panel { font-size: var(--vo-text-xs); }
     .activity-feed { font-size: var(--vo-text-xs); }
     .controls button { font-size: var(--vo-text-xs); padding: 5px 4px; }

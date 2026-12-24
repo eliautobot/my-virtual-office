@@ -99,21 +99,7 @@ services:
       - VO_CLAUDE_CODE_INCLUDE_MAIN=${VO_CLAUDE_CODE_INCLUDE_MAIN:-1}
       - VO_CLAUDE_CODE_INCLUDE_NATIVE_AGENTS=${VO_CLAUDE_CODE_INCLUDE_NATIVE_AGENTS:-1}
       - VO_CLAUDE_CODE_REGISTER_NATIVE_AGENTS=${VO_CLAUDE_CODE_REGISTER_NATIVE_AGENTS:-1}
-      # Optional OpenCode support. Mount or install the native CLI, then enable it.
-      - VO_OPENCODE_ENABLED=${VO_OPENCODE_ENABLED:-false}
-      - VO_OPENCODE_BIN=${VO_OPENCODE_BIN:-opencode}
-      - VO_OPENCODE_CONFIG_DIR=${VO_OPENCODE_CONFIG_DIR:-/data/opencode-config}
-      - VO_OPENCODE_WORKSPACE_ROOT=${VO_OPENCODE_WORKSPACE_ROOT:-/data/opencode-agents}
-      - VO_OPENCODE_MAIN_WORKSPACE=${VO_OPENCODE_MAIN_WORKSPACE:-/data/opencode-main}
-      - VO_OPENCODE_INCLUDE_MAIN=${VO_OPENCODE_INCLUDE_MAIN:-1}
-      - VO_OPENCODE_INCLUDE_AGENTS=${VO_OPENCODE_INCLUDE_AGENTS:-1}
-      - VO_OPENCODE_REGISTER_AGENTS=${VO_OPENCODE_REGISTER_AGENTS:-1}
-      # Optional Antigravity support. Authentication remains owned by its native CLI.
-      - VO_ANTIGRAVITY_ENABLED=${VO_ANTIGRAVITY_ENABLED:-false}
-      - VO_ANTIGRAVITY_BIN=${VO_ANTIGRAVITY_BIN:-agy}
-      - VO_ANTIGRAVITY_HOME=${VO_ANTIGRAVITY_HOME:-/data/antigravity-config}
-      - VO_ANTIGRAVITY_WORKSPACE_ROOT=${VO_ANTIGRAVITY_WORKSPACE_ROOT:-/data/antigravity-agents}
-      - VO_ANTIGRAVITY_PRINT_TIMEOUT=${VO_ANTIGRAVITY_PRINT_TIMEOUT:-5m}
+      # OpenCode and Antigravity: add a connection in Agent Providers (docs/OPENCODE_PROVIDER.md, docs/ANTIGRAVITY_PROVIDER.md).
     restart: unless-stopped
     logging:
       driver: json-file

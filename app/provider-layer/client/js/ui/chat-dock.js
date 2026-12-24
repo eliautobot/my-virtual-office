@@ -8,6 +8,7 @@
 // agent). PC: the agent's PC in the office (./office-pc.js opens the office's Agent PC for it; the office has no agent
 // phones). The panel sits beside the conversation
 // when the window has room, and slides over it when it hasn't.
+import { ago, count, t as i18n } from '../core/i18n.js';
 import { getJSON, post } from '../core/net.js';
 import { esc } from '../core/util.js';
 import { icon } from '../core/icons.js';
@@ -50,10 +51,6 @@ function span(ms) {
   if (s < 60) return `${s}s`;
   if (s < 3600) return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
   return `${Math.floor(s / 3600)}h ${String(Math.floor(s / 60) % 60).padStart(2, '0')}m`;
-}
-function ago(t) {
-  const s = (Date.now() - t) / 1000;
-  return s < 45 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : new Date(t).toLocaleDateString();
 }
 
 /** @param {{ el: HTMLElement, agentId: number|null, session: object|null, can: () => object|null, wide: () => boolean, toast: Function }} host */
@@ -211,15 +208,15 @@ export function attach(host) {
       const since = t.startedAt || t.createdAt;
       if (since) bits.push(`<span data-since="${since}"></span>`);
       const x = t.execution || {};
-      if (x.wait) bits.push(esc(`${WAITING[x.wait.kind] || 'Waiting'}${x.wait.pending ? ` (${x.wait.pending === 1 ? '1 child pending' : `${x.wait.pending} children pending`})` : ''}`));
-      else if (x.tool) bits.push(`Current tool: <code>${esc(x.tool.name)}</code>`);
-      else if (t.lastToolName) bits.push(`Last tool: <code>${esc(t.lastToolName)}</code>`);
+      if (x.wait) bits.push(esc(i18n(WAITING[x.wait.kind] || 'Waiting') + (x.wait.pending ? ' (' + count(x.wait.pending, '{n} child pending', '{n} children pending') + ')' : '')));
+      else if (x.tool) bits.push(`${esc(i18n('Current tool:'))} <code>${esc(x.tool.name)}</code>`);
+      else if (t.lastToolName) bits.push(`${esc(i18n('Last tool:'))} <code>${esc(t.lastToolName)}</code>`);
     } else {
       const end = t.endedAt || t.updatedAt;
       if (end) bits.push(`<span data-ago="${end}"></span>`);
     }
-    if (t.toolUseCount) bits.push(t.toolUseCount === 1 ? '1 tool use' : `${t.toolUseCount} tool uses`);
-    if (D.scope === 'agent' && t.here === false && t.runtime !== 'cron') bits.push('from another chat');
+    if (t.toolUseCount) bits.push(esc(count(t.toolUseCount, '{n} tool use', '{n} tool uses')));
+    if (D.scope === 'agent' && t.here === false && t.runtime !== 'cron') bits.push(esc(i18n('from another chat')));
     return bits.join(' · ');
   }
   /** A task's row, field by field: its marker, title, kind, how it stands, its latest words, Stop (only what changed is
@@ -237,7 +234,7 @@ export function attach(host) {
     if (l2._h !== st) { l2._h = st; l2.innerHTML = st; }
     const l3 = put('.cw-tk-l3', 'textContent', note);
     l3.hidden = !note; l3.classList.toggle('bad', !!t.error);
-    const b = el.querySelector('.cw-tk-stop'), label = `Stop ${title}`;
+    const b = el.querySelector('.cw-tk-stop'), label = i18n('Stop {name}', { name: title });
     b.hidden = !live(t); b.disabled = D.stopping.has(t.id);
     if (b.title !== label) { b.title = label; b.setAttribute('aria-label', label); }
   }
@@ -265,7 +262,7 @@ export function attach(host) {
     const a = D.active, r = D.recent, ready = D.loaded, name = host.agent?.name || 'the agent';
     for (const b of body.querySelectorAll('.cw-tk-scope [data-scope]')) { const on = b.dataset.scope === D.scope; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); }
     { const sc = body.querySelector('.cw-tk-scope'), d = D.unavailable || chatOnly() ? 'none' : ''; if (sc && sc.style.display !== d) sc.style.display = d; }   // (no list: no choice of list)
-    const all = body.querySelector('.cw-tk-scope [data-scope="agent"]'), allText = `All of ${name}'s`;
+    const all = body.querySelector('.cw-tk-scope [data-scope="agent"]'), allText = i18n('All of {name}\'s', { name });
     if (all.textContent !== allText) all.textContent = allText;
     const empty = D.unavailable ? `<div class="cw-tk-empty cw-tk-none-here"><b>No background task list.</b><br>${esc(D.unavailable)}</div>`
       : chatOnly() ? '<div class="cw-tk-empty">Subagents started in this chat will appear here.</div>'
@@ -279,7 +276,7 @@ export function attach(host) {
     if (m._h !== msg) { m._h = msg; m.innerHTML = msg; }
     for (const [sec, list, label] of [[body.querySelector('.cw-tk-run'), a, 'Running'], [body.querySelector('.cw-tk-fin'), r, 'Finished']]) {
       sec.hidden = !ready || (!a.length && !r.length);
-      const head = sec.querySelector('.cw-tk-sh'), text = `${label} (${list.length})`;
+      const head = sec.querySelector('.cw-tk-sh'), text = `${i18n(label)} (${list.length})`;
       if (head.textContent !== text) head.textContent = text;
       fillRows(sec.querySelector('.cw-tk-rows'), list);
       sec.querySelector('.cw-tk-none').hidden = list.length > 0;
@@ -297,7 +294,7 @@ export function attach(host) {
     if (!tr.messages.length) return '<div class="cw-tk-none">No transcript messages yet.</div>';
     return `${tr.next ? `<button type="button" class="btn small cw-tk-more" data-a="task-more"${tr.more ? ' disabled' : ''}>${tr.more ? 'Loading earlier…' : 'Show earlier'}</button>` : ''}
       ${tr.messages.map(m => `<div class="cw-tk-m ${m.role === 'user' ? 'user' : 'agent'}"><span class="cw-tk-who">${m.role === 'user' ? 'Prompt' : m.role === 'system' ? 'Note' : 'Agent'}${Number.isFinite(Number(m.ts)) && Number(m.ts) > 0 ? `<time>${new Date(Number(m.ts)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>` : ''}</span>
-        ${m.steps && m.steps.length ? `<div class="cw-tk-steps" data-noicon>${m.steps.length === 1 ? '1 tool call' : `${m.steps.length} tool calls`}: ${esc(m.steps.slice(0, 6).map(x => x.title).join(', '))}${m.steps.length > 6 ? '…' : ''}</div>` : ''}
+        ${m.steps && m.steps.length ? `<div class="cw-tk-steps" data-noicon>${esc(count(m.steps.length, '{n} tool call', '{n} tool calls'))}: ${esc(m.steps.slice(0, 6).map(x => x.title).join(', '))}${m.steps.length > 6 ? '…' : ''}</div>` : ''}
         ${m.text ? `<div class="cw-md" data-noicon>${render(m.text).html}</div>` : ''}${m.preview ? '<div class="cw-stopped" role="note">Only part of this task message is available.</div>' : ''}</div>`).join('')}`;
   }
   function detailHtml(id) {

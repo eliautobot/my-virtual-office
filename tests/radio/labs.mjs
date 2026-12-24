@@ -71,7 +71,7 @@ export async function startOffice({ root, port } = {}) {
   port = port || await freePort(18471, true);
   for (const d of ['home/.openclaw', 'data', 'run', 'logs']) fs.mkdirSync(path.join(root, d), { recursive: true });
   fs.writeFileSync(path.join(root, 'data', 'vo-config.json'), JSON.stringify({ codex: { enabled: false }, claudeCode: { enabled: false },
-    openCode: { enabled: false }, antigravity: { enabled: false }, hermes: { enabled: false }, officeLife: { enabled: true } }));
+    hermes: { enabled: false }, officeLife: { enabled: true } }));
   const serve = path.join(root, 'run', 'serve.py');
   fs.writeFileSync(serve, [
     'import os, runpy, socketserver, sys',

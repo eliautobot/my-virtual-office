@@ -11,7 +11,7 @@ import { ProviderError } from './agent-providers.js';
 import { HostError } from './providers/host.js';
 import { ChatError } from './chat/chat.js';
 import { INLINE as INLINE_MEDIA } from './chat/provider-media.js';
-import { AttachmentError } from './chat/attachments.js';
+import { AttachmentError, nameFor } from './chat/attachments.js';
 
 export function addProviderRoutes(router, d) {
   const ok = (json, status = 200, headers = null) => ({ status, json, headers });
@@ -108,11 +108,11 @@ export function addProviderRoutes(router, d) {
   const qnum = (url, k) => { const v = url.searchParams.get(k); return v !== null && /^\d{1,15}$/.test(v) ? Number(v) : null; };
   const need = (v, what) => { if (v === null || v === undefined) throw new AuthError(400, 'bad_request', `${what} is required`); return v; };
   router.add({ method: 'GET', path: '/api/chat-sessions', cap: 'chat.use', handler: ({ P, url }) => chatCall(() => d.chat.listSessions(P, need(qnum(url, 'agent'), 'agent'))) });
-  router.add({ method: 'POST', path: '/api/chat-sessions/create', cap: 'chat.use', handler: ({ P, body }) => chatCall(() => ({ session: d.chat.createSession(P, body.agent, body.label) })) });
+  router.add({ method: 'POST', path: '/api/chat-sessions/create', cap: 'chat.use', handler: ({ P, body }) => chatCall(() => ({ session: d.chat.createSession(P, body.agent, body.label, body.kind === 'group' ? 'group' : null) })) });
   router.add({ method: 'POST', path: '/api/chat-sessions/open', cap: 'chat.use', handler: ({ P, body }) => chatCall(() => d.chat.openSession(P, need(body && body.agent, 'agent'), body)) });
   router.add({ method: 'POST', path: '/api/chat-sessions/switch', cap: 'chat.use', handler: ({ P, body }) => chatCall(() => d.chat.switchSession(P, body.agent, body.session)) });
   router.add({ method: 'POST', path: '/api/chat-sessions/rename', cap: 'chat.use', handler: ({ P, body }) => chatCall(async () => ({ session: await d.chat.renameSession(P, body.agent, need(body.session, 'session'), body.label, body.observed) })) });
-  router.add({ method: 'POST', path: '/api/chat-sessions/delete', cap: 'chat.use', handler: ({ P, body }) => chatCall(() => d.chat.deleteSession(P, body.agent, need(body.session, 'session'), body.observed, body.hide === true, !!P.session && Date.now() - P.session.authAt <= LIMITS.reauthMs)) });
+  router.add({ method: 'POST', path: '/api/chat-sessions/delete', cap: 'chat.use', handler: ({ P, body }) => chatCall(() => body.group === true ? d.chat.deleteGroupSession(P, body.agent, need(body.session, 'session')) : d.chat.deleteSession(P, body.agent, need(body.session, 'session'), body.observed, body.hide === true, !!P.session && Date.now() - P.session.authAt <= LIMITS.reauthMs)) });
   router.add({ method: 'POST', path: '/api/providers/runs', cap: 'chat.use', handler: ({ P, body }) => chatCall(() => d.chat.startRun(P, body)) });
   router.add({ method: 'GET', path: '/api/providers/runs/events', cap: 'chat.use', handler: ({ P, url }) => chatCall(() => d.chat.events(P, url.searchParams.get('run') || '', qnum(url, 'since') || 0)) });
   router.add({ method: 'POST', path: '/api/providers/interrupt', cap: 'chat.use', handler: ({ P, body }) => chatCall(() => d.chat.stop(P, body.run, body.confirmConversation === true)) });
@@ -214,6 +214,12 @@ export function addProviderRoutes(router, d) {
       return await d.attachments.chunk(P.account.id, url.searchParams.get('uploadId'), need(qnum(url, 'offset'), 'offset'), req,
         len === undefined ? null : Number(len));
     } catch (e) { req.resume(); throw e; }
+  }) });
+  // what an agent sent with an answer (its signed address: GET /api/providers/media), kept in the Library: a group chat
+  // passes it on to the other agents in it (provider_layer_turns.py)
+  router.add({ method:'POST', path:'/api/chat/attachments/keep', cap:'chat.use', handler: ({ P, body }) => chatCall(async () => {
+    const b = body || {}, f = await d.chat.mediaFile(P, need(Number(b.agent) || null, 'agent'), need(Number(b.session) || null, 'session'), String(b.r || ''), String(b.s || ''));
+    return { attachment: await d.attachments.store(P.account.id, nameFor(b.name, f.mime), fs.createReadStream(f.file), f.size) };
   }) });
   // attachments: a raw upload (the file is the body; its name is ?name=), private to the account (C121)
   router.add({ method: 'POST', path: '/api/chat/attachments', cap: 'chat.use', raw: true, handler: ({ P, req, url }) => chatCall(async () => {

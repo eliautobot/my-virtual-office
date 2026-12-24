@@ -269,6 +269,7 @@
         return any ? m : null;
     }
     S.decorItems = function (out, idFor) {
+        if (S.orgItems) S.orgItems(out, idFor);   // organization layer: folders, trays, waits, huddles (models/models-org.js)
         if (!decorList.length || !S.mesh) return;
         var furn = (typeof officeConfig !== 'undefined' && officeConfig.furniture) || [];
         for (var i = 0; i < decorList.length; i++) {
@@ -311,7 +312,7 @@
         g.restore();
     };
 
-    // ---------- floor decals: the gathering circles ----------
+    // ---------- floor decals: the gathering circles, the glow of the branches' areas ----------
     var decalCanvas = null, decalSig = '';
     S.decals = function (R) {
         var list = typeof groupGatherings !== 'undefined' ? groupGatherings : [], sig = '';
@@ -319,14 +320,17 @@
             var gg = list[i];
             if (gg.phase === 'socializing') sig += Math.round(gg.spot.x) + ',' + Math.round(gg.spot.y) + ',' + gg.members.length + ';';
         }
-        sig += '|' + W + 'x' + H;
+        var T = window.VOTeamwork, look = S.hiOn && S.hiOn() ? 'soft' : 'pixel', glow = T ? T.groundVersion(look) : 0;
+        sig += '|' + W + 'x' + H + '|' + glow;
         if (sig === decalSig) return;
         decalSig = sig;
-        if (sig.charAt(0) === '|') { R.setDecals(null); return; }
+        if (sig.charAt(0) === '|' && !glow) { R.setDecals(null); return; }
         if (!decalCanvas) decalCanvas = document.createElement('canvas');
         decalCanvas.width = Math.max(1, W); decalCanvas.height = Math.max(1, H);
         var c = decalCanvas.getContext('2d');
         c.clearRect(0, 0, W, H);
+        c.globalAlpha = 1;
+        if (glow) T.drawGround(c, look);
         for (i = 0; i < list.length; i++) {
             gg = list[i];
             if (gg.phase !== 'socializing') continue;

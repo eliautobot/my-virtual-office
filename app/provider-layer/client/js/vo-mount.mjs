@@ -7,7 +7,7 @@
 //                   screenKind(officeId), openRecent(opts), newWindow(), lastUsed(), unread(), showChats(), toggleChats() }
 // to the office's classic scripts: chat.js asks isLayerAgent() before it opens its own window, so a desk click, the
 // agent menu, the roster and Office Life all open the copied window. (unify) Every agent the layer lists is one of its
-// agents: OpenClaw and Hermes, and the office's own providers (Codex, Claude Code, OpenCode, Antigravity, a Hermes API
+// agents: OpenClaw and Hermes, and the office's own providers (Claude Code, a Hermes API
 // server, extensions) as the layer's kind `office`, keyed by the office agent's id. One window hosts any of them and its
 // agent picker switches in place; "+" and a picker row's ⧉ open another. The Chat button reopens the agent and chat this
 // browser used last (vo.chat.last). The windows fire the office's hooks (vo:chat-opened-agent, vo:chat-windows,
@@ -20,16 +20,19 @@ import { watchIcons } from './core/icons.js';
 import { initAmbient } from './ui/office-ambient.js';
 import * as chat from './ui/chat.js';
 import * as providers from './ui/agent-providers.js';
+import { groups, whereAsked } from './ui/group-chat.js';
 import { providerLogo } from './ui/agent-directory.js';
 import { mountProviderScreen } from './ui/provider-screen.js';
 import { mountProviderBrowser } from './ui/provider-browser.js';
 
 // (the kinds the layer connects natively — an office row of one is the layer's agent; SCREEN_KINDS: those whose own
 // computer has a screen or a browser the Agent PC shows)
-const KINDS = new Set(['openclaw', 'hermes', 'mausbot', 'nanobot', 'agent-zero', 'paperclip', 'letta', 'codex', 'claude-code']);
+const KINDS = new Set(['openclaw', 'hermes', 'mausbot', 'nanobot', 'agent-zero', 'paperclip', 'letta', 'codex', 'claude-code', 'opencode', 'antigravity']);
+// (their agents have the same names on every connection: "main", "build")
+const ONE_EACH = new Set(['claude-code', 'opencode', 'antigravity', 'mausbot', 'agent-zero', 'letta', 'paperclip', 'nanobot']);
 const SCREEN_KINDS = new Set(['openclaw', 'hermes']);
 const PLACE_KEY = 'mvw.chat.place';   // (chat-window.js GEO_KEY)
-const STYLES = ['/pl/css/chat.css', '/pl/css/agent-providers.css', '/pl/css/pl-office.css', '/pl/css/pl-voice.css', '/pl/css/oc-office.css', '/pl/css/oc-settings.css'];   // (pl-voice: uV-voice)
+const STYLES = ['/pl/css/chat.css', '/pl/css/agent-providers.css', '/pl/css/pl-office.css', '/pl/css/pl-voice.css', '/pl/css/oc-office.css', '/pl/css/oc-settings.css', '/pl/css/group-chat.css'];   // (pl-voice: uV-voice)
 const office = { rows: [], byNeedle: new Map() };   // the office roster (/agents-list): who sits at which desk
 let mounted = null;
 
@@ -131,8 +134,8 @@ function layerAgent(needle) {
   const byOffice = n => list.find(x => x.officeId !== undefined && x.officeId !== null && String(x.officeId) === n) || null;
   let a = byOffice(id);
   if (a) return a;
-  // 2. (unify) any other name the office calls that agent: an office provider's agent (Codex, Claude Code, OpenCode,
-  //    Antigravity, a Hermes API server, an extension: the layer's kind `office`) is keyed by the office agent's id
+  // 2. (unify) any other name the office calls that agent: an office provider's agent (Claude Code,
+  //    a Hermes API server, an extension: the layer's kind `office`) is keyed by the office agent's id
   const row = office.byNeedle.get(id);
   if (row) for (const n of rowNames(row)) if ((a = byOffice(n))) return a;
   // 3. the office row's provider and its id there (never a Hermes row of VO's own path: a Hermes API-server agent,
@@ -140,7 +143,7 @@ function layerAgent(needle) {
   //    name; it is a layer agent only as kind `office`, found above)
   if (row && ['hermes', 'claude-code'].includes(kindOfRow(row)) && !String(row.providerConnectionId || '').startsWith('pl-')) return null;
   // Native ids are not global: never route a legacy desk or a second workspace to the first one.
-  if (row && ['claude-code', 'mausbot', 'agent-zero', 'letta', 'paperclip', 'nanobot'].includes(kindOfRow(row))) return list.find(x => kindOf(x) === kindOfRow(row)
+  if (row && ONE_EACH.has(kindOfRow(row))) return list.find(x => kindOf(x) === kindOfRow(row)
     && 'pl-' + x.provider.connectionId === row.providerConnectionId && nativeOf(x) === row.providerAgentId) || null;
   if (row && KINDS.has(kindOfRow(row))) {
     const kind = String(row.providerKind).toLowerCase(), native = String(row.providerAgentId || row.agentId || '');
@@ -163,10 +166,13 @@ function saveLast(layerId, session) {
   const last = { officeId: officeIdFor(a.id), agent: a.id, session: session ?? null, at: Date.now() };
   try { localStorage.setItem(LAST_KEY, JSON.stringify(last)); } catch { /* private mode */ }
 }
+/** (a group chat: { group, session, at }) */
+function saveLastGroup(group, session) { try { localStorage.setItem(LAST_KEY, JSON.stringify({ group, session: session ?? null, at: Date.now() })); } catch { /* private mode */ } }
 function lastUsed() {
   let v = null;
   try { v = JSON.parse(localStorage.getItem(LAST_KEY) || 'null'); } catch { return null; }
   if (!v || typeof v !== 'object') return null;
+  if (typeof v.group === 'string') return groups.on() && (!groups.ready() || groups.find(v.group)) ? { group: v.group, session: typeof v.session === 'string' ? v.session : null } : null;
   const list = S.agentList || [];
   const a = (v.officeId !== undefined && v.officeId !== null && v.officeId !== '' ? layerAgent(v.officeId) : null)
     || (Number.isInteger(v.agent) ? list.find(x => x.id === v.agent) : null);
@@ -222,7 +228,7 @@ function officeIdFor(layerId) {
   if (a.officeId) return String(a.officeId);
   const kind = kindOf(a), native = nativeOf(a);
   const row = office.rows.find(r => kindOfRow(r) === kind && String(r.providerAgentId || r.agentId || '') === native
-    && (!['mausbot', 'agent-zero', 'letta', 'paperclip', 'nanobot'].includes(kind) || r.providerConnectionId === 'pl-' + a.provider.connectionId));
+    && (!ONE_EACH.has(kind) || r.providerConnectionId === 'pl-' + a.provider.connectionId));
   return row ? String(row.statusKey || row.key || row.agentId) : (kind === 'openclaw' ? native : null);
 }
 
@@ -428,6 +434,11 @@ export async function mount({ page = 'office' } = {}) {
       sure: ({ title, body = '', okLabel = 'OK', danger = false }) => (window.VOUI?.confirm ? window.VOUI.confirm({ title, body, okLabel, danger }) : Promise.resolve(window.confirm(`${title} ${body}`))),
       // (unify) last used, the office hooks
       used: (id, session) => opened(id, session),
+      usedGroup: (key, session) => saveLastGroup(key, session),
+      // (group chats name agents as the office does: their look and name at their desk)
+      portrait: (oid, el) => window.VOOffice?.agentDirectory?.().get(String(oid))?.portrait?.(el),
+      layerId: oid => layerAgent(oid)?.id ?? null,
+      officeName: oid => window.VOOffice?.agentDirectory?.().get(String(oid))?.name || '',
       lastUsed: () => lastUsed(),
       windowsChanged: s => windowsChanged(s),
     };
@@ -489,6 +500,8 @@ export async function mount({ page = 'office' } = {}) {
         };
       },
       windows: () => app.chat?.windows?.() || 0,
+      /** A group chat: branch:<id> or group:<id> (opts.session: that chat of it; opts.newWindow). */
+      openGroup: (key, opts = {}) => app.chat.openGroup(key, { session: opts.session ?? null, newWindow: !!opts.newWindow }),
       /** (v0.12, the office's Chat button when every agent it lists is one of the layer's) the copied windows back, or
        *  the most recent chat (or the first agent) when none is open; toggleChats puts shown ones away instead. */
       showChats: () => app.chat.show(),
@@ -509,6 +522,9 @@ export async function mount({ page = 'office' } = {}) {
       async open(id, opts = {}) {
         const a = layerAgent(id);
         if (!a) return null;
+        // (what it waits for may have come up in a group chat: that one, then)
+        const asked = opts.focus?.approvalId || opts.focus?.questionId, group = asked ? await whereAsked(String(officeIdFor(a.id)), asked) : null;
+        if (group) { const w = await app.chat.openGroup(group.group, { session: group.session }); w?.point?.({ focus: opts.focus }); return w ? group.group : null; }
         const w = await app.chat.open(a.id, { session: opts.session ?? null, newWindow: !!opts.newWindow });
         if (w && (opts.focus || opts.panel)) w.point?.({ focus: opts.focus || null, panel: opts.panel || null });
         return w ? `pl-${a.id}` : null;

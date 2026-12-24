@@ -60,7 +60,7 @@ function seed(root, nAgents) {
   fs.writeFileSync(path.join(oc, 'openclaw.json'), JSON.stringify({ agents: { defaults: { model: 'fake/gpt-x' }, list },
     gateway: { port: 1, auth: { mode: 'token', token: 'test-token' } } }));
   fs.writeFileSync(path.join(data, 'vo-config.json'), JSON.stringify({ codex: { enabled: false }, claudeCode: { enabled: false },
-    openCode: { enabled: false }, antigravity: { enabled: false }, hermes: { enabled: false }, officeLife: { enabled: true } }));
+    hermes: { enabled: false }, officeLife: { enabled: true } }));
   fs.writeFileSync(path.join(root, 'run', 'serve.py'), `import os, runpy, socketserver, sys
 try:
     import websockets

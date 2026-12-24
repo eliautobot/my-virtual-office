@@ -70,7 +70,7 @@ test('reconnect refuses anonymous, unrelated and tool-only interim answers', asy
     const { c, by, of } = rig({ 'chat.history': { messages: [{ role: 'assistant', content: 'old', ...msg }] } });
     await c.run(p);
     await c.reconcile('one', c.runs.get('one')); await flush();
-    assert.equal(of('run.end')[0].status, 'error');
+    assert.equal(of('run.end')[0].status, 'interrupted');      // (contact was lost: nobody here knows how it went)
     assert.doesNotMatch(JSON.stringify(of('run.end')), /old/);
     assert.deepEqual(by('chat.history')[0].inputRunIds, ['one']);
   }
@@ -227,4 +227,21 @@ test('visible chats opt in to bounded live output; a floor-only watch does not',
   assert.equal(of('tool.update').length, 1);
   assert.equal(of('tool.update')[0].text.length, 4000);
   assert.equal(of('tool.update')[0].replace, true);
+});
+
+test('an answer waits for the picture OpenClaw announced, and only then', async () => {
+  const row = (runId, more = []) => ({ role: 'assistant', content: [{ type: 'text', text: 'Here.' }, ...more], __openclaw: { id: 'm-' + runId, runId } });
+  const image = { type: 'image', artifactId: 'art-1', alt: 'plan.png', mimeType: 'image/png', sizeBytes: 9 };
+  const say = (c, runId, data) => c.onEvent({ event: 'agent', payload: { runId, sessionKey: key, stream: 'assistant', seq: 1, data: { text: 'Here.', delta: 'Here.', ...data } } });
+  const final = runId => ({ event: 'chat', payload: { state: 'final', runId, sessionKey: key, message: { role: 'assistant', content: [{ type: 'text', text: 'Here.' }] } } });
+  let looks = 0;
+  const { c, of } = rig({ 'chat.history': () => ({ messages: [row('one', ++looks > 2 ? [image] : [])] }) });
+  await c.run(p); say(c, 'one', { mediaUrls: ['plan.png'] }); c.onEvent(final('one'));
+  for (let i = 0; i < 40 && !of('run.end').length; i++) await new Promise(r => setTimeout(r, 25));
+  assert.deepEqual([of('run.end').length, of('run.end')[0].text, of('run.end')[0].media.map(m => m.name), looks], [1, 'Here.', ['plan.png'], 3]);
+  // nothing announced: looked at once, and the answer is out
+  const plain = rig({ 'chat.history': () => ({ messages: [row('one')] }) });
+  await plain.c.run(p); say(plain.c, 'one', {}); plain.c.onEvent(final('one'));
+  await flush(); await flush(); await flush();
+  assert.deepEqual([plain.of('run.end').length, plain.by('chat.history').length], [1, 1]);
 });

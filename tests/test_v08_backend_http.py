@@ -3,7 +3,9 @@ errors (BE-22/23), static allowlist (BE-28/DL-06), gzip/ETag/asset tokens (C5/C7
 Runs a real server on an ephemeral port with temp data; never touches ~/.openclaw."""
 
 import atexit
+import contextlib
 import gzip
+import io
 import http.client
 import json
 import os
@@ -78,7 +80,7 @@ class ResponseLayerTests(HttpLayerBase):
     def test_health_reports_version(self):
         status, _h, data = self.json_request("GET", "/health")
         self.assertEqual(200, status)
-        self.assertEqual({"ok": True, "version": "0.22.0"}, {k: data[k] for k in ("ok", "version")})
+        self.assertEqual({"ok": True, "version": "0.23.0"}, {k: data[k] for k in ("ok", "version")})
 
     def test_route_exception_becomes_json_500(self):
         with mock.patch.object(server, "_get_normalized_presence_state", side_effect=RuntimeError("boom")):
@@ -250,7 +252,7 @@ class CrossSiteTests(HttpLayerBase):
 class PasscodeTests(HttpLayerBase):
     def test_open_office_status(self):
         status, _h, data = self.json_request("GET", "/api/access/status", headers=REMOTE)
-        self.assertEqual({"protected": False, "authenticated": True, "viaLoopback": False, "canManage": True}, data)
+        self.assertEqual({"protected": False, "authenticated": True, "viaLoopback": False, "signedIn": False, "canManage": True}, data)
 
     def test_full_passcode_flow(self):
         status, _h, data = self.json_request("POST", "/api/access/passcode", body={"next": "abc"}, headers=REMOTE)
@@ -277,6 +279,7 @@ class PasscodeTests(HttpLayerBase):
         status, _h, data = self.json_request("GET", "/api/access/status")
         self.assertTrue(data["viaLoopback"])
         self.assertTrue(data["authenticated"])
+        self.assertFalse(data["signedIn"])       # (the company still asks here: login.html lets a person sign in)
         status, _h, _d = self.json_request("GET", "/status")
         self.assertEqual(200, status)
         token = self.store.agent_token()
@@ -299,7 +302,7 @@ class PasscodeTests(HttpLayerBase):
         status, _h, _d = self.json_request("GET", "/status", headers=authed)
         self.assertEqual(200, status)
         status, _h, data = self.json_request("GET", "/api/access/status", headers=authed)
-        self.assertEqual({"protected": True, "authenticated": True, "viaLoopback": False, "canManage": True}, data)
+        self.assertEqual({"protected": True, "authenticated": True, "viaLoopback": False, "signedIn": True, "canManage": True}, data)
 
         # Changing it from a remote browser needs the current passcode and drops other sessions.
         status, _h, data = self.json_request("POST", "/api/access/passcode", body={"current": "bad", "next": "new code"}, headers=authed)
@@ -313,13 +316,42 @@ class PasscodeTests(HttpLayerBase):
         status, _h, _d = self.json_request("GET", "/status", headers={**REMOTE, "Cookie": new_cookie})
         self.assertEqual(200, status)
 
-        # Logout ends the session; removing the passcode from loopback works without the current one.
+        # Logout ends the session; loopback needs the current passcode too (agents run on this machine).
         self.json_request("POST", "/api/access/logout", body={}, headers={**REMOTE, "Cookie": new_cookie})
         status, _h, _d = self.json_request("GET", "/status", headers={**REMOTE, "Cookie": new_cookie})
         self.assertEqual(401, status)
-        status, _h, data = self.json_request("POST", "/api/access/passcode", body={"next": ""})
+        for body in ({"next": ""}, {"next": "mine now"}, {"current": "bad", "next": ""}):
+            status, _h, data = self.json_request("POST", "/api/access/passcode", body=body)
+            self.assertEqual((401, "bad_passcode"), (status, data["error"]))
+        status, _h, data = self.json_request("POST", "/api/access/passcode", body={"current": "new code", "next": ""})
         self.assertEqual(200, status, data)
         self.assertFalse(self.store.protected)
+
+    def test_a_first_passcode_set_on_this_machine_signs_in(self):
+        status, hdrs, _d = self.json_request("POST", "/api/access/passcode", body={"next": "open sesame"})
+        self.assertEqual(200, status)
+        cookie = hdrs["set-cookie"].split(";", 1)[0]
+        _s, _h, data = self.json_request("GET", "/api/access/status", headers={"Cookie": cookie})
+        self.assertTrue(data["signedIn"])
+
+    def test_a_forgotten_passcode_is_removed_from_the_data_folder_only(self):
+        self.store.set_passcode("forgotten")
+        session = self.store.create_session()
+        folder = os.path.dirname(self.store.path)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(vo_access.main(["reset-passcode", os.path.join(folder, "nowhere")]), 1)
+            self.assertEqual(vo_access.main(["reset"]), 2)
+            self.assertTrue(self.store.protected)
+            os.symlink(self.store.path, os.path.join(folder, vo_access.RESET_FILE))     # (never through a link)
+            self.assertTrue(self.store.protected)
+            self.assertEqual(vo_access.main(["reset-passcode", folder]), 1)
+            os.unlink(os.path.join(folder, vo_access.RESET_FILE))
+            self.assertEqual(vo_access.main(["reset-passcode", folder]), 0)
+            self.assertFalse(self.store.protected)
+        self.assertFalse(os.path.exists(os.path.join(folder, vo_access.RESET_FILE)))
+        self.assertFalse(self.store.session_valid(session))
+        self.store.set_passcode("a new one")
+        self.assertTrue(self.store.protected)
 
     def test_login_rate_limit(self):
         self.store.set_passcode("right one")

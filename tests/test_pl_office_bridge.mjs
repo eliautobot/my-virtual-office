@@ -200,6 +200,13 @@ try {
     // the office server's id map never holds them (its turns, A2A, presence stay its own)
     const map = (await call('GET', '/api/pl/internal/office-agents', null, internal)).json.agents;
     assert.ok(!map.some(r => r.kind === 'office' || r.officeId === 'dev-codex'), JSON.stringify(map));
+    // (they come apart from it: for a turn the office gives any of its agents through one path, provider_layer_ids.chat_id)
+    const own = (await call('GET', '/api/pl/internal/office-agents', null, internal)).json.own;
+    // (with what each can do in a group chat: the office's screens and its rules go by it)
+    const { can, ...row } = own.find(r => r.officeId === 'dev-codex');
+    assert.deepEqual(row, { officeId: 'dev-codex', layerId: dev.id });
+    assert.deepEqual(can, { oneChat: false, takes: 'documents', stop: true, erase: true });
+    assert.deepEqual(own.find(r => r.officeId === 'agy-1').can, { oneChat: false, takes: 'none', stop: true, erase: false });
   });
 
   let session;

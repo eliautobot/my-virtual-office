@@ -224,6 +224,12 @@ class DiscoveryTests(unittest.TestCase):
 
 
 class AgentCreateTests(unittest.TestCase):
+    def setUp(self):
+        # (an office beside OpenClaw: in Docker it would not guess where OpenClaw's folder is, whatever these tests run in)
+        outside = mock.patch.object(server, "_running_in_docker", return_value=False)
+        outside.start()
+        self.addCleanup(outside.stop)
+
     def test_template_only_has_bootstrap_files_openclaw_accepts(self):
         files = server._agent_template_files("Ann", "Helper", "A")
         self.assertEqual({"IDENTITY.md", "SOUL.md", "USER.md", "AGENTS.md", "MEMORY.md"}, set(files))

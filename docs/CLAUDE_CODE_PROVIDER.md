@@ -28,8 +28,8 @@ Choose the method for the process actually serving the office:
    login, ambient terminal credentials, OAuth tokens or model-provider keys are imported.
 2. Name the connection and optionally the desk. Each connection gets one desk and its own Claude Code home.
    Add another connection for a different project. Use **Chat only** initially: all file tools are off. Images
-   (JPEG/PNG/GIF/WebP), PDF and plain text attachments may be sent explicitly. Only send material you intend
-   to share with the model.
+   (JPEG/PNG/GIF/WebP), PDF and plain text attachments may be sent explicitly; with file access, any file (see
+   below). Only send material you intend to share with the model.
 3. Select **Connect**. Startup initializes the local runtime without a user message and checks the key with
    [List Models](https://platform.claude.com/docs/en/api/models/list). This does not buy a completion, verify
    remaining credit or guarantee a particular model will accept an individual request. **Reconnect** checks again.
@@ -39,6 +39,23 @@ Choose the method for the process actually serving the office:
    own per-account mirror supplies paged scrollback even while offline. Renaming a desk doesn't move it. Terminal
    chats and arbitrary local subagents are not enumerated or attached to the window. There is no shared desktop
    daemon, remote SSH transport, account sign-in flow, or general shell in this integration.
+
+## Sending files
+
+| | Chat only | With file access (read, or read and edit) |
+|---|---|---|
+| Pictures, PDFs, plain texts | with the message: 12 MB in all, 5 MB for each picture, 250 KB for each text | the same; what is larger goes into the files folder |
+| Everything else: archives, office documents, sound, video | refused before anything is sent, with the reason | into the files folder |
+
+The files folder belongs to the connection (`agent-data/claude-code/<connection id>/files`). Nothing is ever put into the
+project. Claude Code reads a file there with its Read tool, after you approve it. That tool opens texts, pictures, PDFs and
+notebooks. It cannot open archives, office documents, sound or video: for those Claude Code needs commands, and this
+connection has none. Claude is told so with the message and says it in its answer.
+
+**Why no commands.** A command would run with the office's own rights, next to its database and keys. Claude Code's
+own sandbox could hold it back, but it does not start in a standard container, nor on an Ubuntu that restricts user
+namespaces, without a change to the security settings of the system. For work with commands use Codex, OpenCode or
+Antigravity: each runs with its own program and account.
 
 ## Files and isolation
 

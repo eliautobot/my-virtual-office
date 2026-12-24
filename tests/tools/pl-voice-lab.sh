@@ -12,8 +12,8 @@ case "${1:-}" in
   start)
     mkdir -p "$S/office/data"
     [ -f "$S/office/data/vo-config.json" ] || cat > "$S/office/data/vo-config.json" <<'JSON'
-{"codex": {"enabled": false}, "claudeCode": {"enabled": false}, "openCode": {"enabled": false},
- "antigravity": {"enabled": false}, "hermes": {"enabled": true}, "officeLife": {"enabled": true},
+{"codex": {"enabled": false}, "claudeCode": {"enabled": false},
+ "hermes": {"enabled": true}, "officeLife": {"enabled": true},
  "features": {"whisper": true}, "whisper": {"url": "http://127.0.0.1:19716/whisper"}}
 JSON
     env "${LABENV[@]}" "$HERE/lab-openclaw.sh" start

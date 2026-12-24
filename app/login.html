@@ -79,7 +79,8 @@
     <button id="submit" type="submit">Enter the office</button>
     <div id="msg" class="msg" role="status" aria-live="polite"></div>
   </form>
-  <p class="hint">Forgot it? Open the office on the computer that runs it: it never asks there, and you can change the passcode in Settings, Security.</p>
+  <p class="hint" id="hint-here" hidden>On this computer the office opens without it. The company asks, because agents work on this computer too and only you may answer what they ask.</p>
+  <p class="hint" id="hint-forgot">Forgot it? Whoever runs the office can remove it on the office's computer. The README says how.</p>
 </main>
 <footer class="foot" id="foot"></footer>
     <script src="vo-i18n.js?v=1"></script>
@@ -110,7 +111,13 @@
     .catch(function () {});
   fetch('/api/access/status', { credentials: 'same-origin' })
     .then(function (r) { return r.json(); })
-    .then(function (st) { if (st && st.authenticated) location.replace(next); })
+    .then(function (st) {
+      // On the office's own computer the office opens without a passcode, but the company still asks who is there
+      // (agents run on that computer too): somebody who comes here to sign in for it must not be sent straight back.
+      var here = !!(st && st.protected && st.viaLoopback && !st.signedIn);
+      document.getElementById('hint-here').hidden = !here;
+      if (st && st.authenticated && !here) location.replace(next);
+    })
     .catch(function () {});
 
   form.addEventListener('submit', function (event) {

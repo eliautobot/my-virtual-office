@@ -28,6 +28,12 @@ export const CONNECTION_KINDS = Object.freeze(['remote', 'host-process']);
 export const TRANSPORTS = Object.freeze(['network', 'process']);
 export const FIELD_TYPES = Object.freeze(['text', 'url', 'secret', 'select', 'number', 'path', 'boolean']);
 
+/** What a group chat needs to know of a kind besides its capabilities (chat.js abilities):
+ *  oneChat: an agent has one single chat with the office, so none of its own for a group;
+ *  takes: 'images', where a message takes no other files; 'model', where the model an agent uses decides which ones;
+ *  erases: a chat the office made can be deleted at the provider: true, or 'full' with management access only;
+ *  stopsLate: a chat of the office's own can be stopped, but not while its first answer is written. */
+const GROUP_CHAT = Object.freeze({ oneChat: [true], takes: ['images', 'model'], erases: [true, 'full'], stopsLate: [true] });
 const ID = /^[a-z][a-z0-9-]{1,31}$/;
 const KEY = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
 
@@ -58,6 +64,7 @@ export function validateManifest(m) {
   }
   if (!m.capabilities || typeof m.capabilities !== 'object') p.push('capabilities are required');
   else for (const k of Object.keys(m.capabilities)) if (!CAPABILITIES.includes(k)) p.push(`unknown capability ${k}`);
+  for (const [k, values] of Object.entries(GROUP_CHAT)) if (m[k] !== undefined && !values.includes(m[k])) p.push(k + ' must be one of ' + values.join(', '));
   if (m.modes !== undefined) {
     if (!Array.isArray(m.modes) || !m.modes.length) p.push('modes must be a non-empty list');
     else for (const x of m.modes) if (!x || !x.id || !CONNECTION_KINDS.includes(x.connectionKind)) p.push('a mode needs an id and a connectionKind');
@@ -150,7 +157,7 @@ export const BUILTIN_MANIFESTS = Object.freeze([
     // on, seen from inside a Docker container (Docker's documented name for it).
     // menu: its sub-menu in Agent Providers (client/js/ui/providers/openclaw.js); menuWrite: which of the sub-menu's calls change
     // something (the server records each; the adapter takes only listed calls — ./openclaw/menu.js)
-    id: 'openclaw', label: 'OpenClaw', transport: 'network', connectionKind: 'remote', live: true, hub: true, pairs: true, detect: ['ws://host.docker.internal:18789'],
+    id: 'openclaw', label: 'OpenClaw', erases: 'full', transport: 'network', connectionKind: 'remote', live: true, hub: true, pairs: true, detect: ['ws://host.docker.internal:18789'],
     menu: 'openclaw', menuWrite: ['agents.create', 'agents.update', 'agents.delete', 'skills.update', 'plugins.setEnabled', 'cron.add', 'cron.update', 'cron.run', 'cron.remove',
       'exec.approvals.set', 'exec.approval.resolve', 'plugin.approval.resolve', 'exec.approval.grants.revoke', 'session.saveFile', 'session.stopProcess',
       'session.switchBranch', 'project.register', 'project.rename', 'project.move', 'profile.rename', 'sessions.patch', 'sessions.delete', 'config.patch'],
@@ -180,7 +187,7 @@ export const BUILTIN_MANIFESTS = Object.freeze([
     computer: { where: 'workspace', docs: true, ops: ['list', 'read', 'docs', 'doc', 'docSet'], writes: ['docSet'] },
   },
   {
-    id: 'agent-zero', verifyReconnect: true, label: 'Agent Zero', transport: 'network', connectionKind: 'remote', live: true, managerRuns: true,
+    id: 'agent-zero', verifyReconnect: true, erases: true, stopsLate: true, label: 'Agent Zero', transport: 'network', connectionKind: 'remote', live: true, managerRuns: true,
     menu: 'agent-zero', menuWrite: ['context.profile','context.skill','context.project'], official: 'Agent Zero external API (X-API-KEY)',
     docs: 'https://github.com/agent0ai/agent-zero/blob/v2.16/docs/developer/connectivity.md',
     fields: [
@@ -198,7 +205,7 @@ export const BUILTIN_MANIFESTS = Object.freeze([
     capabilities: { chat: true, agents: true, sessions: true, settings: true, stop: false, attachments: true, files: true },
   },
   {
-    id: 'letta', verifyReconnect: true, label: 'Letta', transport: 'network', connectionKind: 'remote', live: true, managerRuns: true,
+    id: 'letta', verifyReconnect: true, takes: 'images', erases: 'full', label: 'Letta', transport: 'network', connectionKind: 'remote', live: true, managerRuns: true,
     menu: 'letta', menuWrite: ['approvals.resolve', 'tools.approval', 'agents.create', 'agents.update', 'memory.update', 'tools.attach', 'tools.detach', 'conversations.update', 'conversations.cancel', 'conversations.fork'], official: 'Letta REST API v1 · Agents, Conversations and Blocks',
     docs: 'https://docs.letta.com/api/resources/conversations',
     fields: [
@@ -212,7 +219,7 @@ export const BUILTIN_MANIFESTS = Object.freeze([
     capabilities: { chat: true, agents: true, sessions: true, settings: true, stop: true, models: true, approvals: true, presence: true, tools: true, attachments: true },
   },
   {
-    id: 'paperclip', verifyReconnect: true, label: 'Paperclip', transport: 'network', connectionKind: 'remote', live: true, managerRuns: true,
+    id: 'paperclip', oneChat: true, verifyReconnect: true, label: 'Paperclip', transport: 'network', connectionKind: 'remote', live: true, managerRuns: true,
     menu: 'paperclip', menuWrite: ['agents.update', 'agents.pause', 'agents.resume', 'agents.create', 'issues.create', 'issues.update', 'runs.cancel', 'instructions.update', 'approvals.resolve', 'budgets.update'], official: 'Paperclip board API · company agents and Agent Chat',
     docs: 'https://docs.paperclip.ing/reference/api/authentication/',
     fields: [
@@ -228,7 +235,7 @@ export const BUILTIN_MANIFESTS = Object.freeze([
   },
   {
     // A nanobot gateway is one personal assistant. Its authority is not partitioned by chat_id.
-    id: 'nanobot', verifyReconnect: true, label: 'nanobot', transport: 'network', connectionKind: 'remote', live: true, managerRuns: true,
+    id: 'nanobot', verifyReconnect: true, erases: 'full', label: 'nanobot', transport: 'network', connectionKind: 'remote', live: true, managerRuns: true,
     menu: 'nanobot', menuWrite: ['pairing.resolve', 'recovery.continue', 'recovery.dismiss', 'skill.toggle', 'sessions.restore', 'settings.update', 'jobs.toggle', 'mcp.reconnect'],
     official: 'HKUDS nanobot WebUI protocol 1, authenticated WebSocket and HTTP API',
     docs: 'https://github.com/HKUDS/nanobot/blob/main/docs/websocket.md',
@@ -247,7 +254,7 @@ export const BUILTIN_MANIFESTS = Object.freeze([
   },
   {
     // The paired server used by MausBot's app and its official MCP client. No CLI or model credentials here.
-    id: 'mausbot', label: 'MausBot', selfRevoke: true, transport: 'network', connectionKind: 'remote', live: true, pairs: true,
+    id: 'mausbot', label: 'MausBot', erases: true, selfRevoke: true, transport: 'network', connectionKind: 'remote', live: true, pairs: true,
     detect: ['http://host.docker.internal:8799'],
     menu: 'mausbot', menuWrite: ['agents.create', 'agents.update', 'channels.create', 'channels.update', 'channels.send', 'automations.create', 'automations.update'],
     official: 'OpenMausBot paired device HTTP API and event stream, as used by the official app and openmausbot mcp',
@@ -271,7 +278,7 @@ export const BUILTIN_MANIFESTS = Object.freeze([
     // JSON-RPC over /api/ws and its REST beside it. Hermes' profiles are its agents. auth: the backend's session token (a
     // backend bound to its own machine) or its username-and-password sign-in (one bound beyond it); tokens: what that
     // sign-in issued, kept by the server (the password is used once). menuWrite: the sub-menu's changing calls (./hermes/menu.js).
-    id: 'hermes', label: 'Hermes', transport: 'network', connectionKind: 'remote', live: true, detect: ['http://host.docker.internal:9119'],
+    id: 'hermes', label: 'Hermes', erases: true, transport: 'network', connectionKind: 'remote', live: true, detect: ['http://host.docker.internal:9119'],
     menu: 'hermes', menuWrite: ['profiles.create', 'model.default', 'toolsets.set', 'skills.set', 'mcp.set', 'cron.pause', 'cron.resume', 'cron.run', 'cron.remove', 'sessions.delete', 'config.patch', 'env.set'],
     official: 'Hermes gateway JSON-RPC over the backend\'s /api/ws (its OpenRPC contract, the protocol Hermes Desktop and its dashboard speak) and the dashboard REST API, as Hermes\' Programmatic Integration guide documents',
     docs: 'https://hermes-agent.nousresearch.com/docs/developer-guide/programmatic-integration',
@@ -308,7 +315,7 @@ export const BUILTIN_MANIFESTS = Object.freeze([
     // own when it is public). hostKey: the SSH computer's key, learnt on the first connection and required after.
     // addressKeys: the settings that say which machine it is — another forgets the learnt host key. statusActions: what
     // the connection page offers for a state (a changed host key: trust the new one, after the person confirms).
-    id: 'codex', label: 'Codex', transport: 'process', connectionKind: 'host-process', live: true,
+    id: 'codex', label: 'Codex', erases: true, transport: 'process', connectionKind: 'host-process', live: true,
     modes: [{ id: 'local', connectionKind: 'host-process' }, { id: 'ssh', connectionKind: 'host-process' }, { id: 'websocket', connectionKind: 'remote' }],
     menu: 'codex', menuWrite: ['account.login', 'account.loginCancel', 'account.logout', 'config.set', 'agents.create', 'agents.update', 'agents.delete', 'mcp.reload', 'ssh.forgetHostKey'],
     addressKeys: ['mode', 'url', 'host', 'port', 'user', 'home', 'remoteHome'],
@@ -360,7 +367,7 @@ export const BUILTIN_MANIFESTS = Object.freeze([
       f('agentName', 'Desk name (optional)', 'text', { hint: 'One agent per connection. Add another connection for a different workspace.' }),
       f('access', 'File access', 'select', { options: ['chat', 'read', 'edit'], default: 'chat',
         labels: { chat: 'Chat only', read: 'Ask before reading files', edit: 'Ask before reading or editing files' },
-        hint: 'Each approval covers one operation. Shell commands are off.' }),
+        hint: 'Each approval covers one operation. With file access any file can be sent; it opens texts, pictures, PDFs and notebooks. It runs no commands.' }),
       f('folder', 'Project folder (optional)', 'path',
         { showIf: { access: ['read', 'edit'] }, hint: 'Leave blank for a private workspace, or enter an existing project path on the server. Use a separate connection for each project.' }),
     ],
@@ -368,16 +375,53 @@ export const BUILTIN_MANIFESTS = Object.freeze([
       approvals: true, tools: true, context: true, presence: true, settings: true, rewrite: false },
   },
   {
-    id: 'opencode', label: 'OpenCode', arrivesIn: 'WP2.8', transport: 'process', connectionKind: 'host-process',
-    official: 'OpenCode server and command-line interface (documented)',
-    fields: [f('binary', 'Command', 'path', { default: 'opencode' })],
-    capabilities: { ...ALL, attachments: false },
+    // One project folder of an OpenCode 2 server (opencode serve): its agents, chats, models, commands and approvals are OpenCode's
+    // own, the same its terminal, desktop and web apps show (./opencode/). A person's model accounts stay with OpenCode.
+    id: 'opencode', label: 'OpenCode', erases: true, takes: 'model', transport: 'network', connectionKind: 'remote', live: true, menu: 'opencode', menuWrite: [],
+    official: 'OpenCode 2 server HTTP API and event stream (opencode serve; its OpenAPI specification is served at /openapi.json)',
+    docs: 'https://opencode.ai/docs/server/',
+    fields: [
+      f('url', 'OpenCode server', 'url', { default: 'http://127.0.0.1:4096', required: true, originOnly: true, rePairWith: 'secret',
+        hint: 'Where opencode serve runs, like http://100.64.0.5:4096. Start it there with: opencode serve --hostname 0.0.0.0 --port 4096' }),
+      f('secret', 'Password', 'secret', { hint: 'The OPENCODE_PASSWORD the server was started with. Without one, anybody who reaches that address can use it.' }),
+      f('folder', 'Project folder there (optional)', 'text', { hint: 'Where its agents work, on the OpenCode computer. Leave empty for the folder the server was started in. Add a connection for each further project.' }),
+      f('agentName', 'Name of the general agent (optional)', 'text', { hint: 'What the agent OpenCode starts with is called in the office. Its other agents keep their names.' }),
+      f('access', 'Access', 'select', { options: ['full', 'chat'], default: 'full', labels: { full: 'Full: chat, and files put into the project folder', chat: 'Chat only' },
+        hint: 'A file the chosen model cannot read itself is put into the project folder with full access. OpenCode\'s own permissions decide what its agents may do there.' }),
+    ],
+    capabilities: { chat: true, agents: true, sessions: true, models: true, effort: true, stop: true, attachments: true, files: true, approvals: true, presence: true, tools: true, context: true, questions: true,
+      plan: true, commands: true, observe: true, settings: true, media: true, titles: true, archive: true, branch: true, projectInstructions: true, rewrite: false },
   },
   {
-    id: 'antigravity', label: 'Antigravity', arrivesIn: 'WP2.8', transport: 'process', connectionKind: 'host-process',
-    official: 'Antigravity command-line interface (documented)',
-    fields: [f('binary', 'Command', 'path', { default: 'antigravity' })],
-    capabilities: { ...ALL, attachments: false, effort: false },
+    // One project folder of an Antigravity CLI (agy): its chats, models, modes, commands and approvals are Antigravity's own, the
+    // same its terminal program shows (./antigravity/). The sign-in stays with Antigravity, or is an API key of this connection.
+    id: 'antigravity', label: 'Antigravity', transport: 'process', connectionKind: 'host-process', live: true, menu: 'antigravity', menuWrite: ['ssh.forgetHostKey'],
+    modes: [{ id: 'local', connectionKind: 'host-process' }, { id: 'ssh', connectionKind: 'host-process' }],
+    addressKeys: ['mode', 'host', 'port', 'user', 'home'],
+    statusActions: { host_key_changed: { label: 'Trust its new host key', method: 'ssh.forgetHostKey',
+      confirm: 'Only do this if you know that computer was reinstalled or its SSH server changed. Its new key is learnt on the next connection and required after it.' } },
+    official: 'Antigravity CLI Agent Client Protocol server (agy acp, protocol version 1, documented by Google), directly or over SSH',
+    docs: 'https://antigravity.google/docs/ide/extensions/acp',
+    fields: [
+      f('mode', 'Where Antigravity runs', 'select', { options: ['local', 'ssh'], default: 'local', labels: { local: 'This computer, directly', ssh: 'Over SSH (another computer, or this one)' },
+        hint: 'Directly: the Antigravity CLI installed where the office runs. Over SSH: any computer you reach with SSH, also this one from an office in Docker.' }),
+      f('host', 'Computer', 'text', { requiredIf: { mode: 'ssh' }, showIf: { mode: 'ssh' }, hint: 'Its SSH address: a host name, an IP address or a Tailscale name.' }),
+      f('user', 'User (optional)', 'text', { showIf: { mode: 'ssh' }, hint: 'The account Antigravity is signed in with there. Leave empty for SSH\'s default.' }),
+      f('port', 'SSH port', 'number', { default: 22, min: 1, max: 65535, showIf: { mode: 'ssh' } }),
+      f('key', 'SSH private key', 'secret', { requiredIf: { mode: 'ssh' }, showIf: { mode: 'ssh' },
+        hint: 'A key without a passphrase whose public half is in ~/.ssh/authorized_keys of that account. Kept sealed; it never leaves this server.' }),
+      f('folder', 'Project folder (optional)', 'text', { hint: 'Where the agent works, on the Antigravity computer. Leave empty for a folder of its own. Add a connection for each further project.' }),
+      f('apiKey', 'Gemini API key (optional)', 'secret', { hint: 'Leave empty to use the Google account agy is signed in to on that computer (agy login). With a key, its use is billed to the key.' }),
+      f('agentName', 'Desk name (optional)', 'text', { hint: 'What this agent is called in the office.' }),
+      f('access', 'Access', 'select', { options: ['full', 'chat'], default: 'full', labels: { full: 'Full: chat, files, and every permission mode', chat: 'Chat only: it always asks before changing anything' },
+        hint: 'With full access, a file that cannot go with a message is put into the office\'s own folder there (~/.my-virtual-office/files).' }),
+      f('home', 'Home folder of its account (optional)', 'text', { hint: 'Leave empty for the account\'s own. Its sign-in and chats are in .gemini there. Another folder keeps a second Google account apart, on Linux and macOS; it must exist, and you sign in there once.' }),
+      f('binary', 'Antigravity program (optional)', 'path', { showIf: { mode: 'local' }, hint: 'Leave empty to find it: agy on the PATH, else ~/.local/bin/agy.' }),
+      f('remoteBinary', 'Antigravity program there (optional)', 'text', { showIf: { mode: 'ssh' }, hint: 'Leave empty to find it: agy on its PATH, else ~/.local/bin/agy.' }),
+      f('hostKey', 'SSH host key', 'secret', { system: true, perAddress: true }),
+    ],
+    capabilities: { chat: true, agents: true, sessions: true, models: true, effort: true, stop: true, attachments: true, files: true, approvals: true, presence: true, tools: true, context: true, questions: true,
+      plan: true, commands: true, settings: true, media: true, titles: true, branch: true, permissions: true, projectInstructions: true, rewrite: false },
   },
   {
     id: 'universal', label: 'Universal Agent API', arrivesIn: 'WP2.9', transport: 'network', connectionKind: 'remote',

@@ -91,7 +91,9 @@ export function attach(host) {
     get canRead() { return st.canRead; },
     finishDictation: () => v.finishDictation(), cancelDictation: () => v.cancelDictation(),
     readAloud: m => v.readAloud(m), stopReading: () => v.stopReading(), openVoiceMode: () => v.openVoiceMode(),
-    onRun(type, R, info) { v.onRun(type, R, info); if (type === 'end') autoRead(info); },
+    onRun(type, R, info) { v.onRun(type, R, info); if (type === 'end' && host.autoRead !== false) autoRead(info); },
+    /** Whether "Read every answer aloud" is on and something here can speak (a group chat reads its answers itself, in turn). */
+    async readsAll() { try { return !!(await options(host.agentId ?? null))?.prefs?.autoRead && st.canRead && !st.closed; } catch { return false; } },
     reset() { v.reset(); setTimeout(refresh, 0); },   // (after the window took its new agent or chat)
     close() { st.closed = true; windows.delete(refresh);window.removeEventListener('vo:voice-behavior',refresh); v.close(); },
   };

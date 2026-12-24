@@ -16,6 +16,8 @@ import json
 import threading
 import time
 
+from office_org.turns import shown       # (what the office tells an agent around somebody's words is not for a bubble)
+
 TEXT_KEEP = 4000          # the answer kept while it is written (the bubble shows its first 500 characters)
 SHOW_TEXT = 500
 THINK_KEEP = 400
@@ -93,7 +95,7 @@ class LayerBubbles:
             run["at"] = self.now_ms()
             if kind == "run.input":
                 if not run["input"]:
-                    run["input"] = str(event.get("text") or "")[:SHOW_TEXT]
+                    run["input"] = shown(event.get("text"))[:SHOW_TEXT]
             elif kind == "run.delta":
                 piece = event.get("text")
                 if isinstance(piece, str) and piece:
@@ -154,7 +156,7 @@ class LayerBubbles:
                 if kept is not None and old_id in kept:
                     kept.remove(old_id)
         if event.get("input") and not run["input"]:
-            run["input"] = str(event.get("input"))[:SHOW_TEXT]
+            run["input"] = shown(event.get("input"))[:SHOW_TEXT]
 
     def _end(self, event, run):
         run["ended"] = True
@@ -210,7 +212,7 @@ class LayerBubbles:
             return out    # (taken into the turn already going on: its answer is that turn's)
         if not (text or tools or run["thinking"] or run["approval"] or run["error"] or live):
             return out
-        msg = {"id": f"pl-{run['id']}-out", "role": "assistant", "text": text[:SHOW_TEXT], "ts": start + 1,
+        msg = {"id": f"pl-{run['id']}-out", "role": "assistant", "text": shown(text)[:SHOW_TEXT], "ts": start + 1,
                "epochMs": start + 1, "time": _time_label(start), "tools": tools[-12:], **base}
         if live and not text:
             # (no words yet: the thinking dots, as 0.9 showed a step with no text)

@@ -188,7 +188,7 @@ html[data-ui-preset="cyberpunk"] .chat-layer .chat-back.floating .chatwin {
 .chat-layer .chatwin .cw-box .cw-in { margin-bottom: 8px; }
 /* 6. (unify) one window for every agent: an office provider's agent (the layer's kind `office`) shows its model as the
    agent's own setting, not a picker (chat-window.js fixedModel); an agent with one conversation and no chat list
-   (caps.sessions false: Antigravity) has no Sidebar and no New chat; dictation's 🎤 while it writes what was said. */
+   (caps.sessions false) has no Sidebar and no New chat; dictation's 🎤 while it writes what was said. */
 .chat-layer .cw-tools .cw-model.cw-fixed { cursor: default; }
 .chat-layer .cw-tools .cw-model.cw-fixed:hover { background: transparent; color: var(--dim); }
 .chat-layer .cw-tools .cw-model.cw-fixed > :not(.cw-tool-lb) { display: none; }

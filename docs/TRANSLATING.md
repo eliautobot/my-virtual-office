@@ -20,6 +20,9 @@ office content, file contents, service responses or third-party interfaces. Prov
 technical identifiers and software names can stay in the original language. A missing string
 displays the original English. A missing pack leaves the app usable in English.
 
+Text drawn on the office floor (room signs, speech bubbles above the agents), the Daily Office newspaper and the release
+notes are in English.
+
 ## Improve a translation or contribute a language
 
 1. Edit the relevant UTF-8 JSON dictionary under [app/locales](../app/locales), or
@@ -58,6 +61,18 @@ a submitted value, a permission or a control-flow condition.
 For non-DOM output use `window.VOI18n.t('Projects · {n}', { n: count })` and render
 the result as text, not markup. Listen for `vo:languagechange` to redraw custom views.
 Locale files are data, not selectors, scripts or templates for generating HTML.
+
+A sentence is always **one** text with its `{values}`, never pieces put together: in another language its words
+stand in another order. Say `t('{name} could not answer.', { name })`, not `name + ' could not answer.'`. The chat's modules
+import `t`, `tHtml`, `count`, `names`, `ago` and `said` from `provider-layer/client/js/core/i18n.js`:
+
+- `count(n, '{n} agent', '{n} agents')` picks one of two texts. A language with more plural forms words both so that
+  they fit every number.
+- `said(message)` translates a finished sentence that came from the server, whole or by its template.
+- A value named `{item}` (or `{itemName}` and so on) is itself a text of the office and is translated too.
+
+`node tests/test_i18n_sentences.mjs` reads these texts from the sources and fails when a language lacks one, or has other
+`{values}`. `LIST=1` prints what is missing.
 
 Run `node tests/test_vo_i18n.mjs` with Playwright Core and Chrome installed (or
 set `PLAYWRIGHT_CORE_PATH` and `CHROME_PATH`), and

@@ -65,6 +65,8 @@ class OfficeIds:
         self.on_change = on_change   # () -> None: the office roster should be read again (agents or their state changed)
         self.lock = threading.Lock()
         self.rows = {}        # office id -> row (GET /api/pl/internal/office-agents)
+        self.own = {}         # office id -> layer agent id, of the office's own providers (Claude Code ...)
+        self.own_can = {}     # office id -> what such an agent can do in a group chat (the others': in their row)
         self.conn_state = {}  # layer connection id -> its last provider.status state
         self.loaded_at = 0.0
         layer.subscribers.append(self.on_event)
@@ -81,13 +83,17 @@ class OfficeIds:
             conn.close()
             if resp.status != 200:
                 return False
-            rows = json.loads(body).get("agents") or []
+            answer = json.loads(body)
+            rows, own = answer.get("agents") or [], answer.get("own") or []
         except (OSError, ValueError, AttributeError, http.client.HTTPException):
             return False
         with self.lock:
             fresh = {str(r["officeId"]): r for r in rows if isinstance(r, dict) and r.get("officeId")}
-            changed = not self.loaded_at or _shape(fresh) != _shape(self.rows)
+            can = {str(r["officeId"]): r.get("can") for r in own if isinstance(r, dict) and r.get("officeId")}
+            changed = not self.loaded_at or _shape(fresh) != _shape(self.rows) or can != self.own_can
+            self.own_can = can
             self.rows = fresh
+            self.own = {str(r["officeId"]): r.get("layerId") for r in own if isinstance(r, dict) and r.get("officeId")}
             self.loaded_at = time.time()
         if changed:
             self._changed()
@@ -136,6 +142,37 @@ class OfficeIds:
             row = self.rows.get(str(office_id or ""))
             return row.get("layerId") if row else None
 
+    def chat_id(self, office_id):
+        """The layer agent that answers for any office agent, the office's own providers' included (one chat path for all), or None."""
+        for attempt in (0, 1):
+            other = self.layer_id(office_id)
+            with self.lock:
+                # (the office's own agent first: when a gateway's agent has the same id, the office shows its own under it)
+                found = self.own.get(str(office_id or ""), other)
+            # (a new agent: it comes with the next read, at most every few seconds)
+            if found is not None or attempt or time.time() - self.loaded_at < MISS_REFRESH_S or not self.refresh():
+                return found
+
+    def known_as(self, key, agent_id=None, look=True):
+        """The office id the layer has for an agent of the roster. An agent of the office's own providers is known by its
+        ``key`` (office_chat_bridge.describe_agent: "kind:name", whose agent id is "kind-name"), every other one by
+        its agent id. ``look`` False: from what is known already, the layer is not asked."""
+        key, agent_id = str(key or ""), str(agent_id or key or "")
+        if look:
+            self._fresh()
+        for attempt in (0, 1):
+            with self.lock:
+                found = key if key in self.own else next((name for name in (agent_id, key) if name in self.rows), None)
+                recent = time.time() - self.loaded_at < MISS_REFRESH_S
+            if found or attempt or recent or not look or not self.refresh():
+                return found or agent_id
+
+    def abilities(self):
+        """{office id: what this agent can do in a group chat} (chat.js abilities), for the agents the layer has told of."""
+        self._fresh()
+        with self.lock:
+            return {**{oid: row["can"] for oid, row in self.rows.items() if row.get("can")}, **{oid: can for oid, can in self.own_can.items() if can}}
+
     def office_id(self, layer_id):
         """The office id of a layer agent id (or its layer key), or None."""
         self._fresh()
@@ -180,7 +217,7 @@ class OfficeIds:
                     or not r.get("connectionEnabled", True):
                 continue
             kind = str(r.get("kind") or "")
-            label = {"openclaw": "OpenClaw", "hermes": "Hermes", "mausbot": "MausBot", "nanobot": "nanobot", "paperclip": "Paperclip", "letta": "Letta", "agent-zero": "Agent Zero", "codex": "Codex", "claude-code": "Claude Code"}.get(kind, kind or "Agent")
+            label = {"openclaw": "OpenClaw", "hermes": "Hermes", "mausbot": "MausBot", "nanobot": "nanobot", "paperclip": "Paperclip", "letta": "Letta", "agent-zero": "Agent Zero", "codex": "Codex", "claude-code": "Claude Code", "opencode": "OpenCode", "antigravity": "Antigravity"}.get(kind, kind or "Agent")
             # (its connection's state from the layer's bus; none heard yet: taken as up, so a start never flickers)
             state = str(self.conn_state.get(str(r.get("connectionId"))) or "connected")
             out.append({
@@ -198,11 +235,12 @@ class OfficeIds:
 
 
 # The kinds only the layer connects (their agents come from its connections alone: Codex through its app server).
-LAYER_ONLY_KINDS = frozenset({"codex", "mausbot", "agent-zero", "letta", "paperclip", "nanobot"})
+LAYER_ONLY_KINDS = frozenset({"codex", "opencode", "antigravity", "mausbot", "agent-zero", "letta", "paperclip", "nanobot"})
 
 
 def _shape(rows):
-    return sorted((oid, r.get("state"), r.get("name"), r.get("emoji"), r.get("enabled"), r.get("connectionEnabled"))
+    return sorted((oid, r.get("state"), r.get("name"), r.get("emoji"), r.get("enabled"), r.get("connectionEnabled"),
+                   json.dumps(r.get("can"), sort_keys=True))
                   for oid, r in rows.items())
 
 
@@ -219,6 +257,16 @@ def attach(layer, on_change=None):
 
 def ids():
     return _IDS
+
+
+def known_as(key, agent_id=None, look=True):
+    """The office id the layer has for an agent of the roster (OfficeIds.known_as)."""
+    return _IDS.known_as(key, agent_id, look) if _IDS is not None and _IDS.layer.ready() else str(agent_id or key or "")
+
+
+def abilities():
+    """What each agent can do in a group chat, by its office id; {} while the layer is not running."""
+    return _IDS.abilities() if _IDS is not None and _IDS.layer.ready() else {}
 
 
 def roster_rows(skip=()):

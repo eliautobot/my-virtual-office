@@ -331,7 +331,11 @@ try {
     check('agent: switch off = the hook does nothing and the menu has no "Wave"', r3.off === false && !r3.entries.includes('wave') && r3.saved, 'hook ' + r3.off + ', more: ' + r3.entries.join(','));
     check('agent: nothing was sent', writes.length === 0, writes.join(', '));
   }
-  for (const P of PIECES) if (want(P.type)) await piece(page, P);
+  for (const P of PIECES) if (want(P.type)) {
+    // (the clock on the wall shows the real minute: its two pictures belong into one)
+    if (P.type === 'clock' && new Date().getSeconds() > 40) await page.waitForTimeout((61 - new Date().getSeconds()) * 1000);
+    await piece(page, P);
+  }
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' ; '));
   await context.close();
   if (want('phone')) {

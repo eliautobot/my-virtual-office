@@ -29,17 +29,23 @@ class ProviderSdkRuntimeTests(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def test_all_builtin_manifests_declare_settings(self):
-        expected = {"openclaw", "hermes", "claude-code", "opencode", "antigravity"}
+        expected = {"openclaw", "hermes", "claude-code"}
         manifests = {row["id"]: row for row in server._get_provider_registry().manifests()}
         self.assertTrue(expected.issubset(manifests))
-        self.assertNotIn("codex", manifests)   # Codex connects in Agent Providers only (the provider layer)
+        for kind in ("codex", "opencode", "antigravity"):   # these connect in Agent Providers only (the provider layer)
+            self.assertNotIn(kind, manifests)
         for provider_id in expected:
             schema = manifests[provider_id].get("settingsSchema") or {}
             self.assertEqual(schema.get("version"), 1)
             self.assertTrue(schema.get("configKey"))
             self.assertTrue(schema.get("sections"))
         self.assertEqual(manifests["claude-code"]["settingsSchema"]["configKey"], "claudeCode")
-        self.assertEqual(manifests["opencode"]["settingsSchema"]["configKey"], "openCode")
+
+    def test_an_agent_of_a_native_connection_is_made_in_agent_providers(self):
+        for asked, kind in (("opencode-cli", "opencode"), ("agy", "antigravity"), ("codex", "codex"), ("letta", "letta")):
+            out = server._handle_agent_create({"platform": asked, "name": "Sam"})
+            self.assertEqual((out["_status"], out["code"], out["providerKind"]), (409, "use_agent_providers", kind))
+            self.assertIn("Agent Providers", out["error"])
 
     def test_creation_schemas_match_provider_native_id_and_custom_directory_behavior(self):
         manifests = {row["id"]: row for row in server._get_provider_registry().manifests()}
@@ -47,7 +53,7 @@ class ProviderSdkRuntimeTests(unittest.TestCase):
             row["id"]: row for row in manifests["openclaw"]["creationSchema"]["fields"]
         }
         self.assertNotIn("id", openclaw_fields)
-        for provider_id in ("claude-code", "opencode", "antigravity"):
+        for provider_id in ("claude-code",):
             fields = {
                 row["id"]: row for row in manifests[provider_id]["creationSchema"]["fields"]
             }
@@ -276,13 +282,13 @@ class ProviderSdkRuntimeTests(unittest.TestCase):
             )
 
     def test_active_session_flags_and_iso_timestamp_normalization(self):
-        server._save_provider_active_session("opencode", "main", "session-b", source="test")
-        server._save_provider_history("opencode", "main", [
+        server._save_provider_active_session("globex", "main", "session-b", source="test")
+        server._save_provider_history("globex", "main", [
             {"role": "assistant", "text": "old", "ts": "2026-06-24T03:58:00.194Z", "sessionId": "session-a"},
             {"role": "assistant", "text": "active", "ts": 1770000000000, "sessionId": "session-b"},
         ])
         with mock.patch.object(server, "get_roster", return_value=[]):
-            messages = server.get_provider_agent_messages("opencode", "main")
+            messages = server.get_provider_agent_messages("globex", "main")
         self.assertIsInstance(messages[0]["epochMs"], int)
         self.assertFalse(messages[0]["activeSession"])
         self.assertTrue(messages[1]["activeSession"])
@@ -293,7 +299,7 @@ class ProviderSdkRuntimeTests(unittest.TestCase):
             "runId": "run-1",
             "agentId": "agent-1",
             "agentName": "Agent One",
-            "providerKind": "opencode",
+            "providerKind": "globex",
             "profile": "main",
             "sessionId": "session-1",
             "sessionTitle": "Session One",
@@ -305,19 +311,19 @@ class ProviderSdkRuntimeTests(unittest.TestCase):
         second = server._provider_progress_snapshot({"reply": "hello", "tools": [{"id": "t1", "name": "bash", "status": "done", "result": "ok"}]}, meta)
         server._save_provider_run_progress(meta, first)
         server._save_provider_run_progress(meta, second)
-        history = server._load_provider_history("opencode", "main")
+        history = server._load_provider_history("globex", "main")
         self.assertEqual(len(history), 1)
         self.assertEqual(history[0]["text"], "hello")
         self.assertEqual(history[0]["ephemeral"], "provider-progress")
         server._save_provider_run_progress(meta, second, terminal=True)
-        history = server._load_provider_history("opencode", "main")
+        history = server._load_provider_history("globex", "main")
         self.assertEqual(len(history), 1)
         self.assertIsNone(history[0]["ephemeral"])
         self.assertEqual(history[0]["tools"][0]["result"], "ok")
 
     def test_run_events_are_retained_and_ordered(self):
         meta = {
-            "runId": "run-2", "agentId": "agent-2", "providerKind": "opencode", "profile": "main",
+            "runId": "run-2", "agentId": "agent-2", "providerKind": "globex", "profile": "main",
             "condition": threading.Condition(), "events": [], "nextEventId": 1,
         }
         server._provider_run_emit(meta, "run.started", {})
@@ -328,7 +334,7 @@ class ProviderSdkRuntimeTests(unittest.TestCase):
 
     def test_registered_session_list_preserves_native_updated_timestamp(self):
         agent_ref = {
-            "providerKind": "opencode",
+            "providerKind": "globex",
             "profile": "main",
             "record": {"capabilities": {"sessions": True, "sessionDelete": True}},
         }
@@ -338,7 +344,7 @@ class ProviderSdkRuntimeTests(unittest.TestCase):
                 "id": "ses-active",
                 "title": "Active session",
                 "updated": 1786052772650,
-                "directory": "/data/opencode-main",
+                "directory": "/data/work",
             }],
         }
         registry = mock.Mock()

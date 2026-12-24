@@ -61,7 +61,7 @@
   }
 
   // unify (0.12): with the layer mounted (window.voPL) EVERY agent chats in the copied window: OpenClaw and Hermes, and
-  // the office's own providers (Claude Code, OpenCode, Antigravity, a Hermes API server, extensions) as the
+  // the office's own providers (Claude Code, a Hermes API server, extensions) as the
   // layer's kind `office`. This file then only routes: the Chat button, the dock and phone bar, "+", desk menus, the
   // roster, notifications, Office Life and ?chatAgents go to voPL; no office window is restored, filled or shown, and the
   // windows 0.9-0.12 saved move over once (migrateSavedChats). A layer that is not running (no Node.js, or it failed

@@ -53,9 +53,11 @@ export async function workspace(p, root) {
   if (!key || /[\s\0]/.test(key)) throw fail('bad_credentials', 'Enter your Anthropic Console API key.');
   if (!root || !/^[1-9]\d*$/.test(id)) throw fail('no_storage', 'No private storage is available for Claude Code.');
   const access = ['read', 'edit'].includes(config.access) ? config.access : 'chat';
-  const home = path.join(root, 'claude-code', id), work = path.join(home, 'workspace');
+  const home = path.join(root, 'claude-code', id), work = path.join(home, 'workspace'), files = path.join(home, 'files');
   const folder = access !== 'chat' && String(config.folder || '').trim();
   await fs.mkdir(work, { recursive: true, mode: 0o700 });
+  // (files sent in a chat are put here, never into the person's project)
+  if (access !== 'chat') await fs.mkdir(files, { recursive: true, mode: 0o700 });
   let cwd = await fs.realpath(work);
   if (folder) {
     const invalid = fail('bad_workspace', 'Choose a dedicated project folder.', 'Use an existing absolute path accessible to the office, outside office data. Leave it blank for a private workspace.');
@@ -73,18 +75,20 @@ export async function workspace(p, root) {
   const env = { HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, 'config'), ANTHROPIC_API_KEY: key,
     PATH: process.env.PATH || '', LANG: 'C.UTF-8', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', DISABLE_AUTOUPDATER: '1' };
-  return { cwd, env, access, tools, privateFolder: !folder };
+  return { cwd, env, access, tools, privateFolder: !folder, inbox: access === 'chat' ? null : await fs.realpath(files) };
 }
 
-// An allowlist, not a shell. Decline paths outside the selected project, including symlink escapes and nested
-// configuration. Only existing files, or a new file directly under a real directory, can be approved.
+// What may be put before the person at all: an allowlist, not a shell. File tools stay in the selected project (and, to read, among
+// the files sent in a chat): no path outside it, no symlink escape, no nested configuration; only existing files, or a new file
+// directly under a real directory. Commands are never offered: they run with the office's own rights, next to its secrets.
 export async function eligible(w, name, input) {
   if (!w.tools.includes(name) || !input || typeof input !== 'object') return false;
   const search = name === 'Glob' || name === 'Grep';
   const dest = search ? (input.path || '.') : input.file_path;
   if (typeof dest !== 'string' || !dest || dest.startsWith('~') || dest.includes('\0')) return false;
   const target = path.resolve(w.cwd, dest);
-  const inside = f => within(w.cwd, f) && !path.relative(w.cwd, f).split(path.sep).some(s => s.startsWith('.'));
+  const under = (root, f) => within(root, f) && !path.relative(root, f).split(path.sep).some(s => s.startsWith('.'));
+  const inside = f => under(w.cwd, f) || (!!w.inbox && ['Read', 'Glob', 'Grep'].includes(name) && under(w.inbox, f));
   if (!inside(target)) return false;
   if (search && [input.pattern, input.glob].some(v => typeof v === 'string' && (v.includes('..') || v.startsWith('/') || v.includes('\\') && name === 'Glob'))) return false;
   try {
@@ -97,7 +101,7 @@ export async function eligible(w, name, input) {
 }
 
 export function options(w, abortController) {
-  return { cwd: w.cwd, env: w.env, abortController, settingSources: [], strictMcpConfig: true, mcpServers: {},
+  return { cwd: w.cwd, env: w.env, abortController, ...(w.inbox ? { additionalDirectories: [w.inbox] } : {}), settingSources: [], strictMcpConfig: true, mcpServers: {},
     tools: w.tools, permissionMode: 'default', includePartialMessages: true, maxTurns: 25,
     permissionPrompts: w.tools.length ? 'host' : 'none', settings: { permissions: { ask: w.tools } },
     extraArgs: { 'disable-slash-commands': null } };
@@ -131,7 +135,10 @@ export function modelsOf(init, catalog) {
   return { default: models.find(m => m.isDefault)?.id || models[0].id, models };
 }
 
-// The office supplies only previously confirmed attachments belonging to this account. Do not expose file paths.
+// The office supplies only previously confirmed attachments belonging to this account. Do not expose their paths in the office.
+// Pictures, PDFs and texts go with the message. With file access anything else is put into the connection's own files folder,
+// where Claude Code can read it.
+const OPENS = /^(text\/|image\/(png|jpeg|gif|webp)$|application\/(pdf|json|xml)$)/;
 export async function blocksOf(p,work) {
   const blocks = [];
   let bytes = 0;
@@ -140,20 +147,20 @@ export async function blocksOf(p,work) {
     const mime = file.mime;
     const image = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(mime);
     const pdf = mime === 'application/pdf';
-    const canCopy=p.canStageFiles===true && work?.access==='edit';
+    const canCopy=p.canStageFiles===true && !!work?.inbox;
     if (!image && !pdf && !/^text\/|^application\/(json|xml)$/.test(mime)) {
       if (canCopy) { copies.push(file); continue; }
-      throw fail('unsupported_file', 'This format needs an editable Claude Code workspace. Only images, PDF and plain text are native.');
+      throw fail('unsupported_file', 'With chat only, Claude Code takes pictures, PDFs and texts, not ' + (file.name || 'this file') + '. Give the connection file access to send any file. Nothing was sent.');
     }
     const size = (await fs.stat(file.path)).size;
     if (!size || bytes+size > 12 * 1024 * 1024 || (image && size > 5 * 1024 * 1024) || (!image && !pdf && size > 250000)) {
       if (canCopy) { copies.push(file); continue; }
-      throw fail('attachment_size', 'Use up to 12 MB total, 5 MB per image and 250 KB per text file, or an editable workspace.');
+      throw fail('attachment_size', 'With chat only, a message takes 12 MB in all, 5 MB for each picture and 250 KB for each text. Give the connection file access to send more. Nothing was sent.');
     }
     const data = await nativeBytes({...file,size},12*1024*1024);
     if (!image && !pdf && (!data.equals(Buffer.from(data.toString('utf8'))) || data.includes(0))) {
       if (canCopy) { copies.push(file); continue; }
-      throw fail('unsupported_file','This text file contains binary data. Use an editable workspace to preserve the original.');
+      throw fail('unsupported_file','This text file contains binary data. Give the connection file access to send the original. Nothing was sent.');
     }
     bytes+=size;
     blocks.push(image || pdf ? { type: image ? 'image' : 'document', source: { type: 'base64', media_type: mime, data: data.toString('base64') } }
@@ -161,11 +168,14 @@ export async function blocksOf(p,work) {
   }
   if (copies.length) {
     // This SDK runs here. Check the very same read policy as the agent's tool, not just file existence.
-    const entries=await stageFiles({root:work.cwd,files:copies,
-      prove:async ({path:relative,secret})=>await eligible(work,'Read',{file_path:relative}) &&
-        (await fs.readFile(path.join(work.cwd,relative),'utf8'))===secret,
-      verify:async ({entries})=>(await Promise.all(entries.map(e=>eligible(work,'Read',{file_path:e.path})))).every(Boolean)});
-    blocks.push({type:'text',text:fileNote(entries)});
+    const there=relative=>path.join(work.inbox,relative);
+    const entries=await stageFiles({root:work.inbox,files:copies,
+      prove:async ({path:relative,secret})=>await eligible(work,'Read',{file_path:there(relative)}) &&
+        (await fs.readFile(there(relative),'utf8'))===secret,
+      verify:async ({entries})=>(await Promise.all(entries.map(e=>eligible(work,'Read',{file_path:there(e.path)})))).every(Boolean)});
+    // (its Read tool opens texts, pictures, PDFs and notebooks, nothing else)
+    const closed=copies.some(f=>!OPENS.test(f.mime) && !/\.ipynb$/i.test(f.name || ''));
+    blocks.push({type:'text',text:fileNote(entries.map(e=>({...e,path:there(e.path)})))+(closed?'\nYou have no commands here, so you cannot open archives, office documents, sound or video. Say so where it matters.':'')});
   }
   if (p.input) blocks.push({ type: 'text', text: p.input });
   return blocks;

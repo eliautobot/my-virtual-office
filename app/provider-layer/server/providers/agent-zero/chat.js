@@ -127,7 +127,31 @@ export class ZeroChat {
 
   models(p) { return native.models(this.link,p); }
   patchSession(p) { return native.patchSession(this.link,p); }
-  stop(p) { return native.stop(this,p); }
+  /** Its public API stops a run only by ending its context (api_terminate_chat). That is done to a context the office made
+   *  for itself (group: a group chat, whose next turn tells the whole story again), never to one a person has. */
+  async stop(p) {
+    if (native.enhanced(this.link) || p.group !== true) return native.stop(this,p);
+    const run = this.runs.get(p.runId);
+    if (!run?.started || run.answered) throw fail('stale', 'This run is no longer active.');
+    if (!run.key) throw fail('forbidden', 'Agent Zero cannot be stopped while it writes its first answer in a chat.');
+    await this.terminate(run.key);
+    this.end(run, { status: 'stopped' });
+    return { aborted: true };
+  }
+  async deleteSession({ sessionKey: key, group }) {
+    if (group !== true) throw fail('unsupported', 'Delete Agent Zero chats in Agent Zero.');
+    await this.terminate(key);
+    return { ok: true, deleted: true };
+  }
+  async terminate(key) {
+    if (!validContext(key)) throw missing();
+    try { await this.link.request('/api_terminate_chat', { method: 'POST', body: { context_id: key }, timeoutMs: 12000, signal: this.controller.signal }); }
+    catch (err) {
+      if (err?.status === 404) throw missing();
+      if (err?.status === 401 || err?.status === 403) throw fail('forbidden', refusal(err));
+      throw unavailable();
+    }
+  }
 
   async sessions({ sessionKey: key }) {
     if (native.enhanced(this.link)) {

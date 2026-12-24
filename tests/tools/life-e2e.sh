@@ -4,7 +4,7 @@
 #   tests/tools/life-e2e.sh start|stop|status|restart-server
 # Layout (ROOT, default /tmp/vo8096-l10):
 #   home/            HOME of the server (fake ~/.openclaw/openclaw.json: agents main + ops, gateway token test-token)
-#   data/            VO_STATUS_DIR (vo-config.json with Office life on; Codex/Claude Code/OpenCode/Antigravity off)
+#   data/            VO_STATUS_DIR (vo-config.json with Office life on; Claude Code off)
 #   lab/             lab Hermes copy (tests/tools/lab-hermes.sh; a = token sign-in, its stub model logs every LLM call)
 #   env              shell lines for the test scripts (VO_URL, GW_CTL, LAB, ports)
 # Ports (loopback only): office LIFE_PORT 18396 (+1 ws), fake gateway control LIFE_GW_CTL 18398 (gateway ws ephemeral,
@@ -75,8 +75,8 @@ JSON
     rm -f "$ROOT/home/.local/bin/hermes"
   fi
   [ -f "$ROOT/data/vo-config.json" ] || cat > "$ROOT/data/vo-config.json" <<'JSON'
-{"codex": {"enabled": false}, "claudeCode": {"enabled": false}, "openCode": {"enabled": false},
- "antigravity": {"enabled": false}, "hermes": {"enabled": true},
+{"codex": {"enabled": false}, "claudeCode": {"enabled": false},
+ "hermes": {"enabled": true},
  "officeLife": {"enabled": true}}
 JSON
   # every listening socket on 127.0.0.1 (the server binds 0.0.0.0 by design)

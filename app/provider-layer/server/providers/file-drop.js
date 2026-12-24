@@ -4,6 +4,7 @@
 import fs from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { randomBytes, createHash } from 'node:crypto';
+import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 
@@ -125,6 +126,33 @@ export async function stageFiles({root,files,prove,verify}) {
       } catch { /* Never follow a replaced folder or remove files we did not create. */ }
     }
   }
+}
+
+// The same drop for a provider whose own API writes files into its folder: no folder has to be shared with the office.
+// write({ path, size, stream }) sends one file and returns where it is there; the bytes are hashed on their way.
+export async function uploadFiles({files,write}) {
+  if (!files.length) return [];
+  const folder='MVO-files-'+nonce(), entries=[];
+  await write({path:folder+'/.gitignore',size:2,stream:()=>Readable.from([Buffer.from('*\n')])});
+  for (const f of files) {
+    if (!Number.isSafeInteger(f.size) || f.size<0) throw invalid();
+    const name=dropName(f), hash=createHash('sha256');
+    let input;
+    try {
+      input=await fs.open(f.path,constants.O_RDONLY | constants.O_NOFOLLOW);
+      const st=await input.stat();
+      if (!st.isFile() || st.size!==f.size) throw invalid();
+    } catch { await input?.close(); throw invalid(); }
+    try {
+      const path=await write({path:folder+'/'+name,size:f.size,stream:()=>Readable.from((async function* () {
+        if (f.size) for await (const chunk of input.createReadStream({end:f.size-1,autoClose:false})) { hash.update(chunk); yield chunk; }
+      })())});
+      const sha256=hash.digest('hex');
+      if (!matches(f,sha256)) throw invalid();
+      entries.push({name,path,size:f.size,sha256});
+    } finally { await input.close().catch(()=>{}); }
+  }
+  return entries;
 }
 
 // Only trusted installation paths may be considered; never accept a destination from chat,

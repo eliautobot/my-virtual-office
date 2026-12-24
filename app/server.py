@@ -56,6 +56,9 @@ import provider_layer_life
 import provider_layer_turns
 import provider_layer_gateway
 import office_life.routes as office_life_routes
+import office_org
+import office_org.routes as office_org_routes
+import office_org.turns as office_org_turns
 from agent_pc import AgentPCError, AgentPCStore
 from layout_library import LayoutLibrary, LayoutValidationError
 from openclaw_device import OpenClawDevice, pairing_status
@@ -71,7 +74,7 @@ except Exception:
     yaml = None
 
 GATEWAY_PROTOCOL_VERSION = 4
-VO_VERSION = "0.22.0"
+VO_VERSION = "0.23.0"
 
 
 def _pl_layer_chat(agent):
@@ -602,20 +605,10 @@ def _build_vo_config(cfg):
     hermes_cfg = cfg.get("hermes") or {}
     hermes_platform_token = _env_or("VO_HERMES_PLATFORM_TOKEN", hermes_cfg.get("platformToken", ""))
     claude_code_cfg = cfg.get("claudeCode") or cfg.get("claude_code") or {}
-    opencode_cfg = cfg.get("openCode") or cfg.get("opencode") or {}
-    antigravity_cfg = cfg.get("antigravity") or {}
 
     claude_code_workspace_root = _env_or(
         "VO_CLAUDE_CODE_WORKSPACE_ROOT",
         claude_code_cfg.get("workspaceRoot", os.path.join(_env_or("VO_STATUS_DIR", presence.get("statusDir", "/data")), "claude-code-agents")),
-    )
-    opencode_workspace_root = _env_or(
-        "VO_OPENCODE_WORKSPACE_ROOT",
-        opencode_cfg.get("workspaceRoot", os.path.join(_env_or("VO_STATUS_DIR", presence.get("statusDir", "/data")), "opencode-agents")),
-    )
-    antigravity_workspace_root = _env_or(
-        "VO_ANTIGRAVITY_WORKSPACE_ROOT",
-        antigravity_cfg.get("workspaceRoot", os.path.join(_env_or("VO_STATUS_DIR", presence.get("statusDir", "/data")), "antigravity-agents")),
     )
 
     hermes_connections = _normalize_hermes_connections(hermes_cfg)
@@ -716,30 +709,6 @@ def _build_vo_config(cfg):
             "registerNativeAgents": str(_env_or("VO_CLAUDE_CODE_REGISTER_NATIVE_AGENTS", claude_code_cfg.get("registerNativeAgents", True))).lower() not in ("0", "false", "no", "off"),
             "followActiveSession": claude_code_cfg.get("followActiveSession", True) is not False,
             "sessionSyncIntervalSec": max(1, min(60, int(claude_code_cfg.get("sessionSyncIntervalSec") or 20))),
-        },
-        "openCode": {
-            "enabled": str(_env_or("VO_OPENCODE_ENABLED", opencode_cfg.get("enabled", False))).lower() not in ("0", "false", "no", "off"),
-            "homePath": _env_or("VO_OPENCODE_CONFIG_DIR", _env_or("VO_OPENCODE_HOME", opencode_cfg.get("homePath", os.path.join(_env_or("VO_STATUS_DIR", presence.get("statusDir", "/data")), "opencode-config")))),
-            "binary": _env_or("VO_OPENCODE_BIN", opencode_cfg.get("binary", "")),
-            "workspaceRoot": opencode_workspace_root,
-            "mainWorkspace": _env_or("VO_OPENCODE_MAIN_WORKSPACE", opencode_cfg.get("mainWorkspace", os.path.join(_env_or("VO_STATUS_DIR", presence.get("statusDir", "/data")), "opencode-main"))),
-            "timeoutSec": int(_env_or("VO_OPENCODE_TIMEOUT_SEC", opencode_cfg.get("timeoutSec", 900))),
-            "model": _env_or("VO_OPENCODE_MODEL", opencode_cfg.get("model", "")),
-            "includeMain": str(_env_or("VO_OPENCODE_INCLUDE_MAIN", opencode_cfg.get("includeMain", True))).lower() not in ("0", "false", "no", "off"),
-            "includeAgents": str(_env_or("VO_OPENCODE_INCLUDE_AGENTS", opencode_cfg.get("includeAgents", True))).lower() not in ("0", "false", "no", "off"),
-            "registerAgents": str(_env_or("VO_OPENCODE_REGISTER_AGENTS", opencode_cfg.get("registerAgents", True))).lower() not in ("0", "false", "no", "off"),
-            "followActiveSession": opencode_cfg.get("followActiveSession", True) is not False,
-            "sessionSyncIntervalSec": max(1, min(60, int(opencode_cfg.get("sessionSyncIntervalSec") or 20))),
-        },
-        "antigravity": {
-            "enabled": str(_env_or("VO_ANTIGRAVITY_ENABLED", antigravity_cfg.get("enabled", False))).lower() not in ("0", "false", "no", "off"),
-            "homePath": _env_or("VO_ANTIGRAVITY_HOME", antigravity_cfg.get("homePath", os.path.join(_env_or("VO_STATUS_DIR", presence.get("statusDir", "/data")), "antigravity-config"))),
-            "binary": _env_or("VO_ANTIGRAVITY_BIN", antigravity_cfg.get("binary", "")),
-            "workspaceRoot": antigravity_workspace_root,
-            "timeoutSec": int(_env_or("VO_ANTIGRAVITY_TIMEOUT_SEC", antigravity_cfg.get("timeoutSec", 600))),
-            "printTimeout": _env_or("VO_ANTIGRAVITY_PRINT_TIMEOUT", antigravity_cfg.get("printTimeout", "5m")),
-            "model": _env_or("VO_ANTIGRAVITY_MODEL", antigravity_cfg.get("model", "")),
-            "sandbox": _env_or("VO_ANTIGRAVITY_SANDBOX", antigravity_cfg.get("sandbox", "")),
         },
     }
 
@@ -9626,10 +9595,8 @@ def _chat_sessions_list_registered_provider(agent_ref, limit=40):
             "sessionKey": row.get("sessionKey") or f"{kind}:{profile}:{session_id}",
             "title": row.get("title") or row.get("name") or f"{kind.title()} session {index + 1}",
             "preview": row.get("preview") or row.get("summary") or "",
-            # Provider CLIs use several wire names here. OpenCode emits the
-            # native millisecond timestamp as `updated`; without preserving it
-            # the active-session follower cannot notice turns created outside
-            # Virtual Office when the session id itself stays the same.
+            # Providers use several names for the time here; without it the active-session follower cannot
+            # notice turns made outside Virtual Office when the session id itself stays the same.
             "updatedAt": row.get("updatedAt") or row.get("updated_at") or row.get("updated") or row.get("time"),
             "kind": row.get("kind") or "chat",
             "active": bool(row.get("active")),
@@ -9835,6 +9802,13 @@ def handle_chat_session_create(agent_id, body=None):
     }, 200
 
 
+def _deleted_status(outcome):
+    """The status for a provider's answer to a delete. 404: it has no such chat (any more), so there is nothing left to delete."""
+    if not isinstance(outcome, dict):
+        return 502
+    return 200 if outcome.get("ok") else 404 if outcome.get("code") == "not_found" else 502
+
+
 def handle_chat_session_delete(agent_id, session_id, body=None):
     agent_ref = _chat_sessions_agent(agent_id)
     if not agent_ref:
@@ -9850,17 +9824,17 @@ def handle_chat_session_delete(agent_id, session_id, body=None):
                 _save_hermes_state(profile, {"messages": [], "sessionId": ""})
             if isinstance(outcome, dict) and outcome.get("ok"):
                 _delete_chat_session_mirror(kind, profile, session_id)
-            return outcome, 200 if isinstance(outcome, dict) and outcome.get("ok") else 502
+            return outcome, _deleted_status(outcome)
         try:
             outcome = _hermes_api_client_for_profile(agent_ref.get("record") or profile).delete_session(session_id)
             outcome["ok"] = bool(outcome.get("deleted", True))
         except Exception as exc:
-            outcome = {"ok": False, "error": str(exc)}
+            outcome = {"ok": False, "error": str(exc), **({"code": "not_found"} if getattr(exc, "code", None) == 404 else {})}
         if outcome.get("ok") and _get_hermes_session_id(profile) == session_id:
             _save_hermes_state(profile, {"messages": [], "sessionId": ""})
         if outcome.get("ok"):
             _delete_chat_session_mirror(kind, profile, session_id)
-        return outcome, 200 if outcome.get("ok") else 502
+        return outcome, _deleted_status(outcome)
     if kind in ("claude-code", "claudecode", "claude"):
         path = _claude_code_find_session_file(session_id)
         if not path:
@@ -9889,7 +9863,7 @@ def handle_chat_session_delete(agent_id, session_id, body=None):
     if not capabilities.get("sessionDelete"):
         return {"ok": False, "error": f"{kind} does not support session deletion"}, 405
     outcome = _get_provider_registry().invoke(kind, "delete_session", profile, session_id)
-    return outcome, 200 if isinstance(outcome, dict) and outcome.get("ok") else 502
+    return outcome, _deleted_status(outcome)
 
 
 def handle_chat_session_switch(agent_id, session_id, body=None):
@@ -11819,6 +11793,20 @@ def _handle_claude_code_agent_create(body, name):
     }
 
 
+# (agents only Agent Providers makes or finds: where a person who asks for one here has to go)
+_MADE_IN_AGENT_PROVIDERS = {
+    "agent-zero": "Connect Agent Zero in Agent Providers to add its desks.",
+    "letta": "Connect Letta in Agent Providers to add its desks.",
+    "paperclip": "Connect Paperclip in Agent Providers to add its desks.",
+    "nanobot": "Connect a nanobot gateway in Agent Providers to add its desk.",
+    "mausbot": "Add a bot in Agent Providers on your MausBot connection.",
+    # (a Codex agent is a Codex project, made where Codex's connection is: Agent Providers -> Codex -> Agents)
+    "codex": "Codex agents are Codex projects: add one in Agent Providers, on its Codex connection's Agents tab.",
+    "opencode": "OpenCode's agents are made in OpenCode: connect its server in Agent Providers and they come by themselves.",
+    "antigravity": "Connect Antigravity in Agent Providers: each connection is one agent with its project folder.",
+}
+
+
 def _handle_agent_create(body):
     """Create an agent through the selected provider manifest."""
     name = str(body.get("name") or "").strip()
@@ -11848,23 +11836,7 @@ def _handle_agent_create(body):
     if provider_id == "openclaw":
         _hp_require_full("openclaw")
     if provider_id in provider_layer_ids.LAYER_ONLY_KINDS:
-        if provider_id == "agent-zero":
-            return {"error": "Connect Agent Zero in Agent Providers to add its desks.",
-                    "code": "use_agent_providers", "providerKind": provider_id, "_status": 409}
-        if provider_id == "letta":
-            return {"error": "Connect Letta in Agent Providers to add its desks.",
-                    "code": "use_agent_providers", "providerKind": provider_id, "_status": 409}
-        if provider_id == "paperclip":
-            return {"error": "Connect Paperclip in Agent Providers to add its desks.",
-                    "code": "use_agent_providers", "providerKind": provider_id, "_status": 409}
-        if provider_id == "nanobot":
-            return {"error": "Connect a nanobot gateway in Agent Providers to add its desk.",
-                    "code": "use_agent_providers", "providerKind": provider_id, "_status": 409}
-        if provider_id == "mausbot":
-            return {"error": "Add a bot in Agent Providers on your MausBot connection.",
-                    "code": "use_agent_providers", "providerKind": provider_id, "_status": 409}
-        # (a Codex agent is a Codex project, made where Codex's connection is: Agent Providers -> Codex -> Agents)
-        return {"error": "Codex agents are Codex projects: add one in Agent Providers, on its Codex connection's Agents tab.",
+        return {"error": _MADE_IN_AGENT_PROVIDERS.get(provider_id, "Connect it in Agent Providers to add its agents."),
                 "code": "use_agent_providers", "providerKind": provider_id, "_status": 409}
     manifest = _get_provider_registry().manifest(provider_id)
     if not manifest:
@@ -11918,7 +11890,7 @@ def _handle_agent_create(body):
 def _created_agent_status_key(provider_id, response):
     """The key the office's roster gives a just-created agent (/api/agents statusKey, the office's agent id), so the
     page names it (and the desk picked for it) the way every later roster read does. Providers whose roster key is
-    not their agentId (OpenCode, Antigravity: "kind:profile" for "kind-profile") are found by profile. None when the
+    not their agentId ("kind:profile" for "kind-profile") are found by profile. None when the
     roster does not list it yet."""
     ids = {str(x) for x in (response.get("statusKey"), response.get("agentId")) if x}
     native = {str(x) for x in (response.get("profile"), response.get("providerAgentId")) if x}
@@ -12905,7 +12877,7 @@ def _handle_meeting_history_delete(meet_id):
 # The package never imports server.py; these read office state and write only the
 # office's own files (meetings history, project-scores games). Zero inference.
 _LIFE_ROSTER_TTL_SEC = 10.0
-_life_roster_cache = {"at": 0.0, "rows": None, "source": None}
+_life_roster_cache = {"at": 0.0, "rows": None, "source": None, "layout": None}
 _life_roster_lock = threading.Lock()
 
 
@@ -12923,20 +12895,26 @@ def _life_roster_rows():
     """The visible roster (what /agents-list shows after the demo limit), cached 10 s:
     ``[{key, agentId, name, providerKind, createdAt, ...}]``. Read again at once when the discovered roster was
     replaced (the background rediscovery after a start, an agent added or removed, the provider layer's agents
-    changed): Office Life drops events of agents it does not see, so an agent that just joined would lose its first
+    changed) or the saved layout was (a new name or role: an invitation tells the agent its role): Office Life drops events of agents it does not see, so an agent that just joined would lose its first
     ones (the needs-you sign of an approval it asks for right away)."""
     now = time.time()
+    try:
+        info = os.stat(os.path.join(STATUS_DIR, OFFICE_CONFIG_FILE_NAME))
+        layout = (info.st_mtime_ns, info.st_size, info.st_ino)
+    except OSError:
+        layout = None
     with _life_roster_lock:
         cached = _life_roster_cache["rows"]
         if (cached is not None and now - _life_roster_cache["at"] < _LIFE_ROSTER_TTL_SEC and _discovered_at != 0
-                and _life_roster_cache.get("source") is _discovered_roster):
+                and _life_roster_cache.get("source") is _discovered_roster and _life_roster_cache.get("layout") == layout):
             return [dict(row) for row in cached]
     overrides = {}
     try:
         with open(os.path.join(STATUS_DIR, OFFICE_CONFIG_FILE_NAME), "r", encoding="utf-8") as handle:
             for item in (json.load(handle) or {}).get("agents", []) or []:
-                if isinstance(item, dict) and item.get("id"):
-                    overrides[item["id"]] = item
+                for name in (item.get("statusKey"), item.get("id")) if isinstance(item, dict) else ():
+                    if name:
+                        overrides.setdefault(name, item)
     except (OSError, ValueError, AttributeError):
         pass
     try:
@@ -12944,7 +12922,7 @@ def _life_roster_rows():
         source = _discovered_roster   # (the discovered roster this copy follows: a replaced one is read again)
     except Exception:
         return [dict(row) for row in (_life_roster_cache["rows"] or [])] if _life_roster_cache["rows"] else None
-    rows = []
+    rows, can = [], provider_layer_ids.abilities()
     for agent in roster:
         key = agent.get("statusKey") or agent.get("id")
         if not key:
@@ -12954,11 +12932,14 @@ def _life_roster_rows():
             "key": key,
             "agentId": agent.get("id"),
             "name": override.get("name") or agent.get("name") or key,
+            "role": override.get("role") or agent.get("role") or "",
+            "emoji": override.get("emoji") or agent.get("emoji") or "",
             "providerKind": agent.get("providerKind", "openclaw"),
             "available": bool(agent.get("available", True)),
             "apiAvailable": bool(agent.get("apiAvailable")),
             "connectionModes": agent.get("connectionModes") if isinstance(agent.get("connectionModes"), list) else [],
             "capabilities": agent.get("capabilities") if isinstance(agent.get("capabilities"), dict) else {},
+            "caps": can.get(provider_layer_ids.known_as(key, agent.get("id"), look=False)) if can else None,   # (what it can do in a group chat)
             "createdAt": agent.get("createdAt"),
         })
     rows = _apply_agent_limit_balanced(rows)
@@ -12966,6 +12947,7 @@ def _life_roster_rows():
         _life_roster_cache["rows"] = rows
         _life_roster_cache["at"] = now
         _life_roster_cache["source"] = source
+        _life_roster_cache["layout"] = layout
     return [dict(row) for row in rows]
 
 
@@ -13059,6 +13041,101 @@ def _life_start():
         )
     except Exception as exc:
         print(f"[office-life] not started: {type(exc).__name__}: {exc}")
+
+
+# ── Organization layer (office_org): branches, conversations and jobs of agents from any provider ──
+# The package never imports server.py; these read the office's own state and give an agent its turn.
+_ORG_PLACES = {"key": None, "branches": [], "home": {}}
+_ORG_PLACES_LOCK = threading.Lock()
+_ORG_CHATS = None
+_ORG_RUNS = {}       # the provider's run id -> the event that asks this turn to stop
+
+
+ORG_PLACES_TEXT = "Sign in with the office passcode to change who is in which branch: the company's rules go by it."
+
+
+def _org_read_places(data):
+    """``(branches, {agent key: branch id})`` of a layout. Agents without a branch, or in one that is not there, are left out."""
+    rows = [row for row in data.get("branches") or [] if isinstance(row, dict) and row.get("id") and row["id"] != "UNASSIGNED"]
+    branches = [{"id": str(row["id"]), "name": str(row.get("name") or row["id"]), "emoji": str(row.get("emoji") or ""),
+                 "color": str(row.get("color") or "")} for row in rows]
+    known = {row["id"] for row in branches}
+    home = {}
+    for row in data.get("agents") or []:
+        if isinstance(row, dict) and str(row.get("branch") or "") in known:
+            for name in (row.get("statusKey"), row.get("id")):
+                if name:
+                    home[str(name)] = str(row["branch"])
+    return branches, home
+
+
+def _org_places():
+    """``(branches, {agent status key: branch id})`` of the saved layout, else of the bundled one; read again when it changed."""
+    for path in (os.path.join(STATUS_DIR, OFFICE_CONFIG_FILE_NAME), os.path.join(APP_DIR, "default-office-config.json")):
+        try:
+            info = os.stat(path)
+        except OSError:
+            continue
+        key = (path, info.st_mtime_ns, info.st_size, info.st_ino)
+        with _ORG_PLACES_LOCK:
+            if _ORG_PLACES["key"] == key:
+                return _ORG_PLACES["branches"], _ORG_PLACES["home"]
+        with open(path, "r", encoding="utf-8") as handle:
+            branches, home = _org_read_places(json.load(handle))
+        with _ORG_PLACES_LOCK:
+            _ORG_PLACES.update(key=key, branches=branches, home=home)
+        return branches, home
+    return [], {}
+
+
+def _org_office_id(agent_key):
+    row = next((row for row in _life_roster_rows() or [] if row["key"] == agent_key), None)
+    return provider_layer_ids.known_as(agent_key, (row or {}).get("agentId"))
+
+
+def _org_agent_turn(agent_key, text, timeout=600.0, label="Company", on_event=None, **private):
+    """One turn of any agent of the office. While it runs, _org_interrupt can ask for its stop. ``private``: the chat behind a
+    group chat (provider_layer_turns.run_turn)."""
+    stop, runs = threading.Event(), []
+
+    def seen(event):
+        if event.get("type") == "run.accepted":
+            runs.append(str(event["runId"]))
+            _ORG_RUNS[runs[-1]] = stop
+        if on_event is not None:
+            on_event(event)
+    try:
+        return provider_layer_turns.run_turn(PROVIDER_LAYER, _org_office_id(agent_key), text, timeout=timeout, label=label,
+                                             chats=_ORG_CHATS, on_event=seen, stopped=stop.is_set, **private)
+    finally:
+        for run in runs:
+            _ORG_RUNS.pop(run, None)
+
+
+def _org_interrupt(run_id):
+    """Ask a turn under way to stop; whether there is one. How it ended is what _org_agent_turn answers."""
+    stop = _ORG_RUNS.get(str(run_id))
+    if stop is not None:
+        stop.set()
+    return stop is not None
+
+
+def _org_start():
+    """Boot the organization layer (after Office life, which shows its events). A failure never stops the office."""
+    global _ORG_CHATS
+    path = os.path.join(STATUS_DIR, "organization", "turn-chats.json")
+    _ORG_CHATS = provider_layer_turns.Chats(lambda: _read_json_state(path, default={}),
+                                            lambda rows: _write_json_atomic(path, rows, mode=0o600))
+    try:
+        office_org.start(
+            data_dir=STATUS_DIR, roster_rows=_life_roster_rows, branches=lambda: _org_places()[0],
+            branch_of=lambda agent_key: _org_places()[1].get(agent_key), presence=_life_presence, agent_turn=_org_agent_turn,
+            interrupt=_org_interrupt, private_chats=lambda: _ORG_CHATS.names(),
+            forget_chats=lambda name: provider_layer_turns.forget(PROVIDER_LAYER, _ORG_CHATS, name), publish_life=office_life.CTX.bus.publish,
+            office_name=lambda: (VO_CONFIG.get("office") or {}).get("name") or "", office_version=lambda: VO_VERSION,
+        )
+    except Exception as exc:
+        print(f"[organization] not started: {type(exc).__name__}: {exc}")
 
 
 ##############################################################################
@@ -16585,7 +16662,7 @@ def _rekey_provider_session_history(provider_kind, profile, source_session_id, t
     current = _load_provider_active_session(provider_kind, profile)
     source_is_current = str(current.get("sessionId") or "") == source_session_id
     target_is_current = str(current.get("sessionId") or "") == target_session_id
-    # (the native id may already have a transcript, e.g. Antigravity's one conversation or a provider that resumed: the
+    # (the native id may already have a transcript, e.g. a provider that resumed: the
     # lazy chat's messages go after it, never over it; and when it is the active session its file gets them too, as
     # every later read of it comes from there)
     existing = _load_provider_session_history(provider_kind, profile, target_session_id)
@@ -16612,7 +16689,6 @@ def _provider_config_key(provider_kind):
         "claude-code": "claudeCode",
         "claudecode": "claudeCode",
         "claude": "claudeCode",
-        "opencode": "openCode",
     }.get(str(provider_kind or ""), str(provider_kind or ""))
 
 
@@ -17225,6 +17301,10 @@ def _agent_chat_payload(agent_filter=None, max_messages=500, lite=False):
                 result[agent_key] = layer_bubbles.merge(result.get(agent_key) or [], layer_msgs, max_messages)
     if agent_filter:
         result = {key: value for key, value in result.items() if key in agent_filter}
+    for msgs in result.values():             # (as in layer_bubbles.py, for the office's own providers)
+        for msg in msgs:
+            if isinstance(msg, dict) and isinstance(msg.get("text"), str):
+                msg["text"] = office_org_turns.shown(msg["text"])
     # Build project-work map: which agents are currently working on project tasks
     # Primary detection: check each agent's most recently active session key
     # for the "wf-" prefix (workflow sessions created by the project system).
@@ -19037,6 +19117,8 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
             return False
         if path in _PUBLIC_API_PATHS or path in _PUBLIC_PAGES:
             return True
+        if self.command in {"GET", "POST", "DELETE"} and office_org_routes.agent_path(path):
+            return True  # an agent's own key is checked there, and nothing else counts (an agent may be on another computer)
         static_file = _static_file_for_path(path) if self.command in {"GET", "HEAD"} else None
         if static_file and not static_file.endswith(".html"):
             return True  # scripts, styles, fonts and images hold no office data
@@ -19249,6 +19331,22 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
         proto = str(self.headers.get("X-Forwarded-Proto") or "").split(",", 1)[0].strip().lower()
         return proto == "https"
 
+    def _org_needs_person(self, layout=None, agent=None, branch=None):
+        """Whether this request would change who is in which branch and is not a signed-in person's. Branches carry the
+        company's rules (who sees what, what needs an OK), so with a passcode set nobody else moves an agent once the
+        company is in use: not this machine and not the agents' token. Everything else of a layout stays theirs to save."""
+        if not ACCESS_STORE.protected or self._vo_access().via_session or not office_org.in_use():
+            return False
+        branches, home = _org_places()
+        known = {row["id"] for row in branches}
+        if agent is not None:
+            row = _find_agent_record(agent) or {}
+            keys = [key for key in (row.get("statusKey"), row.get("id"), agent) if key]
+            now = next((home[key] for key in keys if key in home), None)
+            return (str(branch) if str(branch or "") in known else None) != now
+        rows, places = _org_read_places(layout)
+        return {row["id"] for row in rows} != known or places != home
+
     def _handle_access_get(self, request_path):
         access = self._vo_access()
         if request_path == "/api/access/status":
@@ -19327,7 +19425,7 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
             wait = ACCESS_STORE.login_blocked(client)
             if wait:
                 return self._send_json({"ok": False, "error": "too_many_attempts", "retryAfter": wait}, 429)
-            if ACCESS_STORE.protected and not access.via_loopback:
+            if ACCESS_STORE.protected:      # (this machine too: agents run here. Forgotten: vo_access.py reset-passcode)
                 current = body.get("current")
                 if not isinstance(current, str) or not ACCESS_STORE.check_passcode(current):
                     ACCESS_STORE.note_login_failure(client)
@@ -19338,7 +19436,7 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
                 return self._send_json({"ok": False, "error": "invalid_passcode", "message": problem}, 400)
             ACCESS_STORE.set_passcode(next_value)
             headers = []
-            if next_value and not access.via_loopback:
+            if next_value:
                 # Keep the person who changed it signed in on this browser.
                 headers.append(("Set-Cookie", vo_access.session_cookie_header(ACCESS_STORE.create_session(), secure=self._vo_is_https())))
             payload = json.dumps({"ok": True, "protected": bool(next_value)}).encode("utf-8")
@@ -19367,6 +19465,8 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
             return agent_providers.chat_dispatch(self, "GET", request_path, query_params)
         if office_life_routes.handles(request_path):
             return office_life_routes.dispatch(self, "GET", request_path, query_params)
+        if office_org_routes.handles(request_path):
+            return office_org_routes.dispatch(self, "GET", request_path, query_params)
         if request_path == "/login":
             return self._serve_static("/login.html", query_params)
         if request_path == "/api/previews":
@@ -21249,6 +21349,9 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
 
     def _route_DELETE(self):
+        parsed_url = urllib.parse.urlsplit(self.path)
+        if office_org_routes.handles(parsed_url.path):
+            return office_org_routes.dispatch(self, "DELETE", parsed_url.path, urllib.parse.parse_qs(parsed_url.query))
         agent_pc_parts = _agent_pc_route_parts(urllib.parse.urlparse(self.path).path)
         if len(agent_pc_parts) == 3 and agent_pc_parts[1] in {"roots", "saved"}:
             result, status = _agent_pc_delete(agent_pc_parts[0], agent_pc_parts[1], agent_pc_parts[2])
@@ -21364,6 +21467,8 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
         if office_life_routes.handles(request_path):
             return office_life_routes.dispatch(self, "POST", request_path,
                                                urllib.parse.parse_qs(parsed_url.query))
+        if office_org_routes.handles(request_path):
+            return office_org_routes.dispatch(self, "POST", request_path, urllib.parse.parse_qs(parsed_url.query))
         agent_pc_parts = _agent_pc_route_parts(request_path)
         if len(agent_pc_parts) == 2 and agent_pc_parts[1] in {"activity", "roots", "saved"}:
             try:
@@ -21590,6 +21695,8 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
                 # (office-config.reset-<time>.json, recoverable) and the default is served.
                 _oc_path = os.path.join(STATUS_DIR, OFFICE_CONFIG_FILE_NAME)
                 with _json_file_lock(_oc_path):
+                    if self._org_needs_person({}):
+                        return self._send_json({"ok": False, "error": "forbidden", "message": ORG_PLACES_TEXT}, 403)
                     if os.path.exists(_oc_path):
                         os.replace(_oc_path, os.path.join(STATUS_DIR, f"office-config.reset-{int(time.time() * 1000)}.json"))
                     _OFFICE_SAVE_LAST.pop(os.path.abspath(_oc_path), None)
@@ -21602,6 +21709,8 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
             _oc_path = os.path.join(STATUS_DIR, OFFICE_CONFIG_FILE_NAME)
             _oc_base, _oc_client, _oc_seq = _office_save_headers(self.headers)
             with _json_file_lock(_oc_path):
+                if self._org_needs_person(body):
+                    return self._send_json({"ok": False, "error": "forbidden", "message": ORG_PLACES_TEXT}, 403)
                 refused = _office_save_check(_oc_path, _oc_base, _oc_client, _oc_seq)
                 if refused is None:
                     _oc_rev = _office_save_write(_oc_path, body, _oc_client, _oc_seq)
@@ -21659,6 +21768,8 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
             agent_key = urllib.parse.unquote(request_path.split("/api/agent-workspace/", 1)[1].strip("/"))
             length = int(self.headers.get('Content-Length', 0))
             body = self._read_json_body(length)
+            if isinstance(body, dict) and "branch" in body and self._org_needs_person(agent=agent_key, branch=body["branch"]):
+                return self._send_json({"ok": False, "error": "forbidden", "message": ORG_PLACES_TEXT}, 403)
             result = _handle_agent_workspace_update(agent_key, body)
             self.send_response(result.get("_status", 200))
             self.send_header("Content-Type", "application/json")
@@ -23177,6 +23288,8 @@ def start_http_server():
 
     # Office life: the office reacts to real provider signals (zero model inference).
     _life_start()
+    # Organization layer: contacts no agent until a person invites one.
+    _org_start()
 
     # Start periodic snapshot saver (every 30s)
     def snapshot_loop():
@@ -23197,6 +23310,7 @@ def start_http_server():
             gateway_presence.save_snapshot(snapshot_path)
         except Exception:
             pass
+        office_org.shutdown()
         office_life.shutdown()
         if PROVIDER_LAYER is not None:
             PROVIDER_LAYER.stop()

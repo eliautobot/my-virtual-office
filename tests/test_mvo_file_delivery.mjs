@@ -150,16 +150,18 @@ test('Hermes sends exact ZIP and @file reference; no success for missing referen
     else assert.equal(calls[2][1].text,'Review\n\n@file:/work/object.zip');
   }
 });
-test('Claude Code: binary requires manager, edit and readable project; native text preserved',async t=>{
+test('Claude Code: binary requires manager, file access and a readable folder of its own; native text preserved',async t=>{
   const {root,file}=await setup(t);
-  const w={access:'edit',tools:['Read'],cwd:root}, request={attachments:[file],canStageFiles:true};
+  const inbox=path.join(root,'files'), project=path.join(root,'project'); await fs.mkdir(inbox); await fs.mkdir(project);
+  const w={access:'read',tools:['Read'],cwd:project,inbox}, request={attachments:[file],canStageFiles:true};
   await assert.rejects(blocksOf({...request,canStageFiles:false},w),{code:'unsupported_file'});
-  await assert.rejects(blocksOf(request,{...w,access:'read'}),{code:'unsupported_file'});
+  await assert.rejects(blocksOf(request,{...w,access:'chat',tools:[],inbox:null}),{code:'unsupported_file'});
   await assert.rejects(blocksOf(request,{...w,tools:[]}),{code:'attachment_refused'});
-  assert.deepEqual(await fs.readdir(root),[]);
+  assert.deepEqual(await fs.readdir(inbox),[]);
   const [ref]=await blocksOf(request,w);
   const at=JSON.parse(ref.text.split('\n')[1]);
-  assert.deepEqual(await fs.readFile(path.join(root,at.path)),bytes);
+  assert.ok(at.path.startsWith(inbox+path.sep)); assert.deepEqual(await fs.readdir(project),[]);
+  assert.deepEqual(await fs.readFile(at.path),bytes);
   const text=await setup(t,'café');
   const [inline]=await blocksOf({attachments:[{...text.file,size:5,name:'note.txt',mime:'text/plain'}]});
   assert.equal(inline.text,'Attached file: note.txt\ncafé');
@@ -194,8 +196,8 @@ test('only a full manager can stage; browser path, foreign account and fabricate
   const {file}=await setup(t);
   for(const [access,level,allowed] of [['full','manage',true],['chat','manage',false],['full','use',false]]) {
     const c=office(file,access,level);
-    await assert.rejects(c.sendFile([file]),{code:'not_found'});
-    await assert.rejects(c.sendFile([file.id],{account:{id:9}}),{code:'not_found'});
+    await assert.rejects(c.sendFile([file]),{code: 'attachment_gone'});
+    await assert.rejects(c.sendFile([file.id],{account:{id:9}}),{code: 'attachment_gone'});
     assert.equal(c.sent,undefined);
     await c.sendFile();
     assert.equal(c.sent.canStageFiles,allowed);

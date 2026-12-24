@@ -50,7 +50,7 @@ import { BusState } from './vo-bus-state.mjs';
 import { OfficeAgents } from './vo-agents-bridge.mjs';
 import { OfficeBridge, OFFICE_KIND, OFFICE_LABEL, withCaller } from './server/office-bridge.mjs';
 
-export const KINDS = Object.freeze(['openclaw', 'hermes', 'mausbot', 'nanobot', 'agent-zero', 'paperclip', 'letta', 'codex', 'claude-code', 'voice']);   // (voice: Settings → Voice's services, vo-voice.mjs; codex: its app server, server/providers/codex/)
+export const KINDS = Object.freeze(['openclaw', 'hermes', 'mausbot', 'nanobot', 'agent-zero', 'paperclip', 'letta', 'codex', 'claude-code', 'opencode', 'antigravity', 'voice']);   // (voice: Settings → Voice's services, vo-voice.mjs; codex: its app server, server/providers/codex/)
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WS_PATH = '/api/pl/ws';
 
@@ -107,7 +107,7 @@ export async function createHost({ data, secret, keyFile = null, officeDir = nul
   }
   const inproc = officeBridge ? { [OFFICE_KIND]: officeBridge.handler } : {};
   const adapterPath = f => path.join(HERE, 'server', 'providers', f);
-  const host = new ProviderHost({ providerData: path.join(path.resolve(data), 'agent-data'), adapters: adapters || [adapterPath('openclaw/adapter.js'), adapterPath('hermes/adapter.js'), adapterPath('mausbot/adapter.js'), adapterPath('nanobot/adapter.js'), adapterPath('paperclip/adapter.js'), adapterPath('letta/adapter.js'), adapterPath('agent-zero/adapter.js'), adapterPath('codex/adapter.js'), adapterPath('claude-code/adapter.js'), adapterPath('voice.js'), ...(test ? [adapterPath('mock.js')] : [])], bus: providerBus, registry, log });
+  const host = new ProviderHost({ providerData: path.join(path.resolve(data), 'agent-data'), adapters: adapters || [adapterPath('openclaw/adapter.js'), adapterPath('hermes/adapter.js'), adapterPath('mausbot/adapter.js'), adapterPath('nanobot/adapter.js'), adapterPath('paperclip/adapter.js'), adapterPath('letta/adapter.js'), adapterPath('agent-zero/adapter.js'), adapterPath('codex/adapter.js'), adapterPath('claude-code/adapter.js'), adapterPath('opencode/adapter.js'), adapterPath('antigravity/adapter.js'), adapterPath('voice.js'), ...(test ? [adapterPath('mock.js')] : [])], bus: providerBus, registry, log });
   host.start().catch(e => log.warn('[providers] the helper did not start:', e.message));
   const audit = auditLog(path.join(officeDir || path.dirname(path.resolve(data)), 'provider-audit.log'));
   const connections = new Connections(dbs, { box, registry, host, can: (P, cap) => perms.allowed(P, cap), log, audit });
@@ -225,7 +225,10 @@ export async function createHost({ data, secret, keyFile = null, officeDir = nul
   providerBus.on(floorVoice({chat,agents,connections,perms,clients:wss.clients}));
   officeAgents.listeners.add(toBus);
   // the office id of every layer agent (server.py's id map and roster)
-  router.add({ method: 'GET', path: '/api/pl/internal/office-agents', cap: 'chat.use', internal: true, handler: () => ok({ agents: officeAgents.list() }) });
+  router.add({ method: 'GET', path: '/api/pl/internal/office-agents', cap: 'chat.use', internal: true, handler: () => {
+    const can = row => ({ ...row, can: chat.abilities(agents.get(row.layerId)) });      // (what each can do in a group chat)
+    return ok({ agents: officeAgents.list().map(can), own: officeAgents.own().map(can) });
+  } });
   // the office server's own OpenClaw calls (its New agent wizard, chat list, skills workshop, gateway restart, progress
   // cards): through this layer's link, so they work wherever the layer does and never open a second pairing.
   // A gateway's refusal is { ok: false, error } (200), as the gateway said it; not reaching the gateway is 503.

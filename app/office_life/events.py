@@ -24,6 +24,9 @@ STANDUP_STATUS = frozenset({"open", "done", "skipped"})
 GAMES = frozenset({"pong", "darts"})
 TOURNAMENT_STATUS = frozenset({"done", "called_off"})
 TOOL_KINDS = ("terminal", "editor", "browser", "search", "message", "other")
+# Organization layer: what a job waits on, and how a branch is doing.
+WAIT_KINDS = frozenset({"agent", "branch", "human", "approval", "time"})
+HEALTH_LEVELS = frozenset({"calm", "busy", "stuck", "needs"})
 
 # Outside channels that bring a visitor (design 1.3). Anything else is not a visitor.
 EXTERNAL_CHANNELS = {
@@ -99,6 +102,10 @@ SESSION_MAX = 400
 KEYS_MAX = 64
 LINES_MAX = 64
 LINE_MAX = 120
+JOB_MAX = 80
+BRANCH_MAX = 80
+HUDDLE_MAX = 12
+COUNT_MAX = 9999
 
 
 def _str(limit):
@@ -119,6 +126,11 @@ _DAY = ("day",)
 
 COMMON = {"agent": _str(AGENT_MAX), "at": _int(), "provider": _enum(PROVIDERS), "ref": _str(REF_MAX),
           "session": _str(SESSION_MAX)}
+
+# Every job event names its job; ``number`` is the short job number people read and ``branch`` the
+# branch the job belongs to. Never a title, a goal or a message: those stay in the organization layer.
+_JOB = {"job": _str(JOB_MAX), "number": _int(1, 10 ** 9), "branch": _str(BRANCH_MAX)}
+_COUNT = _int(0, COUNT_MAX)
 
 TYPES = {
     "needs.open": {"need": _enum(NEEDS), "count": _int(0, 99), "cardId": _str(REF_MAX), "expiresAt": _int()},
@@ -149,13 +161,36 @@ TYPES = {
     "paper.ready": {"day": _DAY, "news": _BOOL},
     "settings": {"settings": ("plain",), "tz": _str(64)},
     "day": {"day": _DAY, "tz": _str(64)},
+    # Organization layer (docs/dev/ORGANIZATION-CONTRACT.md 9). ``agent`` is who did it, ``to`` the
+    # coworker it is for. A request from a person has no ``agent``; one to a whole branch no ``to``.
+    "work.request": {"to": _str(AGENT_MAX), **_JOB},
+    "work.accept": {"to": _str(AGENT_MAX), **_JOB},
+    "work.decline": {"to": _str(AGENT_MAX), **_JOB},
+    "work.question": {"to": _str(AGENT_MAX), **_JOB},
+    "work.handoff": {"to": _str(AGENT_MAX), **_JOB},
+    "work.wait": {"on": _str(AGENT_MAX), "onKind": _enum(WAIT_KINDS), **_JOB},
+    "work.wait.end": dict(_JOB),
+    "work.review": {"to": _str(AGENT_MAX), **_JOB},
+    "work.done": {"to": _str(AGENT_MAX), **_JOB},
+    "work.blocked": dict(_JOB),
+    "branch.health": {"branch": _str(BRANCH_MAX), "level": _enum(HEALTH_LEVELS), "open": _COUNT, "waiting": _COUNT,
+                      "blocked": _COUNT, "needs": _COUNT, "done": _COUNT},
+    "huddle.start": {"agents": ("keys", HUDDLE_MAX), **_JOB},
+    "huddle.end": dict(_JOB),
 }
 
 # Types that stay in the journal and never reach the page stream.
 JOURNAL_ONLY = frozenset({"run", "state"})
+# Job events: streamed, never journaled. The organization layer keeps its own permanent record, and a
+# busy company would use up the journal's daily cap.
+WORK = frozenset(kind for kind in TYPES if kind.startswith(("work.", "huddle."))) | {"branch.health"}
+# Those that leave something standing (the bus keeps it for /state).
+WORK_STATE = frozenset({"work.wait", "work.wait.end", "work.review", "work.blocked", "branch.health",
+                        "huddle.start", "huddle.end"})
 # Types about the whole office (``agent`` optional); every other type needs an agent.
 OFFICE_WIDE = frozenset({"project.done", "standup.start", "standup.end", "tournament.start", "tournament.match",
-                         "tournament.end", "paper.ready", "settings", "day"})
+                         "tournament.end", "paper.ready", "settings", "day", "branch.health", "huddle.start",
+                         "huddle.end"})
 # Kinds the journal keeps past its per-day cap (design 1.4).
 PRIORITY = frozenset({"needs.open", "needs.close", "task.done", "project.done", "standup.start", "standup.end",
                       "tournament.end", "paper.ready", "state"})
@@ -288,7 +323,9 @@ def clean(event, now_ms=None):
         value = _field(field_spec, event.get(name))
         if value is not None:
             out[name] = value
-    if kind not in OFFICE_WIDE and not out.get("agent"):
+    if kind not in OFFICE_WIDE and not out.get("agent") and not (kind == "work.request" and out.get("to")):
+        return None
+    if kind in WORK and not _clean_work(kind, out):
         return None
     if "at" not in out:
         out["at"] = int(now_ms if now_ms is not None else time.time() * 1000)
@@ -297,6 +334,29 @@ def clean(event, now_ms=None):
     if kind == "handoff" and (not out.get("to") or out.get("to") == out.get("agent")):
         return None
     return out
+
+
+def _clean_work(kind, out):
+    """The rules of the organization layer's events; False when the event says nothing true."""
+    if kind == "branch.health":
+        return bool(out.get("branch") and out.get("level"))
+    if not out.get("job"):
+        return False
+    if out.get("to") and out["to"] == out.get("agent"):
+        # nobody hands work to, asks or reviews themselves
+        if kind in ("work.request", "work.handoff", "work.review"):
+            return False
+        del out["to"]
+    if kind == "work.handoff":
+        return bool(out.get("to"))
+    if kind == "work.wait":
+        out.setdefault("onKind", "agent")
+        # only a coworker or a branch is somebody to point at; an approval id or a person's id stays private
+        if out["onKind"] not in ("agent", "branch") or out.get("on") == out["agent"]:
+            out.pop("on", None)
+    if kind == "huddle.start":
+        return len(out.get("agents") or ()) >= 2
+    return True
 
 
 def make(kind, agent=None, **data):
@@ -361,6 +421,9 @@ def dedupe_key(ev, day_of=None):
         return f"paper:{ev.get('day') or day}", DAY_TTL
     if kind == "day":
         return f"day:{ev.get('day') or day}", DAY_TTL
+    if kind in WORK:
+        # one recorded event told twice (same ref, or same moment) shows once; doing it again shows again
+        return f"{kind}:{ev.get('job')}:{agent}:{ev.get('to') or ''}:{ref or ev.get('at')}", 600
     return None, 0
 
 

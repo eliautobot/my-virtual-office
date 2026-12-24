@@ -94,6 +94,32 @@ try {
     await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
     await page.waitForFunction((k) => window.agents && window.agents.length >= k && window.VOWorld, N, { timeout: 30000 });
     await page.waitForTimeout(800);
+    // Somebody stands on the very spot another one walks to, from eight sides and a few pixels off it: whoever comes is
+    // there soon (beside it), and does not walk in place until the spot is free.
+    const taken = await page.evaluate(() => {
+      const [walker, stander] = agents.filter(a => !a._lifeExtra), spot = _worldNearestFree(Math.floor(W / 2), Math.floor(H / 2)), slow = [];
+      agents.forEach((a, i) => { if (a !== walker && a !== stander) { a.x = a.targetX = -500 - i * 60; a.y = a.targetY = -500; } });   // (out of the way)
+      for (let k = 0; k < 8; k++) for (const off of [0, 3, 6]) {
+        const from = _worldNearestFree(spot.x + Math.cos(k * Math.PI / 4) * 90, spot.y + Math.sin(k * Math.PI / 4) * 90);
+        Object.assign(walker, { x: from.x, y: from.y, targetX: spot.x + off, targetY: spot.y, isSitting: false, state: 'idle', idleAction: 'wander', idleReturnTimer: 1e6, idleTimer: 1e6, objectQueueKey: null, _stuckTicks: 0, _squeeze: 0, _path: null, _prevTargetX: null,
+          meetingId: null, carryItem: null, breakPhase: null, interactTimer: 0, _lifeHold: null, _lifePose: null, _seatGoal: null, _squeezeX: null });
+        const been = []; let still = 0, most = 0, came = Infinity;
+        for (let i = 0; i < 600; i++) {
+          Object.assign(stander, { x: spot.x, y: spot.y, targetX: spot.x, targetY: spot.y, isSitting: false, state: 'idle', idleAction: 'make_coffee', idleReturnTimer: 1e6, interactTimer: 1e6 });
+          window.__vAdvance(1000 / 60); _simulationStep();
+          been.push([walker.x, walker.y]);                                 // walking, and not out of a 6 px circle for a second
+          const was = been[i - 60], walking = Math.abs(walker.targetX - walker.x) > walker.speed || Math.abs(walker.targetY - walker.y) > walker.speed;
+          still = walking && was && Math.hypot(walker.x - was[0], walker.y - was[1]) < 6 ? still + 1 : 0; most = Math.max(most, still);
+          if (!walking && i > 5) came = Math.min(came, Math.round(Math.hypot(walker.x - spot.x, walker.y - spot.y)));   // (where it goes after that is its own affair)
+        }
+        if (most > 30 || came > 45) slow.push(k * 45 + ' degrees, ' + off + ' px off: ' + most + ' steps in place, came to rest ' + came + ' px away');
+      }
+      return slow;
+    });
+    // (a new day for the rest)
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForFunction((k) => window.agents && window.agents.length >= k && window.VOWorld, N, { timeout: 30000 });
+    await page.waitForTimeout(800);
     // Service: two people sent straight to every machine (the game's own queue call). Both must be served in turn.
     const svc = await page.evaluate(() => {
       const inter = LOCATIONS.interactions, ACT = { coffeeMaker: 'make_coffee', microwave: 'make_food', toaster: 'make_food', vendingMachine: 'get_snack', waterCooler: 'get_water' };
@@ -142,7 +168,7 @@ try {
             const w = W[a.id] || (W[a.id] = { hist: [], run: 0, max: 0, info: null });
             w.hist.push(a.x, a.y); if (w.hist.length > 180) w.hist.splice(0, 2);
             const walking = Math.abs(a.targetX - a.x) > a.speed || Math.abs(a.targetY - a.y) > a.speed;
-            if (walking && w.hist.length >= 180 && Math.hypot(a.x - w.hist[0], a.y - w.hist[1]) < 3) {
+            if (walking && w.hist.length >= 180 && Math.hypot(a.x - w.hist[0], a.y - w.hist[1]) < 3 && Math.hypot(a.x - w.hist[90], a.y - w.hist[91]) < 6) {   // (nor between: who walks the same stretch again is not in place)
               if (++w.run > w.max) { w.max = w.run; w.info = { doing: a.idleAction || a.state, at: [Math.round(a.x), Math.round(a.y)], to: [Math.round(a.targetX), Math.round(a.targetY)] }; }
             } else w.run = 0;
           });
@@ -161,6 +187,7 @@ try {
       assert.ok(svc.length >= 6, 'the kitchen has its machines');
       assert.deepEqual(notServed, [], 'everyone sent to a machine is served in turn');
       assert.deepEqual(out.hits, [], 'the world invariant never fires');
+      assert.deepEqual(taken, [], 'a spot somebody stands on: the other one arrives beside it: ' + taken.slice(0, 4).join('; '));
       assert.deepEqual(errors, [], 'no page errors');
       console.log('[PASS] ' + L.name + ': ' + summary + ', nobody walking in place');
     } catch (e) {

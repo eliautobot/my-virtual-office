@@ -20,6 +20,13 @@ export const TYPES = Object.freeze({
   mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska', avi: 'video/x-msvideo', '3gp': 'video/3gpp',
   mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/opus', flac: 'audio/flac', aac: 'audio/aac',
 });
+/** A name for something a provider sent, with an ending that says what it is (typeOf goes by it). */
+export function nameFor(name, mime) {
+  const n = safeName(String(name || '').slice(0, 200)) || 'file', known = typeOf(n);
+  if (known === mime || !mime || mime === 'application/octet-stream') return n;
+  const ext = Object.keys(TYPES).find(k => TYPES[k] === mime);
+  return ext ? n + '.' + ext : n;
+}
 /** Video and audio: kept like any file, sent only where the provider takes any file. */
 export const isAv = mime => /^(video|audio)\//.test(String(mime || ''));
 

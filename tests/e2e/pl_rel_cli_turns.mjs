@@ -12,9 +12,6 @@ const key = prefix => Object.keys(roster).find(k => k.startsWith(prefix));
 
 const cases = [
   { name: 'Claude Code', key: key('claude-code-'), start: k => api('/api/claude-code/runs', { method: 'POST', body: { agentId: k, message: 'hello [[tool]]' } }) },
-  { name: 'Codex', key: key('codex-'), start: k => api('/api/codex/runs', { method: 'POST', body: { agentId: k, message: 'hello [[tool]]' } }) },
-  { name: 'OpenCode', key: key('opencode:'), start: k => api('/api/provider-runs', { method: 'POST', body: { agentId: k, message: 'hello' } }) },
-  { name: 'Antigravity', key: key('antigravity:'), start: k => api('/api/provider-runs', { method: 'POST', body: { agentId: k, message: 'hello' } }) },
 ];
 for (const c of cases) {
   if (!c.key) { check(`${c.name}: agent in the office`, false, Object.keys(roster).join(' ')); continue; }

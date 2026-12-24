@@ -443,6 +443,18 @@
         ".ap .ap-fields .hint, .ap .ap-form .hint span, .ap .ap-tabbody .ap-card > p.hint",
         "#btn-edit-office > .vo-btn-label",
         "[data-vo-action=edit] span",
+        // the chat windows' own lines (what people, agents and providers write stands in other elements, or in data-noicon)
+        '.cw-hello h2,.cw-hello > p.dim,.cw-sug,.cw-status,.cw-native-hint,.cw-native-projects option[value=""],.cw-group,.cw-proj-l,.cw-item-n,.cw-stopped,.cw-via,.cw-blk-card p,.cw-pop-note,.cw-pi-warn,.cw-pi em',
+        '.cw-card-t,.cw-card-sub,.cw-card-st,.cw-appr-s:not([data-noicon]),.cw-q-head b,.cw-q-acts button,.cw-q-text,.hv-ovl.confirm button',
+        ':is(.cw-tk-none,.cw-tk-empty,.cw-tk-empty > b,.cw-tk-sh,.cw-tk-h,.cw-tk-dl,.cw-tk-rt,.cw-tk-st,.cw-tk-l2,.cw-tk-l2 > span,.cw-tk-p > .dim,.cw-tk-more,.cw-tk-back,.cw-tk-who,.cw-tk-err,.cw-tk-err > button,.cw-tk-scope button):not([data-noicon])',
+        '.cw-bw-wait,.cw-bw-note,.cw-bw-view,.psc-bar button,.psc-st,.psc-st b,.psc-wait,.psc-note,.fb-wins',
+        '.cw-meta,.cw-rail,[data-a="oc-fork"]',
+        // the agent's own page and its PC
+        '.ah-button > :is(span,strong,small),.ah-row,.ah-row > span,.ah-row option,.ah-auto > span,.ah-help,.ah-model,.ah-who > span,.ah-status,.ah-branch,.ah-heading h2,.ah-nav,[class^="ah-"] > h3,.agent-workspace-tabs button',
+        '.agent-pc-nav button,.agent-pc-nav button > span,.agent-pc-connect,.agent-pc-connect-form :is(label,small,button),.agent-pc-empty,.agent-pc-browser-header :is(h2,small),.agent-pc-toast,.agent-pc-resource-time,.agent-preview-meta,.agent-preview-empty > strong,#agentPreviewPanelTitle,.agent-pc-history > summary',
+        '.sv-grid label,.sv-try,.sv-svc option[value=auto],.sv-svc option[value=browser],.sv-bvoice option[value=""],.st-seg-btn > span,.st-cats,.ah-page',
+        // the editor's catalogue and bars, the layouts
+        '.catalog-item-meta,.catalog-variant-facts,.vo-osp-size,.layout-card-meta,.layout-card-heading span,.layout-card:not(:has([data-layout-delete])) > p',
     ].join(',');
     const attrControls = 'button,input,textarea,select,[role="button"],[role="tab"],[data-i18n]';
     const originals = new WeakMap();
@@ -466,7 +478,21 @@
             names.push(part);
             return /^(n|count|num|total)$/.test(part) ? '(\\d+)' : '(.+?)';
         });
-        return { re: new RegExp('^' + parts.join('') + '$'), names, translated };
+        return { re: new RegExp('^' + parts.join('') + '$'), names, translated, fixed: source.replace(/\{\w+\}/g, '').length };
+    }
+    function byTemplate(key) {
+        if (key.length >= 1024) return '';
+        for (const p of patterns) {
+            const match = key.match(p.re);
+            // A value called {item…} is a text of the office itself ("Place {item}"): it is translated too.
+            if (match) return fill(p.translated, Object.fromEntries(p.names.map((name, i) => [name, name.startsWith('item') ? said(match[i + 1]) : match[i + 1]])));
+        }
+        return '';
+    }
+    // A finished sentence, as a server sends it: translated when a pack has it, whole or as a template with its {values}.
+    function said(text) {
+        const key = clean(String(text ?? ''));
+        return dictionary.get(key) || byTemplate(key) || String(text ?? '');
     }
     function lookup(value, element) {
         if (!dictionary.size) return value;
@@ -478,14 +504,7 @@
             const icon = key.match(/^([^\p{L}\p{N}]+\s)(.+)$/u);
             if (icon && dictionary.has(icon[2])) text = icon[1] + dictionary.get(icon[2]);
         }
-        if (!text && key.length < 1024) {
-            for (const p of patterns) {
-                const match = key.match(p.re);
-                if (!match) continue;
-                text = fill(p.translated, Object.fromEntries(p.names.map((name, i) => [name, match[i + 1]])));
-                break;
-            }
-        }
+        if (!text) text = byTemplate(key);
         return text ? value.replace(value.trim(), () => text) : value;
     }
 
@@ -612,6 +631,8 @@
         dictionary = nextDict;
         patterns = [];
         for (const [k, v] of dictionary) if (/\{\w+\}/.test(k)) patterns.push(pattern(k, v));
+        // Where two templates fit, the one that says more in its own words is meant.
+        patterns.sort((a, b) => b.fixed - a.fixed);
         document.documentElement.lang = language;
         document.documentElement.dir = languages[language];
         if (title) inspect(title);
@@ -631,7 +652,7 @@
     let initial;
     try { initial = localStorage.getItem(storageKey); } catch (_) {}
     window.VOI18n = Object.freeze({
-        t, source, get language() { return language; }, get preference() { return preference; },
+        t, said, source, get language() { return language; }, get preference() { return preference; },
         setLanguage(value) { return apply(value, true); },
         ready: apply(initial, false)
     });

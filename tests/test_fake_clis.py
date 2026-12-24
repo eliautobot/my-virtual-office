@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TREE = os.path.dirname(HERE)
@@ -90,63 +91,6 @@ class ClaudeCode(_Scratch):
     def test_error(self):
         out = self.provider().send_chat_message("main", "x [[error]]")
         self.assertFalse(out.get("ok"), out)
-
-
-class OpenCode(_Scratch):
-    def provider(self):
-        from providers.opencode import OpenCodeProvider
-        return OpenCodeProvider(home_path=os.path.join(self.tmp, ".config", "opencode"), binary=os.path.join(TOOLS, "fake-opencode"),
-                                workspace_root=os.path.join(self.tmp, "opencode-agents"), enabled=True)
-
-    def test_reply_tool_sessions_export_delete(self):
-        p = self.provider()
-        self.assertTrue(p.test().get("ok"))
-        self.assertIn("main", [a.get("profile") for a in p.discover_agents()])
-        att = os.path.join(self.tmp, "note.txt")
-        open(att, "w").write("x")
-        out = p.send_chat_message("main", "hey open [[tool]]")
-        self.assertTrue(out.get("ok"), out)
-        self.assertEqual(out.get("reply"), "Fake OpenCode reply 1: hey open")
-        self.assertEqual([x.get("name") for x in out.get("tools") or []], ["bash"])
-        self.assertEqual((out.get("tools") or [{}])[0].get("status"), "done")
-        sid = out.get("sessionId")
-        self.assertTrue(sid.startswith("ses_fake"), sid)
-        again = p.send_chat_message("main", "two", session_id=sid)
-        self.assertEqual(again.get("reply"), "Fake OpenCode reply 2: two")
-        lst = p.list_sessions("main")
-        self.assertEqual([r.get("id") for r in lst.get("sessions") or []], [sid], lst)
-        ex = p.export_session("main", sid)
-        self.assertEqual(len(ex["session"]["messages"]), 4, ex)
-        self.assertTrue(p.delete_session("main", sid).get("deleted"))
-        self.assertEqual(p.list_sessions("main").get("sessions"), [])
-
-    def test_stop_slow(self):
-        p = self.provider()
-        _stop_while_slow(self, lambda: p.send_chat_message("main", "long [[slow]]"), lambda: p.interrupt("main"), "Fake OpenCode")
-
-
-class Antigravity(_Scratch):
-    def provider(self):
-        from providers.antigravity import AntigravityProvider
-        return AntigravityProvider(home_path=os.path.join(self.tmp, ".gemini", "config"), binary=os.path.join(TOOLS, "fake-agy"),
-                                   workspace_root=os.path.join(self.tmp, "antigravity-agents"), enabled=True)
-
-    def test_health_agents_reply_conversation(self):
-        p = self.provider()
-        t = p.test()
-        self.assertTrue(t.get("ok"), t)
-        self.assertEqual([a.get("profile") for a in p.discover_agents()], ["gravity"])
-        out = p.send_chat_message("gravity", "hello agy")
-        self.assertTrue(out.get("ok"), out)
-        self.assertEqual(out.get("reply"), "Fake Antigravity reply 1: hello agy")
-        cid = out.get("sessionId")
-        self.assertTrue(cid.startswith("conv-fake-"), out)
-        again = p.send_chat_message("gravity", "again", session_id=cid)
-        self.assertEqual(again.get("reply"), "Fake Antigravity reply 2: again")
-
-    def test_stop_slow(self):
-        p = self.provider()
-        _stop_while_slow(self, lambda: p.send_chat_message("gravity", "long [[slow]]"), lambda: p.interrupt("gravity"), "Fake Antigravity")
 
 
 if __name__ == "__main__":

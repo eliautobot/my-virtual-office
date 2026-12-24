@@ -88,9 +88,6 @@
 [data-preview-action] .vo-icon, #agent-workspace-refresh .vo-icon { width: 14px; height: 14px; }
 .vo-status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--vo-text-3); vertical-align: 1px; }
 .vo-status-dot.is-on { background: var(--vo-success); }
-.vo-sidebar .branch-actions button { display: inline-grid; place-items: center; }
-.vo-sidebar .branch-actions button .vo-icon { width: 12px; height: 12px; }
-.vo-sidebar .branch-actions button.is-danger:hover { background: var(--vo-danger-soft); color: var(--vo-danger); }
 
 /* ---------- one empty-state block (UI-17) ----------
    The sidebar's one-line li.vo-empty keeps its compact look. */
@@ -366,10 +363,9 @@ html[data-vo-input="pointer"] .vo-agent-menu :is(.vo-agent-menu-row, .vo-agent-m
 /* Q-08 (UI-07): pixel chevrons instead of the ▶ ▼ ◀ text glyphs. i-chev points down;
    a collapsed row points right, the dashboard edge points left (open) or right (hidden). */
 .vo-chev { transition: transform 140ms ease; }
-.bio-toggle .vo-chev, .section-arrow .vo-chev, .cat-arrow .vo-chev { width: 10px; height: 10px; margin-right: 6px; vertical-align: -1px; }
+.bio-toggle .vo-chev, .cat-arrow .vo-chev { width: 10px; height: 10px; margin-right: 6px; vertical-align: -1px; }
 .chat-tool-toggle .vo-chev { width: 10px; height: 10px; }
 .bio-toggle[aria-expanded="false"] .vo-chev,
-.section-arrow.is-collapsed .vo-chev,
 .cat-arrow.is-collapsed .vo-chev,
 .vo-legacy-arrow.is-collapsed .vo-chev,
 .vo-chev-r { transform: rotate(-90deg); }

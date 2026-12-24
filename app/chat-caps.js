@@ -5,7 +5,7 @@
  * (`GET /api/agent-chat/can?agent=<id>`), never from the provider name.  This
  * file normalises that manifest (anything missing is off), builds the same
  * shape from the older registry flags when no manifest is available (Codex,
- * Claude Code, OpenCode, Antigravity look exactly as before), and derives the
+ * Claude Code looks exactly as before), and derives the
  * small set of UI flags and texts the window needs.  No browser APIs: the same
  * code runs in Node regression tests.
  */
@@ -21,7 +21,7 @@
     'context', 'attachments', 'files', 'approvals', 'questions', 'secrets', 'plan', 'progressCard', 'tasks', 'taskSteer',
     'observe', 'presence', 'titles', 'media', 'browser', 'screen', 'computer', 'computerWrite'
   ];
-  const TRANSPORTS = ['hermes-serve', 'hermes-api', 'openclaw', 'claude-code', 'opencode', 'antigravity', 'builtin'];
+  const TRANSPORTS = ['hermes-serve', 'hermes-api', 'openclaw', 'claude-code', 'builtin'];
   const QUEUE_MODES = ['redirect', 'steer', 'local'];
   const APPROVAL_OPTIONS = ['allow-once', 'allow-session', 'allow-always', 'deny'];
   const APPROVAL_LABELS = {

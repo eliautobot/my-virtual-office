@@ -3,7 +3,7 @@
 // - scope 'account': one account's own connection. Members may add REMOTE kinds only (a connection that starts a program on
 //   the server host is infrastructure).
 // - scope 'installation': added by whoever holds connections.manage (admins by default), any kind, shared with roles or accounts.
-// - Host-process kinds (Codex, Claude Code, OpenCode, Antigravity, Hermes by command line) are installation-only and need
+// - Host-process kinds (Codex, Claude Code, Antigravity, Hermes by command line) are installation-only and need
 //   connections.manage.
 // - Credentials are sealed with the SecretBox (holder kind 'connections'), bound to the connection and the field. They come
 //   back only as set / not set; a blank value on update keeps the stored one; only a server-side call to the helper reads them.

@@ -1,6 +1,6 @@
 // My Virtual Office. Copyright (c) 2026 My Virtual Office. Licensed under the GNU AGPL-3.0 (see LICENSE).
-// The layer kind "office" (unify, .work/unify/DESIGN.md §3.1): the office's own providers (Claude Code, OpenCode,
-// Antigravity, Hermes API servers, the office's provider extensions) in the layer's one chat window. They keep running
+// The layer kind "office" (unify, .work/unify/DESIGN.md §3.1): the office's own providers (Claude Code,
+// Hermes API servers, the office's provider extensions) in the layer's one chat window. They keep running
 // in the office server (app/office_chat_bridge.py), which speaks the layer's event vocabulary; this module is the
 // in-process handler for the kind (Chat's `inproc` and AgentProviders' `inproc`: async (connection, method, params)):
 // each call is one loopback request to the office's bridge routes, a run's events come back as server-sent events and go
@@ -34,9 +34,9 @@ export const OFFICE_LABEL = 'This office';
 const BASE = '/api/office-bridge';
 // the events a run may carry (every run-scoped one but run.start, which the layer sends itself when the run is taken)
 const RUN_EVENTS = new Set(Object.entries(EVENT_SPEC).filter(([t, s]) => Object.hasOwn(s, 'runId') && t !== 'run.start').map(([t]) => t));
-const CAP_NAMES = ['chat', 'sessions', 'models', 'effort', 'attachments', 'files', 'approvals', 'stop', 'tools', 'context', 'questions', 'plan', 'media'];
+const CAP_NAMES = ['chat', 'sessions', 'models', 'effort', 'attachments', 'files', 'approvals', 'stop', 'tools', 'context', 'questions', 'plan', 'media', 'sessionDelete'];
 // (the office's provider ids, by the names its own window shows; an extension's id is its own name)
-const PROVIDER_LABELS = { 'claude-code': 'Claude Code', opencode: 'OpenCode', antigravity: 'Antigravity', hermes: 'Hermes', 'hermes-api': 'Hermes' };
+const PROVIDER_LABELS = { 'claude-code': 'Claude Code', hermes: 'Hermes', 'hermes-api': 'Hermes' };
 export const providerLabel = id => PROVIDER_LABELS[id] || String(id || 'Agent').replace(/[-_]+/g, ' ').replace(/\b\w/g, ch => ch.toUpperCase());
 const KEEP_MS = 10 * 60 * 1000;   // a finished run's office id, for a late stop or approval answer
 const str = (v, n) => (typeof v === 'string' ? v : v === null || v === undefined ? '' : String(v)).replace(/[\u0000-\u001f]/g, '').trim().slice(0, n);

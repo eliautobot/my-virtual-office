@@ -89,6 +89,17 @@ export async function cancel(l,agent,key,confirm,guard=()=>true) {
   return ids;
 }
 
+/** Deletes a conversation the office made for itself (a group chat a person deleted), never another one. */
+export async function removeConversation(l,{agentKey,sessionKey,group}) {
+  if (group!==true) throw fail('unsupported','Delete Letta conversations in Letta.');
+  full(l);
+  assertScoped(l,agentKey);
+  const c=await getConversation(l,agentKey,sessionKey);
+  try { await l.request('/conversations/'+c.id,{method:'DELETE'}); }
+  catch(e) { if (e.status===404) throw fail('not_found','No such Letta conversation on this desk.'); throw e; }
+  return {ok:true,deleted:true};
+}
+
 // Show only settings which the selected model already declares. Keep the rest
 // (e.g. response schemas and provider-specific reasoning options) on the server.
 const nativeSettings={

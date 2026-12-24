@@ -29,7 +29,7 @@ r.pass('all translations preserve their named placeholders');
 const browser = await launch(name);
 const uiLanguage = (page, lang) => page.waitForFunction(v => document.documentElement.lang === v, lang);
 const spanish = () => Object.defineProperty(navigator, 'languages', { value: ['es-MX', 'en'] });
-const settings = ['General', 'Themes', 'Office life', 'Voice', 'Sound', 'Apps', 'Connections', 'Usage', 'Integrations', 'Security', 'Data', 'Help'];
+const settings = ['General', 'Themes', 'Office life', 'Organization', 'Voice', 'Sound', 'Apps', 'Connections', 'Usage', 'Integrations', 'Security', 'Data', 'Help'];
 const labels = ['Agent Studio', 'Edit office', 'Projects', 'Meetings'];
 const day = new Date().toISOString().slice(0, 10);
 const fixtures = { '/api/office-life/state': { ok: true, seq: 1, day, tz: 'UTC',

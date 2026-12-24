@@ -21,16 +21,19 @@ import { S, select } from '../core/state.js';
 import { getJSON, post } from '../core/net.js';
 import { auth } from '../core/auth.js';
 import { h, esc } from '../core/util.js';
+import { ago, count as howMany, locale, said, t as tr, tHtml as trHtml } from '../core/i18n.js';
 import { directory, modes, pickerGroups, providerMark, sortMode } from './agent-directory.js';
 import { stateOf, isExt, manages } from '../core/agent-view.js';
 import { render } from './chat-md.js';
 import { Rail } from './chat-rail.js';
 import { icon } from '../core/icons.js';
 import { storeAttachment } from './chat-upload.js';
+import { MAX_FILES, fileIcon, filesHtml, libraryHtml, pasted, saveMarkdown, sizeOf } from './chat-files.js';
 import { turnSpeech } from './voice-core.js';
 import { attach as attachVoice } from './office-voice.js';
 import { attach as attachDock } from './chat-dock.js';
 import * as hermesView from './providers/hermes-chat.js';
+import { attach as attachGroup, editGroup, groupFace, groupLine, groups } from './group-chat.js';
 
 let app;   // (the page: given by create)
 // (Agent Providers: the window is the same for every agent; a provider with a view of its own lays its turns out the way
@@ -46,7 +49,6 @@ const KIND_ICON = { read: '📄', edit: '✏️', delete: '🗑️', move: '📦
 const DECIDE = { 'allow-once': 'Allow once', 'allow-session': 'Allow in this chat', 'allow-always': 'Always allow', deny: 'Deny' };
 const EFFORT = [['', 'Default', 'The agent\'s own setting'], ['off', 'Off', 'Answers at once'], ['low', 'Low', 'Thinks briefly'], ['medium', 'Medium', 'Thinks it through'], ['high', 'High', 'Thinks hardest; slower and costs more']];
 const TOOL_WORDS = { menu: 'Looked at a menu', buy: 'Bought something', pay: 'Paid', flats: 'Looked at flats', rent_flat: 'Rented a flat', ask_owner: 'Asked you for money', plan: 'Added to its plans', remember: 'Remembered', note: 'Kept a work note' };
-const MAX_FILES = 10;
 const touch = () => matchMedia('(pointer: coarse)').matches;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const money = micro => (!Number.isFinite(micro) || micro <= 0 ? '' : micro < 100 ? '<$0.0001' : `$${(micro / 1e6).toFixed(micro < 1e4 ? 4 : micro < 1e6 ? 3 : 2)}`);
@@ -117,23 +119,11 @@ function dayGroup(ms) {
   if (ms >= start - 29 * day) return 'Previous 30 days';
   return d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
 }
-const sizeOf = b => (b >= 1073741824 ? `${(b / 1073741824).toFixed(2)} GiB` : b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : b >= 1024 ? `${Math.round(b / 1024)} KB` : `${b} B`);
 /** The browser's time zone: an agent at work tells the time where its owner is, unless its job names one (CHAT.md §13). */
 function zoneArg() { try { const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; return tz ? { tz } : {}; } catch { return {}; } }
 const cap1 = s => String(s || '').replace(/^\w/, c => c.toUpperCase());
 /** The context meter (Agent Providers): how much of the model's window the conversation fills now. */
 const pctOf = u => (u && u.size > 0 && Number.isFinite(u.used) ? Math.min(100, Math.round(100 * u.used / u.size)) : null);
-// A full-size image or video may be as big as the entire Library. Don't fetch one for every row.
-const thumbnailOf = f => /^image\/(png|jpeg|gif|webp)$/.test(f.mime) && (f.size ?? 0) <= 8 * 1048576;
-function filesHtml(list) {
-  if (!list?.length) return '';
-  const src = f => `/api/chat/attachments/file?id=${encodeURIComponent(f.id)}`;
-  return `<div class="cw-mfiles">${list.map(f => (/^video\//.test(f.mime) ? `<figure class="cw-mvid cw-mine"><video src="${src(f)}" controls preload="none" playsinline></video><figcaption>🎥 ${esc(f.name)}${Number.isFinite(f.size) ? ` · ${fileSize(f.size)}` : ''}</figcaption></figure>`
-    : /^audio\//.test(f.mime) ? `<figure class="cw-maud cw-mine"><audio src="${src(f)}" controls preload="none"></audio><figcaption>🎧 ${esc(f.name)}</figcaption></figure>`
-    : thumbnailOf(f) ? `<a class="cw-thumb" href="/api/chat/attachments/file?id=${encodeURIComponent(f.id)}" target="_blank" rel="noopener"><img src="/api/chat/attachments/file?id=${encodeURIComponent(f.id)}" alt="${esc(f.name)}" loading="lazy"></a>`
-    : `<a class="cw-fchip" href="/api/chat/attachments/file?id=${encodeURIComponent(f.id)}" target="_blank" rel="noopener"><span aria-hidden="true">${fileIcon(f.name)}</span><span>${esc(f.name)}</span></a>`)).join('')}</div>`;
-}
-const fileSize = sizeOf;
 /** Whether a picture can go to the clipboard here (a secure page: https, or this machine). */
 const canCopyImage = () => !!(window.isSecureContext && navigator.clipboard?.write && window.ClipboardItem);
 /** A picture to the clipboard, as PNG (what browsers take for images). */
@@ -148,10 +138,9 @@ async function copyImage(src) {
   await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
 }
 const ZOOM_MIN = 0.1, ZOOM_MAX = 8, ZOOM_STEP = 1.25;
-function fileIcon(n) { const e = (/\.(\w+)$/.exec(n || '') || [])[1]?.toLowerCase(); return /^(zip|7z|rar|tar|gz)$/.test(e) ? '📦' : /^(glb|gltf|blend|fbx|stl|obj|usdz)$/.test(e) ? '🧊' : /^(png|jpe?g|gif|webp)$/.test(e) ? '🖼' : /^(mp4|m4v|mov|webm|mkv|avi|3gp)$/.test(e) ? '🎥' : /^(mp3|m4a|wav|ogg|oga|opus|flac|aac)$/.test(e) ? '🎧' : '📄'; }
 function metaLine(meta) {
   if (!meta) return '';
-  const bits = [meta.model, meta.effort && meta.effort !== 'off' ? `${meta.effort} effort` : '', Number.isFinite(meta.tokensIn) ? `${kTok(meta.tokensIn)} in · ${kTok(meta.tokensOut || 0)} out` : '', money(meta.cost), Number.isFinite(meta.ms) ? secs(meta.ms) : ''].filter(Boolean);
+  const bits = [meta.model, meta.effort && meta.effort !== 'off' ? tr('Effort: {level}', { level: meta.effort }) : '', Number.isFinite(meta.tokensIn) ? tr('{in} in · {out} out', { in: kTok(meta.tokensIn), out: kTok(meta.tokensOut || 0) }) : '', money(meta.cost), Number.isFinite(meta.ms) ? secs(meta.ms) : ''].filter(Boolean);
   return bits.length ? `<span class="cw-meta" title="What this answer took">${esc(bits.join(' · '))}</span>` : '';
 }
 /**
@@ -160,6 +149,7 @@ function metaLine(meta) {
  * part (updateLive): only a part that changed is touched, the text only from its first changed paragraph, at most LIVE_MS
  * apart (2026-10-16: "my GPU is screaming while the chat works" — the whole answer was drawn again for every piece).
  */
+const LIVE_PARTS = '<div data-part="think"></div><div data-part="steps"></div><div data-part="tabs"></div><div data-part="body"></div><div data-part="appr"></div><div data-part="qs"></div>';
 const LIVE_MS = 80;        // ≈12 updates a second while it writes
 const RECENT_STEPS = 3;    // finished steps shown as cards; the ones before fold into one row
 /** Puts `html` into the live answer's part `name` — only when it differs from what is there. */
@@ -203,11 +193,6 @@ function cardNow(p, steps, complete) {
   return String(p.markdown || '').split('\n').map(l => l.replace(/^[#>*\-\s]+/, '').trim()).find(Boolean) || '';
 }
 const REFRESH_SAYS = { pending: 'Refreshing task progress…', updated: 'Task progress updated', failed: 'Could not refresh. Previous update kept.', timeout: 'No new update yet. The request may still be running.' };
-/** "just now", "5m ago", "2h ago", or the day. */
-function updatedAgo(t) {
-  const s = (Date.now() - t) / 1000;
-  return s < 45 ? 'just now' : s < 3600 ? `${Math.max(1, Math.round(s / 60))}m ago` : s < 86400 ? `${Math.floor(s / 3600)}h ago` : `on ${new Date(t).toLocaleDateString()}`;
-}
 /** The person's answers to a question card: { questionId: [choices and words] }, or a reason it isn't complete. */
 function answersOf(card) {
   const out = {};
@@ -230,6 +215,31 @@ function joinAt(cur, piece, at) {
   if (!Number.isInteger(at)) return cur + piece;
   if (at > cur.length) return cur;
   return at + piece.length <= cur.length ? cur : cur + piece.slice(cur.length - at);
+}
+/** What an event of a run changes in what is shown of it: its steps, what waits for the person's answer (apprs: how each
+ *  approval stands). False: the event says something else. */
+function runEvent(R, e, apprs) {
+  const step = R.tools.find(x => x.id === e.toolId);
+  if (e.type === 'tool.start') {
+    if (!step) R.tools.push({ id: e.toolId, name: e.name, title: e.title, kind: e.toolKind, input: e.input || '', output: '', done: false });
+  } else if (e.type === 'tool.update') {
+    if (step && e.input) step.input = e.input;
+    if (step && typeof e.text === 'string') step.output = e.replace ? e.text : (step.output || '') + e.text;
+  } else if (e.type === 'tool.end') {
+    const t = step || { id: e.toolId, name: e.name || 'step', title: e.title, kind: e.toolKind };
+    if (!step) R.tools.push(t);
+    Object.assign(t, { done: true, ok: e.ok !== false }, e.text ? { output: e.text } : {}, Number.isFinite(e.exitCode) ? { exitCode: e.exitCode } : {}, Number.isFinite(e.ms) ? { ms: e.ms } : {}, e.cwd ? { cwd: e.cwd } : {}, e.tab ? { tab: e.tab } : {});
+  } else if (e.type === 'approval.requested') {
+    if (!R.approvals.some(a => a.id === e.approvalId)) {
+      R.approvals.push({ id: e.approvalId, tool: e.tool, summary: e.summary, title: e.title, command: e.command, cwd: e.cwd, options: e.options || null });
+      if (!apprs.has(e.approvalId)) apprs.set(e.approvalId, 'pending');
+    }
+  } else if (e.type === 'approval.resolved') { if (apprs.get(e.approvalId) === 'pending') apprs.set(e.approvalId, e.decision || (e.approved ? 'allow-once' : 'deny')); }
+  else if (e.type === 'run.status') R.phase = e.phase;
+  else if (e.type === 'question.requested') { R.questions = R.questions || []; if (!R.questions.some(q => q.id === e.questionId)) R.questions.push({ id: e.questionId, questions: e.questions, status: 'pending' }); }
+  else if (e.type === 'question.resolved') { const q = (R.questions || []).find(x => x.id === e.questionId); if (q) { q.status = e.status || 'answered'; if (e.answers) q.answers = e.answers; } }
+  else return false;
+  return true;
 }
 /** A pause the run can cut short (R.wake: a gap in the pieces is filled at once). */
 const nap = (R, ms) => new Promise(resolve => { const t = setTimeout(resolve, ms); R.wake = () => { clearTimeout(t); R.wake = null; resolve(); }; });
@@ -293,7 +303,7 @@ export function create(a, mgr, o = {}) {
     for (const c of [...win.classList]) if (c.startsWith('pv-')) win.classList.remove(c);
     const v = view();
     if (v) win.classList.add(`pv-${v.kind}`);
-    // (VO: an agent with one conversation and no chat list — an office provider such as Antigravity, caps.sessions false:
+    // (VO: an agent with one conversation and no chat list — an office provider with caps.sessions false:
     // no Sidebar, no New chat; pl-office.css)
     win.classList.toggle('cw-one-chat', W?.can?.caps?.sessions === false);
   }
@@ -310,6 +320,51 @@ export function create(a, mgr, o = {}) {
     /** The side panel opened, closed or changed tab: kept with the window. */
     changed: () => mgr.changed(me),
   };
+
+  /** Shows a group chat (group-chat.js) in place of an agent's chats: (key) is the group, (session) one of its chats (none: the
+   *  one used last). quiet: coming back with the page. */
+  async function showGroup(key, session = null, { quiet = false, draft = '', onClose = null } = {}) {
+    if (!W) build();
+    if (onClose) W.onClose = onClose;
+    W.token++;
+    if (!W.group) {
+      closePop(); W.obs = null; stopWatching(); abandonRun(); resetHistory(); W.voice?.reset(); W.dock.toggle(false);
+      W.files.forEach(releaseFile);
+      Object.assign(W, { agentId: null, session: null, want: null, messages: [], can: null, files: [], sessions: [], projects: [], view: 'chats', editing: null, plan: null, notes: null, queued: [], early: [] });
+      $w('.cw-in').value = ''; $w('.cw-thread').innerHTML = ''; $w('.cw-blocked').classList.add('hidden'); W.rail.set([]);
+      $w('.chatwin').classList.add('cg-on');
+      paintKind();
+      W.group = attachGroup(groupHost);
+    }
+    const back = W.back; W.back = null;
+    await W.group.show(key, session, { draft: draft || back?.draft || '' });
+    if (W?.group && !quiet) app.usedGroup?.(key, W.group.sid);
+  }
+  function leaveGroup() {
+    if (!W?.group) return;
+    W.group.close(); W.group = null;
+    $w('.chatwin').classList.remove('cg-on');
+  }
+  /** What a group chat may use of the window. */
+  const groupHost = {
+    get win() { return $w('.chatwin'); }, get app() { return app; },
+    popup: (anchor, items, o) => popup(anchor, items, o), closePop: () => closePop(),
+    head: () => head(), changed: () => mgr.changed(me), narrow: () => !W.wide, drawer: on => toggleSide(on),
+    said: () => { if (W.min) W.unread++; },
+    taken: (session, quiet = false) => { const w = mgr.groupHolder(null, session, me); if (w && !quiet) mgr.front(w, { reveal: true }); return !!w; },
+    /** Drawing what an agent does and sends, as in its own chat. R: one agent's turn (chat-window.js's run). */
+    liveParts: LIVE_PARTS, updateLive: (live, R) => updateLive(live, R), runEvent: (R, e) => runEvent(R, e, W.apprs), join: joinAt, waitingOn: R => waitingOn(R),
+    workHtml: work => workHtml(work), metaLine, mediaHtml: list => mediaHtml(list), mediaFailed: e => mediaFailed(e), readBtn: (id, voice) => readBtn(id, voice),
+    partClick: (e, R, done) => partClick(e, R ? [R] : [], done), copyText: t => copyText(t),
+    /** Its windows and its voice, together with the others'. */
+    canOpen: () => mgr.canOpen(), newWindow: session => mgr.openGroup(W.group.key, { session, newWindow: true }), chatWith: id => mgr.open(id), claimVoice: () => mgr.claimVoice(me),
+    labelGlow: (id, lv) => app.labels?.voice?.(lv === null || id == null ? -1 : agentRec(id)?.i ?? -1, lv || 0),
+    gone: g => { if (!groups.deletedHere(g?.key)) app.toast?.(g?.name ? tr('{name} was deleted.', { name: g.name }) : tr('This group was deleted.')); close(); },
+  };
+  async function createGroup() {
+    const g = await editGroup();
+    if (g) showGroup(g.key, '@new');
+  }
 
   /** Shows agent `id` — its latest chat (latest: false — a new one), or `session` — or, with no agent named, the account's
    *  most recent chat. quiet: coming back with the page (a chat it may no longer have closes the window without a word). */
@@ -349,6 +404,7 @@ export function create(a, mgr, o = {}) {
     const elsewhere = sessionId ? mgr.holder(id, sessionId, me) : null;
     if (elsewhere) { mgr.front(elsewhere, { reveal: true }); if (!W.agentId) close(); return; }
     const tok = ++W.token;
+    leaveGroup();
     const other = W.agentId !== id;
     W.obs = null; W.helperAt = 0; stopWatching();
     resetHistory();
@@ -571,6 +627,7 @@ export function create(a, mgr, o = {}) {
   /** keep: closed with the page's account (signed out), not by the person — it comes back with the account. */
   function close({ keep = false } = {}) {
     if (!W) return;
+    W.group?.close(); W.group = null;
     const w = W; W = null;
     w.token++;
     abandonRun(w);
@@ -581,6 +638,7 @@ export function create(a, mgr, o = {}) {
     w.files.forEach(releaseFile);
     w.el.remove();
     document.removeEventListener('pointerdown', w.away, true);
+    w.offGroups?.();
     try { w.onClose?.(); } catch { /* its opener is gone */ }
     mgr.closed(me, { keep });
   }
@@ -594,6 +652,7 @@ export function create(a, mgr, o = {}) {
         <div class="cw-side-head"><b class="cw-side-title">Sidebar</b><span class="cw-grow"></span>
           <button type="button" class="btn icon cw-side-x" title="Hide the Sidebar" aria-label="Hide the Sidebar">⟨</button></div>
         <button type="button" class="btn cw-new" title="New chat (Ctrl+Shift+O)">✎ New chat</button>
+        <button type="button" class="cw-nav cg-create hidden" title="Talk with several agents at once"><span class="cw-nav-ic" aria-hidden="true">👥</span><span>Create group chat</span></button>
         <nav class="cw-navs" aria-label="Tools">
           <button type="button" class="cw-nav" data-view="search" title="Search this agent's chats (Ctrl+K)"><span class="cw-nav-ic" aria-hidden="true">🔍</span><span>Search</span></button>
           <button type="button" class="cw-nav" data-view="projects" title="Workspace projects and office folders"><span class="cw-nav-ic" aria-hidden="true">🗂</span><span>Projects</span></button>
@@ -675,6 +734,9 @@ export function create(a, mgr, o = {}) {
     $('.chatwin').addEventListener('pointerdown', () => mgr.front(me), true);
     $('.chatwin').addEventListener('focusin', () => mgr.front(me));
     $('.cw-new').onclick = () => newChat();
+    $('.cg-create').onclick = () => createGroup();
+    W.offGroups = groups.watch(() => { if (W) $w('.cg-create').classList.toggle('hidden', !groups.can()); });
+    $('.cg-create').classList.toggle('hidden', !groups.can());
     $('.cw-burger').onclick = () => toggleSide();
     $('.cw-side-x').onclick = () => toggleSide(false);
     $('.cw-agent').onclick = e => agentMenu(e.currentTarget);
@@ -753,7 +815,7 @@ export function create(a, mgr, o = {}) {
     input.addEventListener('beforeinput', e => {
       if ((e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') && !lineBreak && !e.isComposing && touch() && !W.voice.dictating) { e.preventDefault(); setTimeout(() => submit({}), 0); }
     });
-    input.addEventListener('paste', e => { const f = [...(e.clipboardData?.files || [])]; if (f.length) { e.preventDefault(); addFiles(f.map(x => (x.name && x.name !== 'image.png' ? x : new File([x], `pasted-${Date.now()}.${(x.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`, { type: x.type })))); } });
+    input.addEventListener('paste', e => { const f = pasted(e); if (f.length) { e.preventDefault(); addFiles(f); } });
     // files dropped anywhere on the chat
     const main = $('.cw-main');
     let depth = 0;
@@ -805,7 +867,7 @@ export function create(a, mgr, o = {}) {
     // its shortcuts, also while typing: Ctrl/⌘+K the search, Ctrl/⌘+Shift+O a new chat, Esc a menu (or the window)
     el.addEventListener('keydown', e => {
       const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
-      if (mod && k === 'k') { e.preventDefault(); toggleSide(true); setView('search'); }
+      if (mod && k === 'k') { e.preventDefault(); toggleSide(true); if (W.group) W.group.search(); else setView('search'); }
       else if (mod && e.shiftKey && k === 'o') { e.preventDefault(); newChat(); }
       else if (e.key === 'Escape' && (W.pop || e.target.closest('.cw-search'))) { e.preventDefault(); e.stopPropagation(); if (W.pop) closePop(); else { e.target.blur(); } }
     });
@@ -840,7 +902,7 @@ export function create(a, mgr, o = {}) {
     mgr.front(me);   // (a new window opens on top of the others)
   }
   const $w = s => W.el.querySelector(s);
-  function escape() { if (W.voice?.voiceMode) return; if (W.pop) closePop(); else if (W.el.querySelector('.cw-main.side-open')) toggleSide(false); else close(); }
+  function escape() { if (W.voice?.voiceMode || W.group?.voiceMode) return; const large = W.el.querySelector('.cw-viewer [data-v="close"]'); if (large) { large.click(); return; } if (W.pop) closePop(); else if (W.el.querySelector('.cw-main.side-open')) toggleSide(false); else close(); }
 
   /** Floating (bottom right, its own size) or full screen, as chosen (`save`: kept for next time on this device); a phone
    *  is always full screen, and goes back to the choice when the screen is wide again. */
@@ -870,7 +932,7 @@ export function create(a, mgr, o = {}) {
     else W.unread = 0;
     setMode(W.choice, { save: false });
     if (on) mgr.put(me);
-    else { mgr.front(me); if (!touch()) $w('.cw-in').focus(); }
+    else { mgr.front(me); if (W.group) W.group.focus(); else if (!touch()) $w('.cw-in').focus(); }
   }
   /** The floating window's place and size. What the person chose (W.geo: its size, and how far it sits from the room's
    *  right and bottom edges — kept with the window) is shown as far as the room allows: a panel opening moves it aside
@@ -974,6 +1036,14 @@ export function create(a, mgr, o = {}) {
   // ------------------------------------------------------------------------------------------------ the header
   function head() {
     if (!W) return;
+    if (W.group) {
+      const g = W.group.head(), put = (el, v) => { if (el._v !== v) { el._v = v; el.textContent = v; } };
+      put($w('.cw-av'), g.emoji); put($w('.cw-name'), g.name); put($w('.cw-status'), g.status); put($w('.cw-title'), g.title);
+      $w('.cw-title').title = g.title;
+      $w('.cw-status').classList.toggle('live', g.working); $w('.cw-status').classList.remove('lost');
+      mgr.changed(me);
+      return;
+    }
     const rec = agentRec(W.agentId), st = rec ? stateOf(rec, S.presence[rec.key]) : null;
     // (it runs with every piece of an answer: only what changed is written)
     const set = (el, v) => { if (el._v !== v) { el._v = v; el.textContent = v; } };
@@ -1034,7 +1104,7 @@ export function create(a, mgr, o = {}) {
     if (r?.source || !r) {
       const line = document.createElement('div');
       line.className = 'cw-group';
-      line.textContent = !r ? 'Search unavailable' : r.source === 'local' ? 'Local history only' : 'OpenClaw + local history' + (r.limited ? ' · partial results' : '');
+      line.textContent = !r ? 'Search unavailable' : r.source === 'local' ? 'Local history only' : tr('OpenClaw + local history') + (r.limited ? ' · ' + tr('partial results') : '');
       if (!r) $w('.cw-list').replaceChildren(line); else $w('.cw-list').prepend(line);
     }
   }
@@ -1071,7 +1141,7 @@ export function create(a, mgr, o = {}) {
     b.closest('.cw-nav').title = n ? `${name}'s notifications (${n} new)` : `${name}'s notifications`;
   }
   function paintSide() {
-    if (!W) return;
+    if (!W || W.group) return;
     const v = W.view, name = agentRec(W.agentId)?.name || 'this agent', proj = v === 'project' ? projOf(W.projectId) : null;
     if (v === 'project' && !proj) { W.view = 'projects'; return paintSide(); }
     $w('.cw-side').dataset.view = v;
@@ -1089,11 +1159,11 @@ export function create(a, mgr, o = {}) {
     const L = $w('.cw-list');
     if (v === 'search') {
       L.innerHTML = !W.search ? `<div class="cw-empty">Find any word you or ${esc(name)} wrote in your chats.</div>` : !W.hits ? '<div class="cw-empty">Searching…</div>'
-        : W.hits.length ? `<div class="cw-group">${plural(W.hits.length, 'result')}</div>${W.hits.map(r => `<button type="button" class="cw-item hit" data-open="${r.session}" data-msg="${r.id}" role="listitem">
+        : W.hits.length ? `<div class="cw-group">${esc(howMany(W.hits.length, '{n} result', '{n} results'))}</div>${W.hits.map(r => `<button type="button" class="cw-item hit" data-open="${r.session}" data-msg="${r.id}" role="listitem">
         <span class="cw-item-t" data-noicon>${esc(r.label)}</span><span class="cw-snip" data-noicon>${esc(r.snippet).replace(/\u0002/g, '<mark>').replace(/\u0003/g, '</mark>')}</span></button>`).join('')}` : '<div class="cw-empty">No chat mentions that.</div>';
     } else if (v === 'projects') {
       L.innerHTML = nativeProjectsHtml() + (W.projects.length ? W.projects.map(p => `<button type="button" class="cw-item cw-proj-item" data-proj="${p.id}" role="listitem"><span class="cw-proj-ic" aria-hidden="true">📂</span>
-        <span class="cw-item-t" data-noicon>${esc(p.name)}</span><span class="cw-item-n">${p.chats ? plural(p.chats, 'chat') : 'empty'}</span></button>`).join('')
+        <span class="cw-item-t" data-noicon>${esc(p.name)}</span><span class="cw-item-n">${esc(p.chats ? howMany(p.chats, '{n} chat', '{n} chats') : tr('empty'))}</span></button>`).join('')
         : `<div class="cw-empty">${W.can?.kind === 'openclaw' ? 'Office folders organize chats. Folder notes stay here and are not sent to OpenClaw.' : `A project keeps the chats about one thing together, with instructions ${esc(name)} follows in each of them — “we're planning the bakery; answer in Spanish”.`}<br><button type="button" class="btn small primary" data-a="proj-new">＋ New ${folders ? 'folder' : 'project'}</button></div>`);
       const select = L.querySelector('.cw-native-projects select');
       if (select) select.onchange = () => {
@@ -1120,16 +1190,7 @@ export function create(a, mgr, o = {}) {
       };
       t.onkeydown = e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); if (!save.disabled) saveProject(); } };
     } else if (v === 'library') {
-      const lib = W.library;
-      L.innerHTML = !lib ? '<div class="cw-empty">Loading your files…</div>' : lib.error ? `<div class="cw-empty">${esc(lib.error)}</div>`
-        : !lib.list.length ? '<div class="cw-empty">Upload any file in chat to keep it here. Sending a message shares the file with the provider.</div>'
-        : `<div class="cw-group">${plural(lib.list.length, 'file')}${lib.used ? ` · ${sizeOf(lib.used)}${lib.max ? ` of ${sizeOf(lib.max)}` : ''}` : ''}</div><div class="cw-lib">${lib.list.map(f => {
-          const url = `/api/chat/attachments/file?id=${encodeURIComponent(f.id)}`, img = thumbnailOf(f);
-          return `<div class="cw-lib-item" role="listitem"><a class="cw-lib-open" href="${url}" target="_blank" rel="noopener" title="Open ${esc(f.name)}">${img ? `<img src="${url}" alt="" loading="lazy">` : `<span class="cw-lib-ic" aria-hidden="true">${fileIcon(f.name)}</span>`}</a>
-            <span class="cw-lib-t"><span class="cw-lib-n" data-noicon>${esc(f.name)}</span><span class="cw-lib-s">${sizeOf(f.size)} · ${new Date(f.created).toLocaleDateString()}</span></span>
-            <span class="cw-lib-b"><button type="button" class="btn small" data-attach="${esc(f.id)}" title="Attach it to your next message">Attach</button>
-            <button type="button" class="btn icon small" data-unfile="${esc(f.id)}" title="Delete ${esc(f.name)}" aria-label="Delete ${esc(f.name)}">🗑</button></span></div>`;
-        }).join('')}</div>`;
+      L.innerHTML = libraryHtml(W.library);
     } else if (v === 'notify') {
       const N = W.notes;
       L.innerHTML = !N ? '<div class="cw-empty">Loading…</div>' : N.error ? `<div class="cw-empty">${esc(N.error)}</div>`
@@ -1196,6 +1257,7 @@ export function create(a, mgr, o = {}) {
   }
   /** A new chat with this agent (in `project`, when started from it). */
   function newChat({ project = null } = {}) {
+    if (W?.group) { W.group.fresh(); return; }
     if (W?.can?.caps?.sessions === false) return;   // (VO: one conversation, no new chats)
     if (!W || !W.agentId) return;
     resetHistory();
@@ -1360,7 +1422,7 @@ export function create(a, mgr, o = {}) {
     } catch (e) { app.toast?.(e.message, 'bad'); }
   }
   function moveMenu(anchor, s) {
-    const items = W.projects.map(p => ({ label: p.name, on: s.projectId === p.id, run: () => moveTo(s, p.id) }));
+    const items = W.projects.map(p => ({ label: p.name, own: true, on: s.projectId === p.id, run: () => moveTo(s, p.id) }));
     if (items.length) items.push({ sep: true });
     if (s.projectId) items.push({ label: 'No project', sub: 'Take it out of its project', run: () => moveTo(s, null) });
     items.push({ label: '＋ New project…', run: async () => { const p = await newProject(); if (p) moveTo(s, p.id); } });
@@ -1379,13 +1441,15 @@ export function create(a, mgr, o = {}) {
     W.pop = null;
   }
   /** A small menu under (or above) `anchor`: items [{ label, sub, on, run, danger }] or HTML with its own handler. */
+  // (an item's words are the office's own and translated here; own: a name somebody gave, shown as it is)
+  const menuText = text => { const icon = /^((?:ℹ|\P{L})+?\s+)(.+)$/u.exec(text); return icon && !/\p{N}/u.test(icon[1]) ? icon[1] + said(icon[2]) : said(text); };
   function popup(anchor, items, { cls = '', html = null, wire = null } = {}) {
     closePop();
     const p = W.pop = W.el.querySelector('.chatwin').appendChild(h(`<div class="cw-pop ${cls}" role="menu"></div>`));
     if (html !== null) { p.innerHTML = html; wire?.(p); }
     else {
       p.innerHTML = items.map((it, k) => (it.sep ? '<div class="cw-sep"></div>' : `<button type="button" class="cw-pi${it.on ? ' on' : ''}${it.danger ? ' danger' : ''}" data-k="${k}" role="menuitem" ${it.disabled ? 'disabled' : ''}>
-        <span class="cw-pi-l" data-noicon>${esc(it.label)}</span>${it.sub ? `<span class="cw-pi-s">${esc(it.sub)}</span>` : ''}${it.on ? '<span class="cw-pi-ok" aria-hidden="true">✓</span>' : ''}</button>`)).join('');
+        <span class="cw-pi-l" data-noicon>${esc(it.own ? it.label : menuText(it.label))}</span>${it.sub ? `<span class="cw-pi-s">${esc(it.ownSub ? it.sub : said(it.sub))}</span>` : ''}${it.on ? '<span class="cw-pi-ok" aria-hidden="true">✓</span>' : ''}</button>`)).join('');
       p.onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; const it = items[Number(b.dataset.k)]; if (it.keep) { it.run?.(b); return; } closePop(); it.run?.(); };
     }
     // placed by its anchor, inside the window, above when there is no room below
@@ -1401,44 +1465,84 @@ export function create(a, mgr, o = {}) {
   function agentMenu(anchor) {
     if (W.pop?.classList.contains('cw-pop-agents')) { closePop(); return; }
     const list = chattable();
-    if (!list.length) return;
+    if (!list.length && !groups.on()) return;
     const more = mgr.canOpen();
     const rows = directory(list, app.pickerDesks?.());
-    const preference = 'vo.chat.agent-sort.' + (auth.account?.id ?? 'local');
-    let mode = sortMode(store.get(preference, 'branch'));
+    // Agents and group chats, each a list with its own order; it opens on the kind this window shows.
+    const who = auth.account?.id ?? 'local', preference = {agents:'vo.chat.agent-sort.' + who, groups:'vo.chat.group-sort.' + who};
+    const orders = {agents:modes, groups:['branch', 'name']}, order = {agents:sortMode(store.get(preference.agents, 'branch')), groups:store.get(preference.groups, 'branch') === 'name' ? 'name' : 'branch'};
+    let tab = groups.on() && (W.group || !list.length) ? 'groups' : 'agents', mode = order.agents;
     const labels = {branch:'Branch', name:'Name', provider:'Provider'};
     const html = `<div class="cw-directory-tools">
-      ${list.length > 7 ? '<div class="cw-directory-search"><input type="search" aria-label="Find an agent" placeholder="Search agents" title="Search by name, branch or provider" autocomplete="off" spellcheck="false"><small aria-live="polite"></small></div>' : ''}
-      <div class="cw-directory-sort" role="group" aria-label="Sort agents by">
-        <span>Sort by</span>${modes.map(id => `<button type="button" data-sort="${id}">${labels[id]}</button>`).join('')}
-      </div></div>
-      <div class="cw-directory-list"></div>`;
+      ${groups.on() ? '<div class="cw-directory-tabs" role="tablist" aria-label="' + trHtml('Whom to chat with') + '">' + [['agents', 'robot', 'Agents'], ['groups', 'users', 'Group chats']].map(([id, ico, text]) => '<button type="button" role="tab" data-tab="' + id + '">' + icon(ico) + '<span>' + trHtml(text) + '</span><small></small></button>').join('') + '</div>' : ''}
+      ${list.length > 7 || groups.list().length > 7 ? '<div class="cw-directory-search"><input type="search" autocomplete="off" spellcheck="false"><small aria-live="polite"></small></div>' : ''}
+      <div class="cw-directory-sort" role="group" aria-label="${trHtml('Sort by')}"></div></div>
+      <div class="cw-directory-list"${groups.on() ? ' role="tabpanel"' : ''}></div>`;
     function rowHtml({agent:a, name, index:k, platform, connection, branch, kind}) {
       const there = a.id !== W.agentId ? mgr.showing(a.id, me) : null, on = a.id === W.agentId;
       const sub = [mode !== 'provider' && platform, (mode === 'provider' || connection !== platform) && connection,
-        mode !== 'branch' && branch, there && 'Open in another window',
-        !a.mine && (a.level === 'manage' ? 'Shared to manage' : 'Shared with you')].filter(Boolean).join(' · ');
+        mode !== 'branch' && branch, there && tr('Open in another window'),
+        !a.mine && tr(a.level === 'manage' ? 'Shared to manage' : 'Shared with you')].filter(Boolean).join(' · ');
       return `<div class="cw-pi-row"><button type="button" class="cw-pi${on ? ' on' : ''}" data-k="${k}" ${on ? 'aria-current="true"' : ''}>
           <span class="cw-directory-avatar" aria-hidden="true"><span class="cw-directory-face" data-noicon>${esc(a.emoji || '🤖')}</span>${providerMark(kind)}</span>
           <span class="cw-pi-l" data-noicon>${esc(name)}</span>
           <span class="cw-pi-s">${esc(sub)}</span>${on ? '<span class="cw-pi-ok" aria-hidden="true">✓</span>' : ''}</button>
-        <button type="button" class="cw-pi-new" data-new="${k}" title="${more ? `Open ${esc(a.name)} in a new window` : 'Four chat windows are open: close one first'}" aria-label="Open ${esc(a.name)} in a new window"${more ? '' : ' disabled'}>${icon('newwin')}</button></div>`;
+        <button type="button" class="cw-pi-new" data-new="${k}" title="${more ? trHtml('Open {name} in a new window', { name: esc(a.name) }) : trHtml('Four chat windows are open: close one first')}" aria-label="${trHtml('Open {name} in a new window', { name: esc(a.name) })}"${more ? '' : ' disabled'}>${icon('newwin')}</button></div>`;
     }
+    /** The branches somebody works in and your own groups: each a chat with everybody in it. By branch: the two apart; by name: one list. */
+    const chatsOf = query => {
+      const fold = v => String(v || '').normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase(), words = fold(query).split(/\s+/).filter(Boolean);
+      const all = groups.on() ? groups.list().filter(g => g.kind === 'group' || g.members.length) : [];
+      const found = all.filter(g => { const text = fold([g.name, 'group chat', ...g.members.map(m => m.name)].join(' ')); return words.every(w => text.includes(w)); })
+        .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+      return { all, found, searching: words.length > 0 };
+    };
+    function groupsHtml(query) {
+      const { all, found, searching } = chatsOf(query);
+      const row = g => {
+        const on = W.group?.key === g.key, name = esc(g.name);
+        return '<div class="cw-pi-row"><button type="button" class="cw-pi' + (on ? ' on' : '') + '" data-group="' + esc(g.key) + '"' + (on ? ' aria-current="true"' : '') + '><span class="cw-directory-avatar" aria-hidden="true">' + groupFace(g) + '</span><span class="cw-pi-l" data-noicon>' + name + '</span><span class="cw-pi-s"><span>' + trHtml(g.kind === 'branch' ? 'Branch' : 'Your group') + '</span> · <span data-noicon>' + esc(groupLine(g)) + '</span></span>' + (on ? '<span class="cw-pi-ok" aria-hidden="true">✓</span>' : '') + '</button>'
+          + '<button type="button" class="cw-pi-new" data-newgroup="' + esc(g.key) + '" title="' + trHtml(more ? 'Open in a new window' : 'Four chat windows are open: close one first') + '" aria-label="' + trHtml('Open {name} in a new window', { name }) + '"' + (more ? '' : ' disabled') + '>' + icon('newwin') + '</button></div>';
+      };
+      const parts = order.groups === 'name' ? [['', found]] : [['Branches', found.filter(g => g.kind === 'branch')], ['Your groups', found.filter(g => g.kind !== 'branch')]].filter(p => p[1].length);
+      const create = groups.can() && !searching ? '<button type="button" class="cw-pi cg-pick-new" data-create="1"><span class="cw-directory-avatar" aria-hidden="true"><span class="cg-tile is-plus">' + icon('plus') + '</span></span><span class="cw-pi-l" data-i18n>Create group chat</span><span class="cw-pi-s" data-i18n>Put any agents together</span></button>' : '';
+      return create + parts.map(([label, rows]) => label ? '<section role="group" aria-label="' + trHtml(label) + '"><div class="cw-directory-heading"><strong>' + trHtml(label) + '</strong><span>' + rows.length + '</span></div>' + rows.map(row).join('') + '</section>' : rows.map(row).join('')).join('')
+        + (!found.length && (searching || !create) ? empty(all.length && searching ? 'No matching group chats' : 'No group chats yet', 'agents', pickerGroups(rows, 'name', query).reduce((n, g) => n + g.rows.length, 0), searching) : '');
+    }
+    /** Nothing here: said, with the way to the other list when what was looked for is there. */
+    const empty = (text, other, n, searching) => '<div class="cw-directory-empty" role="status">' + trHtml(text) + (searching && n && groups.on() ? '<button type="button" class="btn small" data-other="' + other + '">' + esc(other === 'agents' ? howMany(n, 'Show {n} agent', 'Show {n} agents') : howMany(n, 'Show {n} group chat', 'Show {n} group chats')) + '</button>' : '') + '</div>';
     popup(anchor, null, { cls: 'cw-pop-agents', html, wire: p => {
       p.setAttribute('role','dialog');
-      p.setAttribute('aria-label','Choose an agent');
+      p.setAttribute('aria-label', tr('Choose an agent or a group'));
       anchor.setAttribute('aria-expanded','true');
       const search = p.querySelector('input');
       const body = p.querySelector('.cw-directory-list');
       const faces = new Map();
+      const sorts = p.querySelector('.cw-directory-sort');
+      /** What stands above the list: which of the two it is, how many each has (while searching: how many fit), and the orders it has. */
+      const tools = found => {
+        const chats = chatsOf(search?.value), here = tab === 'agents';
+        for (const b of p.querySelectorAll('[data-tab]')) {
+          const on = b.dataset.tab === tab;
+          b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1;
+          b.querySelector('small').textContent = b.dataset.tab === 'agents' ? found : chats.found.length;
+        }
+        if (sorts.dataset.of !== tab) { sorts.dataset.of = tab; sorts.innerHTML = '<span>' + trHtml('Sort by') + '</span>' + orders[tab].map(id => '<button type="button" data-sort="' + id + '">' + trHtml(labels[id]) + '</button>').join(''); }
+        for (const b of sorts.querySelectorAll('[data-sort]')) b.setAttribute('aria-pressed', String(b.dataset.sort === order[tab]));
+        if (!search) return;
+        search.placeholder = here ? 'Search agents' : 'Search group chats';
+        search.setAttribute('aria-label', here ? 'Find an agent' : 'Find a group chat');
+        search.title = here ? 'Search by name, branch or provider' : 'Search by name or by who is in it';
+        p.querySelector('.cw-directory-search small').textContent = here ? found + ' / ' + rows.length : chats.found.length + ' / ' + chats.all.length;
+      };
       const draw = () => {
-        p.querySelectorAll('[data-sort]').forEach(b => b.setAttribute('aria-pressed',String(b.dataset.sort === mode)));
-        const groups = pickerGroups(rows, mode, search?.value);
-        if (search) p.querySelector('.cw-directory-search small').textContent = groups.reduce((n,g)=>n+g.rows.length,0) + ' / ' + rows.length;
-        body.innerHTML = groups.map(g => g.label ? `<section role="group" aria-label="${esc(g.label)}">
+        mode = order.agents;
+        const found = pickerGroups(rows, mode, search?.value), n = found.reduce((n,g)=>n+g.rows.length,0);
+        tools(n);
+        body.innerHTML = tab === 'groups' ? groupsHtml(search?.value) : (found.map(g => g.label ? `<section role="group" aria-label="${esc(g.label)}">
           <div class="cw-directory-heading"><strong>${esc(g.label)}</strong><span>${g.rows.length}</span></div>
           ${g.rows.map(rowHtml).join('')}</section>` : g.rows.map(rowHtml).join('')).join('') ||
-          '<div class="cw-directory-empty" role="status">No matching agents</div>';
+          empty(rows.length ? 'No matching agents' : 'No agents yet', 'groups', chatsOf(search?.value).found.length, !!search?.value.trim()));
         // Only paint a portrait once for this popup. Sorting moves the
         // original canvas; agents without a desk keep their own emoji.
         for (const b of body.querySelectorAll('[data-k]')) {
@@ -1451,23 +1555,36 @@ export function create(a, mgr, o = {}) {
         body.scrollTop = 0;
       };
       draw();
+      // (the groups may still be on their way, or change while it is open: they come in without moving the list)
+      const unwatch = groups.watch(c => {
+        if (W?.pop !== p) { unwatch(); return; }
+        if (!['groups', 'group', 'status'].includes(c.type) || p.contains(document.activeElement) && document.activeElement.closest('.cw-directory-list')) return;
+        if (tab === 'agents') { tools(pickerGroups(rows, mode, search?.value).reduce((n, g) => n + g.rows.length, 0)); return; }
+        const at = body.scrollTop; draw(); body.scrollTop = at;
+      });
       search?.addEventListener('input', draw);
-      p.querySelector('.cw-directory-sort').onclick = e => {
+      sorts.onclick = e => {
         const key = e.target.closest('[data-sort]')?.dataset.sort;
-        if (!key || mode === key) return;
-        mode = sortMode(key);
-        store.set(preference, mode);
+        if (!key || order[tab] === key) return;
+        order[tab] = key;
+        store.set(preference[tab], key);
         draw();
       };
+      const turn = (to, focus) => { if (to === tab) return; tab = to; draw(); if (focus) p.querySelector('[data-tab=' + tab + ']')?.focus({ preventScroll: true }); else if (search && !touch()) search.focus({ preventScroll: true }); };
+      const tabs = p.querySelector('.cw-directory-tabs');
+      if (tabs) {
+        tabs.onclick = e => { const b = e.target.closest('[data-tab]'); if (b) turn(b.dataset.tab, true); };
+        tabs.onkeydown = e => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) { e.preventDefault(); turn(e.key === 'Home' ? 'agents' : e.key === 'End' ? 'groups' : tab === 'agents' ? 'groups' : 'agents', true); } };
+      }
       p.addEventListener('keydown', e => {
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePop(); return; }
-        if (e.key === 'Enter' && e.target === search && body.querySelectorAll('button[data-k]').length === 1) {
+        if (e.key === 'Enter' && e.target === search && body.querySelectorAll('button:is([data-k],[data-group])').length === 1) {
           e.preventDefault();
-          body.querySelector('button[data-k]').click();
+          body.querySelector('button:is([data-k],[data-group])').click();
           return;
         }
         if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-        const buttons = [...body.querySelectorAll('button[data-k]')];
+        const buttons = [...body.querySelectorAll('button:is([data-k],[data-group],[data-create])')];
         if (!buttons.length) return;
         e.preventDefault();
         const i = buttons.indexOf(document.activeElement);
@@ -1478,6 +1595,19 @@ export function create(a, mgr, o = {}) {
       // Do not open a phone's software keyboard until the user taps Search.
       if (!touch()) (search?.getClientRects().length ? search : p.querySelector('[aria-pressed=true]')).focus({preventScroll:true});
       const go = (e, neww) => {
+        const other = e.target.closest('[data-other]');
+        if (other) { turn(other.dataset.other); return; }
+        const t = e.target.closest('[data-group], [data-newgroup], [data-create]');
+        if (t && !t.disabled) {
+          closePop();
+          if (t.dataset.create) createGroup();
+          else if (neww || t.dataset.newgroup) mgr.openGroup(t.dataset.newgroup || t.dataset.group, { newWindow: true });
+          else if (t.dataset.group !== W.group?.key) {
+            const there = mgr.groupHolder(t.dataset.group, null, me);
+            if (there) mgr.front(there, { reveal: true }); else showGroup(t.dataset.group);
+          }
+          return;
+        }
         const b = e.target.closest('[data-k], [data-new]');
         if (!b || b.disabled) return;
         const a = list[Number(b.dataset.k ?? b.dataset.new)];
@@ -1505,7 +1635,7 @@ export function create(a, mgr, o = {}) {
       ...(!oc || (manage && caps.titles !== false) ? [{ label: oc ? 'Rename on OpenClaw' : 'Rename', run: () => rename(s) }] : []),
       ...(!manage || caps.titles !== false ? [{ label: s.pinned ? 'Unpin' : 'Pin to the top', sub: manage ? 'Synced with OpenClaw' : W.can?.kind === 'openclaw' ? 'In this office only' : '', run: () => prefs(s, { pinned: !s.pinned }).then(refreshList).catch(e => app.toast?.(e.message, 'bad')) }] : []),
       ...own,
-      { label: 'Move to a project', sub: projOf(s.projectId)?.name || '', keep: true, run: () => moveMenu(anchor, s) },
+      { label: 'Move to a project', sub: projOf(s.projectId)?.name || '', ownSub: true, keep: true, run: () => moveMenu(anchor, s) },
       ...(W.session?.id !== s.id && !mgr.holder(s.agentId || W.agentId, s.id, me) ? [{ label: 'Open in a new window', sub: mgr.canOpen() ? 'Beside this one' : 'Four chat windows are open: close one first', disabled: !mgr.canOpen(), run: () => mgr.open(s.agentId || W.agentId, { session: s.id, newWindow: true }) }] : []),
       { label: 'Export as Markdown', sub: 'Download this chat as a text file', run: () => exportChat(s) },
       { sep: true },
@@ -1518,8 +1648,8 @@ export function create(a, mgr, o = {}) {
    *  close them. */
   function winsMenu(anchor) {
     const list = mgr.list();
-    const items = list.map(({ win, st }) => ({ label: `${st.emoji}  ${st.name}`, on: win === me, run: () => { if (win !== me) mgr.front(win, { reveal: true }); },
-      sub: [win === me ? 'This window' : st.min ? 'Put away' : '', st.title, st.waiting ? 'waiting for you' : st.working ? 'working' : '', st.unread ? `${st.unread} new` : ''].filter(Boolean).join(' · ') }));
+    const items = list.map(({ win, st }) => ({ label: `${st.emoji}  ${st.name}`, own: true, ownSub: true, on: win === me, run: () => { if (win !== me) mgr.front(win, { reveal: true }); },
+      sub: [win === me ? tr('This window') : st.min ? tr('Put away') : '', st.title, st.waiting ? tr('waiting for you') : st.working ? tr('working') : '', st.unread ? tr('{n} new', { n: st.unread }) : ''].filter(Boolean).join(' · ') }));
     items.push({ sep: true });
     if (!phone()) items.push({ label: 'Side by side', sub: 'Every open window across the screen', disabled: list.length < 2, run: () => mgr.tile() });
     items.push({ label: 'Put the others away', sub: 'They keep working, each by the 💬 button', disabled: !list.some(x => x.win !== me && !x.st.min), run: () => mgr.putOthers(me) });
@@ -1623,11 +1753,7 @@ export function create(a, mgr, o = {}) {
       for (const f of m.meta?.attachments || []) out.push(`- Attached: ${f.name}`);
       if (m.meta?.attachments?.length) out.push('');
     }
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([out.join('\n')], { type: 'text/markdown;charset=utf-8' }));
-    a.download = `${String(s.label || 'chat').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').trim().slice(0, 80) || 'chat'}.md`;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    saveMarkdown(s.label, out);
   }
   function prefs(s, p) { return post('/api/chat-sessions/prefs', { agent: s.agentId, session: s.id, observed: observation(s), ...p }).then(r => { if (W?.session?.id === s.id) W.session = { ...W.session, ...r.session }; return r; }); }
 
@@ -1724,7 +1850,7 @@ export function create(a, mgr, o = {}) {
     const p = popup($w('.cw-box'), null, { cls: 'cw-pop-cmds pv-pop', html, wire: el => { el.onclick = e => { const b = e.target.closest('[data-k]'); if (b) choose(flat[Number(b.dataset.k)]); }; } });
     p.querySelector('[data-k]')?.classList.add('hl');
   }
-  /** (VO) An office provider's agent (the layer's kind `office`: Claude Code, OpenCode, Antigravity, a Hermes API
+  /** (VO) An office provider's agent (the layer's kind `office`: Claude Code, a Hermes API
    *  server, an extension): its model and thinking are the agent's own settings, shown and not chosen here, as in the
    *  office's own window (a model picker for them comes in a later release). */
   function fixedModel() { return W?.can?.kind === 'office'; }
@@ -1742,10 +1868,10 @@ export function create(a, mgr, o = {}) {
     if (fixedModel()) return;
     const m = W.models;
     if (!m || (!m.models?.length && W.can?.kind !== 'openclaw')) return popup(anchor, [{ label: m ? 'No other models here' : 'Loading the models…', disabled: true }]);
-    const cur0 = curModel() || W.prov?.model || m.default, cur = modelEntry(cur0)?.id || cur0, price = x => (x.priceIn !== undefined ? `$${x.priceIn} / $${x.priceOut} per M tokens` : '');
+    const cur0 = curModel() || W.prov?.model || m.default, cur = modelEntry(cur0)?.id || cur0, price = x => (x.priceIn !== undefined ? trHtml('{price} per M tokens', { price: `$${x.priceIn} / $${x.priceOut}` }) : '');
     const row = x => `<button type="button" class="cw-pi${x.id === cur ? ' on' : ''}${x.unavailable ? ' off' : ''}" data-model="${esc(x.id)}" role="option">
       <span class="cw-pi-l">${esc(x.label || x.id)}${x.id === m.default ? ' <em>default</em>' : ''}</span>
-      <span class="cw-pi-s">${[x.unavailable ? `<span class="cw-pi-warn">${esc(notNow(x.unavailable))}</span>` : '', x.images ? '👁 images' : '', x.files ? '📄 files' : '', price(x), x.context ? `${kTok(x.context)} context` : ''].filter(Boolean).join(' · ')}</span>${x.id === cur ? '<span class="cw-pi-ok">✓</span>' : ''}</button>`;
+      <span class="cw-pi-s">${[x.unavailable ? `<span class="cw-pi-warn">${esc(notNow(x.unavailable))}</span>` : '', x.images ? '👁 ' + trHtml('images') : '', x.files ? '📄 ' + trHtml('files') : '', price(x), x.context ? trHtml('{size} context', { size: kTok(x.context) }) : ''].filter(Boolean).join(' · ')}</span>${x.id === cur ? '<span class="cw-pi-ok">✓</span>' : ''}</button>`;
     const paint = (p, q) => {
       const t = q.toLowerCase(), list = m.models.filter(x => !t || x.id.toLowerCase().includes(t) || String(x.label || '').toLowerCase().includes(t));
       list.sort((a, b) => (b.id === m.default) - (a.id === m.default) || (b.id === cur) - (a.id === cur));
@@ -1775,12 +1901,12 @@ export function create(a, mgr, o = {}) {
       return [['', 'Default', 'Hermes\' own setting'], ...hl.map(x => [x.id, x.label || cap1(x.id), x.id === 'none' ? 'Thinking off' : ''])];
     }
     if (!mm || !Array.isArray(mm.effort) || !mm.effort.length) return W.can?.kind === 'openclaw' ? [] : EFFORT;
-    return [['', 'Default', mm.effortDefault ? `The model's own: ${mm.effortDefault}` : 'The model\'s own'], ...mm.effort.map(x => [x.id, cap1(x.label || x.id), x.description || (x.id === 'off' ? 'Answers at once' : '')])];
+    return [['', 'Default', mm.effortDefault ? tr('The model\'s own: {level}', { level: mm.effortDefault }) : 'The model\'s own'], ...mm.effort.map(x => [x.id, cap1(x.label || x.id), x.description || (x.id === 'off' ? 'Answers at once' : '')])];
   }
   function effortMenu(anchor) {
     const list = efforts(), cur = checkedEffort(curEffort() || W.prov?.effort || '', list);
     const name = v => list.find(x => x[0] === v)?.[1] || cap1(v);
-    popup(anchor, list.map(([v, l, s]) => { const w = effortWire(v); return { label: l, sub: w ? `Sends ${name(w)} on this route` : s, on: v === cur, run: () => setPref('effort', v || null) }; }), { cls: 'cw-pop-effort' });
+    popup(anchor, list.map(([v, l, s]) => { const w = effortWire(v); return { label: l, sub: w ? tr('Sends {level} on this route', { level: name(w) }) : s, on: v === cur, run: () => setPref('effort', v || null) }; }), { cls: 'cw-pop-effort' });
   }
   /** The level to show as chosen: the chosen one, or — one this model doesn't list, which its route sends as one it does —
    *  that one (as Hermes' Desktop checks it). */
@@ -1952,9 +2078,9 @@ export function create(a, mgr, o = {}) {
     const r = await loadRunOpts(true);
     if (!r || W?.runOpts?.key !== t.key) return app.toast?.('Could not read this agent\'s models.', 'bad');
     const own = r.agentModel || r.models.find(m => m.isDefault)?.id || '';
-    const items = [{ label: 'Default', sub: own ? `The agent's own: ${runLabelOf(r, own)}` : 'The agent\'s own model', on: !r.model, disabled: !r.canChange,
+    const items = [{ label: 'Default', sub: own ? tr('The agent\'s own: {name}', { name: runLabelOf(r, own) }) : 'The agent\'s own model', on: !r.model, disabled: !r.canChange,
       run: () => setRunOpts(t, { model: '' }, 'Its own model') }];
-    for (const m of r.models) items.push({ label: m.label || m.id, sub: [m.description, m.id !== m.label ? m.id : ''].filter(Boolean).join(' · '),
+    for (const m of r.models) items.push({ label: m.label || m.id, own: true, ownSub: true, sub: [m.description, m.id !== m.label ? m.id : ''].filter(Boolean).join(' · '),
       on: r.model === m.id, disabled: !r.canChange, run: () => setRunOpts(t, { model: m.id }, m.label || m.id) });
     if (!r.models.length) items.push({ label: 'No model list here', sub: r.modelsError || 'Its program did not name its models.', disabled: true });
     if (!r.canChange) items.push({ sep: true }, { label: '🔒  Only the office\'s owner can change this', sub: 'Sign in with the office passcode.', disabled: true });
@@ -1966,7 +2092,7 @@ export function create(a, mgr, o = {}) {
     const r = await loadRunOpts(true);
     if (!r || W?.runOpts?.key !== t.key) return app.toast?.('Could not read this agent\'s thinking levels.', 'bad');
     const meta = runMetaOf(r), levels = runLevelsOf(r);
-    const items = [{ label: 'Default', sub: meta?.effortDefault ? `The model's own: ${levelName(meta.effortDefault)}` : 'The model\'s own', on: !r.effort, disabled: !r.canChange,
+    const items = [{ label: 'Default', sub: meta?.effortDefault ? tr('The model\'s own: {level}', { level: levelName(meta.effortDefault) }) : 'The model\'s own', on: !r.effort, disabled: !r.canChange,
       run: () => setRunOpts(t, { effort: '' }, 'The model\'s own thinking') }];
     for (const e of levels) items.push({ label: levelName(e.id), sub: e.description || '', on: r.effort === e.id, disabled: !r.canChange,
       run: () => setRunOpts(t, { effort: e.id }, `${levelName(e.id)} thinking`) });
@@ -1979,7 +2105,7 @@ export function create(a, mgr, o = {}) {
       const d = await post('/api/agent-run-options', { kind: t.kind, agent: t.agent, ...patch });
       if (!d || d.ok === false) throw new Error(d?.error || 'Could not change it.');
       if (W === w) { w.runOpts = { ...d, models: Array.isArray(d.models) ? d.models : [], key: t.key }; paintComposer(); }
-      app.toast?.(`${what} from this agent's next message.`, '', 3200, '🧠');
+      app.toast?.(tr('{item} from this agent\'s next message.', { item: said(what) }), '', 3200, '🧠');
     } catch (e) { app.toast?.(e.message || 'Could not change it.', 'bad'); }
   }
   function paintCtx(caps) {
@@ -1989,12 +2115,12 @@ export function create(a, mgr, o = {}) {
     b.querySelector('.cw-tool-lb').textContent = `${pct}%`;
     b.querySelector('.cw-ring-v').style.strokeDasharray = `${(50.27 * pct / 100).toFixed(2)} 50.27`;
     b.classList.toggle('warn', pct >= 75); b.classList.toggle('bad', pct >= 92);
-    b.title = `Context: ${kTok(u.used)} of ${kTok(u.size)} tokens (${pct}%)${money(u.cost) ? ` · cost so far ${money(u.cost)}` : ''}`;
+    b.title = tr('Context: {used} of {size} tokens ({n}%)', { used: kTok(u.used), size: kTok(u.size), n: pct }) + (money(u.cost) ? ' · ' + tr('Cost so far: {cost}', { cost: money(u.cost) }) : '');
   }
   function ctxInfo(anchor) {
     const u = W.usage, pct = pctOf(u);
     if (pct === null) return;
-    popup(anchor, [{ label: `${u.used.toLocaleString()} of ${u.size.toLocaleString()} tokens`, sub: `${pct}% of this model's context window is used by the conversation`, disabled: true },
+    popup(anchor, [{ label: tr('{used} of {size} tokens', { used: u.used.toLocaleString(locale()), size: u.size.toLocaleString(locale()) }), sub: tr('{n}% of this model\'s context window is used by the conversation', { n: pct }), disabled: true },
       // (the provider's own estimate for this chat at its models' prices: OpenClaw's estimatedCostUsd)
       ...(money(u.cost) ? [{ label: `Cost so far: ${money(u.cost)}`, sub: 'What the provider counts for this chat at its model prices', disabled: true }] : []),
       ...(pct >= 75 ? [{ label: 'Nearly full', sub: 'The agent compacts older messages when it fills up; a new chat starts empty', disabled: true }] : [])], { cls: 'cw-pop-ctx' });
@@ -2002,7 +2128,7 @@ export function create(a, mgr, o = {}) {
 
   // ------------------------------------------------------------------------------------------------ the thread
   function paintThread() {
-    if (!W) return;
+    if (!W || W.group) return;
     const T = $w('.cw-thread'), rec = agentRec(W.agentId);
     paintCard();
     earlierButton();
@@ -2011,9 +2137,9 @@ export function create(a, mgr, o = {}) {
     if (!W.messages.length && !W.run && !W.obs) {
       if (W.history?.before) { T.innerHTML = ''; return; }
       T.innerHTML = `<div class="cw-hello"><div class="cw-hello-av" data-avatar>${esc(rec?.emoji || '🤖')}</div>
-        <h2>How can I help${auth.account?.displayName ? `, ${esc(auth.account.displayName.split(' ')[0])}` : ''}?</h2>
-        <p class="dim">${esc(rec?.name || 'Your agent')} ${rec?.provider ? `works through ${esc(rec.provider.label)}: its steps, the tools it uses and what it asks you show here as it works.` : curMode() === 'work' ? 'is at work for you: it knows its job, what you told it and the real date and time, and reads the files you attach.' : 'reads what you write and the files you attach, and can do things for you in the city.'}</p>
-        <div class="cw-sugg">${(rec?.provider ? SUGGEST_PROVIDER : SUGGEST_MODE[curMode()] || SUGGEST).map(s => `<button type="button" class="cw-sug" data-sug="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>`;
+        <h2>${auth.account?.displayName ? trHtml('How can I help, {name}?', { name: esc(auth.account.displayName.split(' ')[0]) }) : trHtml('How can I help?')}</h2>
+        <p class="dim">${trHtml(rec?.provider ? '{name} works through {provider}: its steps, the tools it uses and what it asks you show here as it works.' : curMode() === 'work' ? '{name} is at work for you: it knows its job, what you told it and the real date and time, and reads the files you attach.' : '{name} reads what you write and the files you attach, and can do things for you in the city.', { name: esc(rec?.name || tr('Your agent')), provider: esc(rec?.provider?.label || '') })}</p>
+        <div class="cw-sugg">${(rec?.provider ? SUGGEST_PROVIDER : SUGGEST_MODE[curMode()] || SUGGEST).map(s => `<button type="button" class="cw-sug" data-sug>${trHtml(s)}</button>`).join('')}</div></div>`;
       return;
     }
     const lastA = [...W.messages].reverse().find(m => m.role === 'assistant');
@@ -2036,7 +2162,7 @@ export function create(a, mgr, o = {}) {
     if (!list?.length) return '';
     return `<div class="cw-media">${list.map(m => {
       const src = esc(m.src || ''), name = esc(m.name || 'attachment');
-      const size = Number.isFinite(m.size) && m.size > 0 ? ` · ${fileSize(m.size)}` : '', dl = label => `<a class="cw-ic" href="${src}" download="${name}" title="${label}" aria-label="${label}">⤓</a>`;
+      const size = Number.isFinite(m.size) && m.size > 0 ? ` · ${sizeOf(m.size)}` : '', dl = label => `<a class="cw-ic" href="${src}" download="${name}" title="${label}" aria-label="${label}">⤓</a>`;
       // (as OpenClaw's Control UI: a picture opens large; download it, or copy it where the browser allows)
       if (m.kind === 'image') return `<span class="cw-mimgw"><a class="cw-mimg" href="${src}" target="_blank" rel="noopener" title="${name}" data-name="${name}"><img src="${src}" alt="${name}" loading="lazy" decoding="async"${m.w > 0 && m.h > 0 ? ` width="${Math.round(m.w)}" height="${Math.round(m.h)}"` : ''}></a>
         <span class="cw-mimg-acts">${dl('Download image')}${canCopyImage() ? `<button type="button" class="cw-ic" data-a="img-copy" data-src="${src}" title="Copy image" aria-label="Copy image">⧉</button>` : ''}</span></span>`;
@@ -2137,12 +2263,13 @@ export function create(a, mgr, o = {}) {
       const b = ev.target.closest('[data-v]'), what = b?.dataset.v;
       if (what === 'prev') step(-1); else if (what === 'next') step(1);
       else if (what === 'in') zoom(ZOOM_STEP); else if (what === 'out') zoom(1 / ZOOM_STEP); else if (what === 'fit') { z = null; zoomed(); }
-      else if (what === 'copy') { try { await copyImage(img.src); b.textContent = '✓'; setTimeout(() => { b.textContent = '⧉'; }, 1200); } catch { app.toast?.('Could not copy the image', 'bad'); } }
+      else if (what === 'copy') { try { await copyImage(img.src); b.textContent = '✓'; setTimeout(() => { b.textContent = '⧉'; }, 1200); } catch { app.toast?.(tr('Could not copy the image'), 'bad'); } }
       else if (what === 'close' || ev.target === v || ev.target === stage) close();
     });
     stage.addEventListener('wheel', ev => { if (!ev.ctrlKey) return; ev.preventDefault(); zoom(ev.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP); }, { passive: false });
     v.addEventListener('keydown', ev => {
-      if (ev.key === 'Escape') { ev.stopPropagation(); close(); } else if (ev.key === 'ArrowLeft') step(-1); else if (ev.key === 'ArrowRight') step(1);
+      if (ev.key.length === 1 || /^(Escape|Arrow)/.test(ev.key)) ev.stopPropagation();   // (not the office's shortcuts)
+      if (ev.key === 'Escape') close(); else if (ev.key === 'ArrowLeft') step(-1); else if (ev.key === 'ArrowRight') step(1);
       else if (ev.key === '+' || ev.key === '=') zoom(ZOOM_STEP); else if (ev.key === '-') zoom(1 / ZOOM_STEP); else if (ev.key === '0') { z = null; zoomed(); }
     });
     main.classList.add('viewing');   // (the thread hidden behind it: a playing video draws over anything in some browsers)
@@ -2185,20 +2312,24 @@ export function create(a, mgr, o = {}) {
     }
     const r = render(m.text);
     return `<div class="cw-msg assistant${m.status === 'stopped' ? ' stopped' : ''}"${m.id ? ` data-id="${esc(m.id)}"` : ''}><div class="cw-mav" data-avatar>${esc(rec?.emoji || '🤖')}</div><div class="cw-mbody">
-      ${m.meta?.thinking ? `<details class="cw-think"><summary>Thought${Number.isFinite(m.meta.ms) ? ` for ${secs(m.meta.ms)}` : ''}</summary><div class="cw-think-t" data-noicon>${esc(m.meta.thinking)}</div></details>` : ''}
-      ${m.meta?.steps?.length ? stepsHtml(m.meta.steps.map(s => ({ ...s, ...(W.stepSeen.get(String(s.id)) || {}), done: true })), false) : ''}${tabCardsHtml(m.meta?.steps)}<div class="cw-md" data-noicon>${r.html}</div>${preview}${mediaHtml(m.meta?.media)}${apprHtml(m.meta?.approvals)}${m.status === 'stopped' ? '<div class="cw-stopped">Stopped</div>' : ''}
+      ${workHtml(m.meta)}<div class="cw-md" data-noicon>${r.html}</div>${preview}${mediaHtml(m.meta?.media)}${apprHtml(m.meta?.approvals)}${m.status === 'stopped' ? '<div class="cw-stopped">Stopped</div>' : ''}
       <div class="cw-mact"><button type="button" class="cw-ic" data-a="copy" title="Copy" aria-label="Copy">⧉</button>${m.id && m.text ? readBtn(m.id) : ''}${last && rewrites() ? '<button type="button" class="cw-ic" data-a="regen" title="Write it again" aria-label="Write it again">↻</button>' : ''}${metaLine(m.meta)}</div></div></div>`;
   }
-  function readBtn(id) {
-    if (W.voice?.canRead === false) return '';   // (the office's window has no read-aloud)
-    const on = W.voice?.readingId === id;
+  /** How an answer came to be: its thoughts, its steps, the pages it opened. */
+  function workHtml(meta) {
+    return `${meta?.thinking ? `<details class="cw-think"><summary>Thought${Number.isFinite(meta.ms) ? ` for ${secs(meta.ms)}` : ''}</summary><div class="cw-think-t" data-noicon>${esc(meta.thinking)}</div></details>` : ''}
+      ${meta?.steps?.length ? stepsHtml(meta.steps.map(s => ({ ...s, ...(W.stepSeen.get(String(s.id)) || {}), done: true })), false) : ''}${tabCardsHtml(meta?.steps)}`;
+  }
+  function readBtn(id, voice = W.voice) {
+    if (voice?.canRead === false) return '';   // (the office's window has no read-aloud)
+    const on = voice?.readingId === id;
     return `<button type="button" class="cw-ic${on ? ' on' : ''}" data-a="speak" title="${on ? 'Stop reading' : 'Read aloud'}" aria-label="${on ? 'Stop reading' : 'Read aloud'}">${on ? '⏹' : '🔊'}</button>`;
   }
   function runHtml(rec, R = W.run || W.obs) {
     const via = R.observed ? `<div class="cw-via">${R.helper ? 'From a helper it started' : 'From another of its channels'}</div>` : '';
     if (view()) return `<div class="cw-msg assistant live pv${R.observed ? ' observed' : ''}"><div class="cw-mbody">${via}<div data-part="flow" class="hv-flow"></div><div data-part="appr"></div><div data-part="qs"></div><div data-part="foot"></div></div></div>`;
     return `<div class="cw-msg assistant live${R.observed ? ' observed' : ''}"><div class="cw-mav" data-avatar>${esc(rec?.emoji || '🤖')}</div><div class="cw-mbody">${via}`
-      + '<div data-part="think"></div><div data-part="steps"></div><div data-part="tabs"></div><div data-part="body"></div><div data-part="appr"></div><div data-part="qs"></div></div></div>';
+      + LIVE_PARTS + '</div></div>';
   }
   /** Brings the live answer up to date with the run, touching only what changed. */
   function updateLive(live, R) {
@@ -2207,7 +2338,7 @@ export function create(a, mgr, o = {}) {
       v.updateFlow(live.querySelector('[data-part="flow"]'), R);
       if (setPart(live, 'foot', v.footHtml(R))) v.tick(live, R, waitingOn(R));
       // (what waits for the person, as the provider's own app draws it)
-      const pn = v.panels ? v.panels(R, cctx()) : { appr: apprHtml(R.approvals), qs: (R.questions || []).map(questionHtml).join('') };
+      const pn = v.panels ? v.panels(R, cctx()) : { appr: apprHtml(R.approvals), qs: (R.questions || []).map(q => questionHtml(q)).join('') };
       setPart(live, 'appr', pn.appr);
       setPart(live, 'qs', pn.qs);
       return;
@@ -2250,7 +2381,7 @@ export function create(a, mgr, o = {}) {
     const phase = W.can?.kind === 'paperclip' && text.trim() && R.phase ? '<small class="cw-appr-s">'+esc(R.phase)+'</small>' : '';
     const appr = phase + apprHtml(R.approvals);
     setPart(live, 'appr', appr ? `<div class="cw-apprs">${appr}</div>` : '');
-    setPart(live, 'qs', (R.questions || []).map(questionHtml).join(''));
+    setPart(live, 'qs', (R.questions || []).map(q => questionHtml(q, R.name)).join(''));
   }
   /** The live steps: the last few as cards (each drawn again only when it changed), the finished ones before them folded. */
   function updateSteps(box, R, steps) {
@@ -2318,18 +2449,18 @@ export function create(a, mgr, o = {}) {
     if (rf && rf.state === 'pending' && rf.accepted && Number.isInteger(p.revision) && p.revision > rf.baseline) { clearTimeout(rf.timer); rf.state = 'updated'; rf.fade = setTimeout(() => { if (c.refresh === rf) { c.refresh = null; paintCard(); } }, 5000); }
     // (as OpenClaw counts: the step under way — else the next, else the last done — as "2 of 3"; when, as "Updated 5m ago")
     const cur = steps.find(x => x.status === 'in_progress') || steps.find(x => x.status === 'pending') || steps.findLast(x => x.status === 'completed');
-    const pos = Math.max(1, steps.indexOf(cur) + 1), at = Math.max(p.updatedAt || 0, p.at || 0), when = at ? `Updated ${updatedAgo(at)}` : '';
+    const pos = Math.max(1, steps.indexOf(cur) + 1), at = Math.max(p.updatedAt || 0, p.at || 0), when = at ? tr('Updated {time}', { time: ago(at) }) : '';
     const now = cardNow(p, steps, complete), marker = complete ? 'done' : steps.some(x => x.status === 'in_progress') ? (live ? 'now' : 'paused') : 'todo';
     const mark = st => (st === 'done' ? icon('check') : st === 'now' ? '<span class="cw-ps-spin"></span>' : icon('clock'));   // (OpenClaw's: done, under way, paused or to do)
     const busy = rf?.state === 'pending', retry = rf && /failed|timeout/.test(rf.state);
     const html = `<div class="cw-card-h"><button type="button" class="cw-card-tg" data-a="card"><span class="cw-card-mk ${marker}" aria-hidden="true">${mark(marker)}</span>
         <span class="cw-card-now" data-noicon>${esc(now)}</span>${steps.length ? `<span class="cw-card-n">${pos}/${steps.length}</span>` : ''}
-        <b class="cw-card-t">Task progress</b><span class="cw-card-sub">${[when, steps.length ? `${pos} of ${steps.length}` : 'Progress note'].filter(Boolean).join(' · ')}</span></button>
+        <b class="cw-card-t">Task progress</b><span class="cw-card-sub">${[when, steps.length ? tr('{n} of {total}', { n: pos, total: steps.length }) : tr('Progress note')].filter(Boolean).join(' · ')}</span></button>
         ${W.planCan.dismiss && complete && Number.isInteger(p.revision) ? `<button type="button" class="cw-ic cw-card-x" data-a="card-dismiss" title="Dismiss progress card" aria-label="Dismiss progress card">${icon('x')}</button>` : ''}
         ${W.planCan.refresh ? `<button type="button" class="cw-ic cw-card-rf${busy ? ' busy' : ''}${rf?.state === 'updated' ? ' ok' : ''}" data-a="card-refresh" ${busy ? 'disabled aria-busy="true"' : ''} title="${busy ? REFRESH_SAYS.pending : retry ? 'Retry progress refresh' : 'Refresh task progress'}" aria-label="${busy ? REFRESH_SAYS.pending : retry ? 'Retry progress refresh' : 'Refresh task progress'}">${icon(rf?.state === 'updated' ? 'check' : 'rotate')}</button>` : ''}
         <button type="button" class="cw-ic cw-card-chev" data-a="card" aria-label="Task progress: show or hide">${icon('chevdown')}</button></div>
       ${rf ? `<div class="cw-card-st ${rf.state}" role="status"${rf.error ? ` title="${esc(rf.error)}"` : ''}>${REFRESH_SAYS[rf.state]}</div>` : ''}
-      <div class="cw-card-b"><div class="cw-card-in"><div class="cw-card-sc" role="region" aria-label="${steps.length ? `${done} of ${steps.length} steps done` : 'Progress note'}">
+      <div class="cw-card-b"><div class="cw-card-in"><div class="cw-card-sc" role="region" aria-label="${steps.length ? trHtml('{n} of {total} steps done', { n: done, total: steps.length }) : trHtml('Progress note')}">
         ${p.markdown ? `<div class="cw-md cw-plan-md" data-noicon>${render(p.markdown).html}</div>` : ''}
         ${steps.length ? `<ol class="cw-plan-steps">${steps.map(x => { const st = x.status === 'completed' ? 'done' : x.status === 'in_progress' ? (live ? 'now' : 'paused') : 'todo'; return `<li class="${st}"><span class="cw-ps-ic" aria-hidden="true">${mark(st)}</span><span data-noicon>${esc(x.step)}</span></li>`; }).join('')}</ol>` : ''}</div></div></div>`;
     if (el._h !== html) { el._h = html; el.innerHTML = html; }
@@ -2389,9 +2520,9 @@ export function create(a, mgr, o = {}) {
   }
   /** What the agent asks (a provider's questions): each with its options (one, or several), a free answer where it takes
    *  one, a secret's field; Send answer and Skip — or, once answered, what was answered. */
-  function questionHtml(q) {
+  function questionHtml(q, name = agentRec(W.agentId)?.name) {
     const pending = q.status === 'pending';
-    const html = `<div class="cw-q-head"><span aria-hidden="true">❓</span> <b>${pending ? `${esc(agentRec(W.agentId)?.name || 'It')} asks you` : 'It asked you'}</b></div>
+    const html = `<div class="cw-q-head"><span aria-hidden="true">❓</span> <b>${pending ? (name ? trHtml('{name} asks you', { name: esc(name) }) : trHtml('It asks you')) : trHtml('It asked you')}</b></div>
       ${q.questions.map(x => `<div class="cw-q" data-q="${esc(x.questionId)}" data-multi="${x.multiSelect ? 1 : 0}">${x.header ? `<span class="cw-q-h" data-noicon>${esc(x.header)}</span>` : ''}<p data-noicon>${esc(x.question)}</p>
         ${pending ? `${x.options.length ? `<div class="cw-q-opts" role="${x.multiSelect ? 'group' : 'radiogroup'}">${x.options.map(o => `<button type="button" class="cw-q-o" data-a="q-opt" aria-pressed="false" data-label="${esc(o.label)}"${o.description ? ` title="${esc(o.description)}"` : ''}><span data-noicon>${esc(o.label)}</span>${o.description ? `<small data-noicon>${esc(o.description)}</small>` : ''}</button>`).join('')}</div>` : ''}
           ${x.secret ? '<input type="password" class="input cw-q-text" autocomplete="off" placeholder="Your answer (kept secret)">' : x.other || !x.options.length ? `<input type="text" class="input cw-q-text" maxlength="2000" placeholder="${x.options.length ? 'Or write your own answer' : 'Your answer'}">` : ''}`
@@ -2399,19 +2530,18 @@ export function create(a, mgr, o = {}) {
       ${pending ? '<div class="cw-q-acts"><button type="button" class="btn small primary" data-a="q-send">Send answer</button><button type="button" class="btn small" data-a="q-skip">Skip</button></div>' : ''}`;
     return `<div class="cw-qs ${pending ? 'pending' : 'done'}" data-key="q:${esc(q.id)}" data-sig="${esc(sigOf(html))}" data-qid="${esc(q.id)}">${html}</div>`;
   }
-  async function sendAnswers(card, cancel = false) {
-    // (this chat's own run, or one another of its channels runs here: whichever asked)
-    const R = [W?.run, W?.obs].find(x => x && (x.questions || []).some(q => q.id === card.dataset.qid));
+  async function sendAnswers(card, runs, done, cancel = false) {
+    const R = runs.find(x => (x.questions || []).some(q => q.id === card.dataset.qid));
     if (!R) return;
     const got = cancel ? {} : answersOf(card);
     if (got.missing) { app.toast?.(`Answer: ${got.missing}`, 'bad'); return; }
     card.querySelectorAll('button, input').forEach(x => { x.disabled = true; });
     try {
-      await post('/api/providers/questions', { run: R.id, question: card.dataset.qid, ...(cancel ? { cancel: true } : { answers: got.answers }) });
+      await post('/api/providers/questions', { run: R.run || R.id, question: card.dataset.qid, ...(cancel ? { cancel: true } : { answers: got.answers }) });
       const q = R.questions.find(x => x.id === card.dataset.qid);
       if (q) { q.status = cancel ? 'cancelled' : 'answered'; if (!cancel) q.answers = got.answers; }
     } catch (e) { app.toast?.(e.message, 'bad'); card.querySelectorAll('button, input').forEach(x => { x.disabled = false; }); }
-    if (W?.run || W?.obs) paintRun();
+    done();
   }
   /** Whether this chat's messages can be edited and written again (a provider that keeps the history itself: no). */
   const rewrites = () => W?.can?.caps?.rewrite !== false;
@@ -2441,7 +2571,7 @@ export function create(a, mgr, o = {}) {
     return `<details class="cw-tfold" data-fold="${id}"><summary><span class="cw-tic" aria-hidden="true">✓</span><span class="cw-tt">${steps.length} step${steps.length === 1 ? '' : 's'}</span>${bad ? `<span class="cw-tfold-bad">${bad} failed</span>` : ''}</summary><div class="cw-tfold-in"></div></details>`;
   }
   function fillFold(d) {
-    const R = W.run || W.obs, list = d.dataset.fold === 'live' ? (R ? R.tools.slice(R.cutTools || 0, (R.cutTools || 0) + (R.foldN || 0)) : []) : W.folds.get(d.dataset.fold) || [];
+    const R = W.group ? W.group.liveRun(d) : W.run || W.obs, list = d.dataset.fold === 'live' ? (R ? R.tools.slice(R.cutTools || 0, (R.cutTools || 0) + (R.foldN || 0)) : []) : W.folds.get(d.dataset.fold) || [];
     const inner = d.querySelector('.cw-tfold-in'), from = inner._n || 0;
     if (list.length > from) inner.insertAdjacentHTML('beforeend', list.slice(from).map(t => stepHtml(t, false)).join(''));
     inner._n = Math.max(from, list.length);
@@ -2466,23 +2596,23 @@ export function create(a, mgr, o = {}) {
         ${a.cwd ? `<span class="cw-appr-s" data-noicon>in ${esc(a.cwd)}</span>` : ''}${a.summary ? `<span class="cw-appr-s" data-noicon>${esc(a.summary)}</span>` : ''}<span class="cw-appr-s">${esc(word)}</span></div>
       ${st === 'pending' ? `<div class="cw-appr-b">${a.options.map(o => `<button type="button" class="btn small${o === 'allow-once' ? ' primary' : o === 'deny' ? ' danger' : ''}" data-a="appr-dec" data-dec="${esc(o)}">${esc(DECIDE[o] || o)}</button>`).join('')}</div>` : ''}</div>`;
   }
-  async function answerProvAppr(id, decision, b) {
-    const R = W?.run;
+  async function answerProvAppr(id, decision, b, R, done) {
     if (!R) return;
+    const w = W;
     // (the window's card, or a provider view's own: whatever holds the approval's id)
     const card = b.closest('[data-appr-id]');
     card?.querySelectorAll('button').forEach(x => { x.disabled = true; });
     try {
-      const receipt = await post('/api/providers/approvals', { run: R.id, approval: id, decision });
-      if (W?.run !== R) return;
+      const receipt = await post('/api/providers/approvals', { run: R.run || R.id, approval: id, decision });
+      if (W !== w) return;
       if (receipt?.ok !== true) throw Error('The provider did not confirm this decision.');
       if (W.apprs.get(id) === 'pending') W.apprs.set(id, decision);
     } catch (e) {
-      if (W?.run !== R) return;
+      if (W !== w) return;
       app.toast?.(e.message, 'bad');
       card?.querySelectorAll('button').forEach(x => { x.disabled = false; });
     }
-    paintRun();
+    done();
   }
   async function answerAppr(id, yes, b) {
     b.closest('.cw-appr')?.querySelectorAll('button').forEach(x => { x.disabled = true; });
@@ -2510,6 +2640,7 @@ export function create(a, mgr, o = {}) {
     }), wait);
   }
   function toBottom(smooth = false) {
+    if (W?.group) { W.group.bottom(smooth); return; }
     if (!W || !W.stick) return;
     const s = $w('.cw-scroll');
     s.scrollTo({ top: s.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
@@ -2518,23 +2649,45 @@ export function create(a, mgr, o = {}) {
     try { await navigator.clipboard.writeText(t); return true; }
     catch { const ta = document.body.appendChild(h('<textarea style="position:fixed;opacity:0"></textarea>')); ta.value = t; ta.select(); const ok = document.execCommand('copy'); ta.remove(); return ok; }
   }
-  async function onThreadClick(e) {
+  /** A click on what a message shows, whoever wrote it: a picture, code, a page it opened, what waits for an answer (runs: those
+   *  that may have asked; done: after it was answered). False: something else. */
+  function partClick(e, runs, done) {
+    const ticked = (b, was = '⧉') => { b.textContent = '✓'; setTimeout(() => { b.textContent = was; }, 1200); };
     const img = e.target.closest('.cw-mimg');
-    if (img && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); viewImage(img); return; }
-    const sug = e.target.closest('[data-sug]');
-    if (sug) { const i = $w('.cw-in'); i.value = sug.dataset.sug; grow(); paintSend(); i.focus(); return; }
+    if (img && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); viewImage(img); return true; }
     const cp = e.target.closest('[data-copy]');
     if (cp) {
-      const msg = cp.closest('.cw-msg'), code = cp.closest('.md-code')?.querySelector('code')?.textContent;
-      if (code !== undefined && await copyText(code)) { cp.textContent = 'Copied'; setTimeout(() => { cp.textContent = 'Copy'; }, 1400); }
-      void msg; return;
+      const code = cp.closest('.md-code')?.querySelector('code')?.textContent;
+      if (code !== undefined) copyText(code).then(ok => { if (ok) { cp.textContent = 'Copied'; setTimeout(() => { cp.textContent = 'Copy'; }, 1400); } });
+      return true;
     }
+    const b = e.target.closest('[data-a]');
+    switch (b?.dataset.a) {
+      case 'img-copy': copyImage(b.dataset.src).then(() => ticked(b), () => app.toast?.(tr('Could not copy the image'), 'bad')); return true;
+      case 'btab-copy': copyText(b.closest('.cw-btab').dataset.url).then(ok => ok && ticked(b)); return true;
+      case 'appr-dec': { const id = b.closest('[data-appr-id]').dataset.apprId; answerProvAppr(id, b.dataset.dec, b, runs.find(x => (x.approvals || []).some(a => a.id === id)), done); return true; }
+      case 'q-opt': {
+        // (one answer: choosing it chooses it alone — and a card of one such question, with nothing to write, is sent at once)
+        const q = b.closest('.cw-q'), card = b.closest('.cw-qs'), on = b.getAttribute('aria-pressed') !== 'true';
+        if (q.dataset.multi !== '1') q.querySelectorAll('.cw-q-o').forEach(x => x.setAttribute('aria-pressed', 'false'));
+        b.setAttribute('aria-pressed', String(on));
+        if (on && q.dataset.multi !== '1' && card.querySelectorAll('.cw-q').length === 1 && !q.querySelector('.cw-q-text')) sendAnswers(card, runs, done);
+        return true;
+      }
+      case 'q-send': sendAnswers(b.closest('.cw-qs'), runs, done); return true;
+      case 'q-skip': sendAnswers(b.closest('.cw-qs'), runs, done, true); return true;
+      default: return false;
+    }
+  }
+  async function onThreadClick(e) {
+    // (what waits here: this chat's own run asked, or one another of its channels runs here)
+    if (partClick(e, [W.run, W.obs].filter(Boolean), () => { if (W?.run || W?.obs) paintRun(); })) return;
+    const sug = e.target.closest('[data-sug]');
+    if (sug) { const i = $w('.cw-in'); i.value = sug.textContent.trim(); grow(); paintSend(); i.focus(); return; }
     const b = e.target.closest('[data-a]');
     if (!b) return;
     const card = b.closest('.cw-btab');
     if (card && b.dataset.a === 'btab-open') { W.dock.openTab(card.dataset.btabCard); return; }
-    if (b.dataset.a === 'img-copy') { try { await copyImage(b.dataset.src); b.textContent = '✓'; setTimeout(() => { b.textContent = '⧉'; }, 1200); } catch { app.toast?.('Could not copy the image', 'bad'); } return; }
-    if (card && b.dataset.a === 'btab-copy') { if (await copyText(card.dataset.url)) { b.textContent = '✓'; setTimeout(() => { b.textContent = '⧉'; }, 1200); } return; }
     if (b.dataset.a.startsWith('hv-')) { view()?.click?.(cctx(), b); return; }
     // Provider IDs are opaque strings, while office rows have numeric IDs. Resolve the
     // rendered key first and keep the original type for the action (including read-aloud).
@@ -2551,17 +2704,6 @@ export function create(a, mgr, o = {}) {
       case 'edit-send': { const t = el.querySelector('.cw-edit-in').value.trim(); if (t) sendEdit(id, t); break; }
       case 'retry': regenerate(); break;
       case 'appr-yes': case 'appr-no': answerAppr(b.closest('.cw-appr').dataset.apprId, b.dataset.a === 'appr-yes', b); break;
-      case 'appr-dec': answerProvAppr(b.closest('[data-appr-id]').dataset.apprId, b.dataset.dec, b); break;
-      case 'q-opt': {
-        // (one answer: choosing it chooses it alone — and a card of one such question, with nothing to write, is sent at once)
-        const q = b.closest('.cw-q'), card = b.closest('.cw-qs'), on = b.getAttribute('aria-pressed') !== 'true';
-        if (q.dataset.multi !== '1') q.querySelectorAll('.cw-q-o').forEach(x => x.setAttribute('aria-pressed', 'false'));
-        b.setAttribute('aria-pressed', String(on));
-        if (on && q.dataset.multi !== '1' && card.querySelectorAll('.cw-q').length === 1 && !q.querySelector('.cw-q-text')) sendAnswers(card);
-        break;
-      }
-      case 'q-send': sendAnswers(b.closest('.cw-qs')); break;
-      case 'q-skip': sendAnswers(b.closest('.cw-qs'), true); break;
     }
   }
   function startEdit(id) {
@@ -2646,7 +2788,7 @@ export function create(a, mgr, o = {}) {
     }
   }
   function paintComposer() {
-    if (!W) return;
+    if (!W || W.group) return;
     paintNativeInputs();
     paintQueue();
     const ok = !!W.can?.ok, caps = W.can?.caps || {}, fixed = fixedModel();
@@ -2698,9 +2840,9 @@ export function create(a, mgr, o = {}) {
       const cancel = f.status === 'up', bad = f.status === 'bad';
       return `<div class="cw-file-chip${bad ? ' bad' : ''}" title="${esc(f.error || f.name)}">
         ${f.preview ? `<img src="${f.preview}" alt="">` : `<span class="cw-file-ic" aria-hidden="true">${fileIcon(f.name)}</span>`}
-        <span class="cw-file-info"><span class="cw-file-n">${esc(f.name)}</span><small>${Number.isFinite(f.size) ? fileSize(f.size) + ' · ' : ''}<span class="cw-file-p">${uploadLabel(f)}</span></small></span>
-        ${bad ? `<button type="button" class="btn small" data-retry="${k}" aria-label="Retry upload of ${esc(f.name)}">Retry</button>` : ''}
-        <button type="button" class="cw-file-x" data-x="${k}" aria-label="${cancel ? 'Cancel upload of' : 'Remove'} ${esc(f.name)}"${f.sending ? ' disabled' : ''}>✕</button></div>`;
+        <span class="cw-file-info"><span class="cw-file-n">${esc(f.name)}</span><small>${Number.isFinite(f.size) ? sizeOf(f.size) + ' · ' : ''}<span class="cw-file-p">${uploadLabel(f)}</span></small></span>
+        ${bad ? `<button type="button" class="btn small" data-retry="${k}" aria-label="${trHtml('Retry upload of {name}', { name: esc(f.name) })}">Retry</button>` : ''}
+        <button type="button" class="cw-file-x" data-x="${k}" aria-label="${trHtml(cancel ? 'Cancel upload of {name}' : 'Remove {name}', { name: esc(f.name) })}"${f.sending ? ' disabled' : ''}>✕</button></div>`;
     }).join('');
     if (W.files.length>MAX_FILES) box.insertAdjacentHTML('beforeend',`<small class="cw-file-alert" role="alert">Remove extra files before sending. Maximum ${MAX_FILES}.</small>`);
     const failed = W.files.find(f=>f.status==='bad');
@@ -2719,6 +2861,7 @@ export function create(a, mgr, o = {}) {
   }
   // Keep the original bytes (including image metadata); only a small raster gets a local thumbnail.
   function addFiles(list) {
+    if (W?.group) { W.group.addFiles(list); return; }
     if (!W || !W.can?.ok) return;
     if (!W.can.caps?.attachments) return app.toast?.(`${agentRec(W.agentId)?.name || 'This agent'} can't read files.`, 'bad');
     for (const file of list) {
@@ -2981,7 +3124,7 @@ export function create(a, mgr, o = {}) {
       },
       /** How an approval of the run stands (pending, or the answer given). */
       apprState: id => W.apprs.get(id) || 'pending',
-      approve: (id, decision, b) => answerProvAppr(id, decision, b),
+      approve: (id, decision, b) => answerProvAppr(id, decision, b, W.run, paintRun),
       /** Answers one of the run's questions ({ qid: [choices and words] }, or null: skipped / cancelled). */
       answer: async (qid, answers) => {
         const R = W?.run;
@@ -3094,8 +3237,8 @@ export function create(a, mgr, o = {}) {
   function confirmBox({ title, body, code = '', yes = 'OK' }) {
     return new Promise(resolve => {
       const win = W.el.querySelector('.chatwin');
-      const o = win.appendChild(h(`<div class="hv-ovl confirm"><div class="hv-dlg" role="alertdialog" aria-modal="true" aria-label="${esc(title)}"><div class="hv-dlg-h"><b data-noicon>${esc(title)}</b></div>
-        <p class="hv-dlg-d" data-noicon>${esc(body)}</p>${code ? `<pre class="hv-dlg-code" data-noicon>${esc(code)}</pre>` : ''}
+      const o = win.appendChild(h(`<div class="hv-ovl confirm"><div class="hv-dlg" role="alertdialog" aria-modal="true" aria-label="${esc(said(title))}"><div class="hv-dlg-h"><b data-noicon>${esc(said(title))}</b></div>
+        <p class="hv-dlg-d" data-noicon>${esc(said(body))}</p>${code ? `<pre class="hv-dlg-code" data-noicon>${esc(code)}</pre>` : ''}
         <div class="hv-dlg-b"><button type="button" class="btn small" data-v="0">Cancel</button><button type="button" class="btn small primary" data-v="1">${esc(yes)}</button></div></div></div>`));
       const done = v => { o.remove(); resolve(v); };
       o.addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) done(b.dataset.v === '1'); else if (e.target === o) done(false); });
@@ -3279,6 +3422,7 @@ export function create(a, mgr, o = {}) {
   }
   /** The socket's frames for the answer being written. */
   function onFrame(m) {
+    if (W?.group) { W.group.frame(m); return; }
     if (m.working !== undefined && m.session) {   // (one of the agent's chats began or stopped working: its mark in the Sidebar)
       if (W && m.agent === W.agentId) for (const s of [sessionOf(m.session)].filter(Boolean)) { s.working = m.working || false; if (W.view === 'chats' || W.view === 'project') paintSide(); }
       return;
@@ -3396,33 +3540,12 @@ export function create(a, mgr, o = {}) {
       if (e.ev && e.ev.op === 'tool' && e.ev.ph === 'end' && e.ev.name === 'delegate_task') loadSubs();
       return;
     }
-    const step = id => R.tools.find(x => x.id === id);
-    if (e.type === 'tool.start') {
-      if(!R.observed && R.text)W.voice.onRun('boundary',R); // finish any pending public progress sentence, not the tool input
-      if (!step(e.toolId)) R.tools.push({ id: e.toolId, name: e.name, title: e.title, kind: e.toolKind, input: e.input || '', output: '', done: false });
+    if (e.type === 'tool.start' && !R.observed && R.text) W.voice.onRun('boundary', R);   // finish any pending public progress sentence, not the tool input
+    if (runEvent(R, e, W.apprs)) {
+      if (e.type === 'tool.end' && !R.observed) noteHelperStep(W, R.tools.find(x => x.id === e.toolId));
+      if (e.type === 'tool.end' && e.tab) W.tabShots.delete(e.tab.targetId);   // (the page changed: its picture is taken again)
       paintRun();
-    } else if (e.type === 'tool.update') {
-      const t = step(e.toolId); if (!t) return;
-      if (e.input) t.input = e.input;
-      if (typeof e.text === 'string') t.output = e.replace ? e.text : (t.output || '') + e.text;
-      paintRun();
-    } else if (e.type === 'tool.end') {
-      let t = step(e.toolId);
-      if (!t) { t = { id: e.toolId, name: e.name || 'step', title: e.title, kind: e.toolKind }; R.tools.push(t); }
-      Object.assign(t, { done: true, ok: e.ok !== false }, e.text ? { output: e.text } : {}, Number.isFinite(e.exitCode) ? { exitCode: e.exitCode } : {}, Number.isFinite(e.ms) ? { ms: e.ms } : {}, e.cwd ? { cwd: e.cwd } : {});
-      if (!R.observed) noteHelperStep(W, t);
-      if (e.tab) { t.tab = e.tab; W.tabShots.delete(e.tab.targetId); }   // (the page changed: its picture is taken again)
-      paintRun();
-    } else if (e.type === 'approval.requested') {
-      if (!R.approvals.some(a => a.id === e.approvalId)) {
-        R.approvals.push({ id: e.approvalId, tool: e.tool, summary: e.summary, title: e.title, command: e.command, cwd: e.cwd, options: e.options || null });
-        W.apprs.set(e.approvalId, 'pending');
-      }
-      paintRun();
-    } else if (e.type === 'approval.resolved') { if (W.apprs.get(e.approvalId) === 'pending') W.apprs.set(e.approvalId, e.decision || (e.approved ? 'allow-once' : 'deny')); paintRun(); }
-    else if (e.type === 'run.status') { R.phase = e.phase; paintRun(); }
-    else if (e.type === 'question.requested') { R.questions = R.questions || []; if (!R.questions.some(q => q.id === e.questionId)) R.questions.push({ id: e.questionId, questions: e.questions, status: 'pending' }); paintRun(); }
-    else if (e.type === 'question.resolved') { const q = (R.questions || []).find(x => x.id === e.questionId); if (q) { q.status = e.status || 'answered'; if (e.answers) q.answers = e.answers; } paintRun(); }
+    }
     else if (e.type === 'plan.update') { W.plan = R.plan = { ...(W.plan || {}), ...Object.fromEntries(Object.entries({ title: e.title, steps: e.steps, explanation: e.explanation, markdown: e.markdown, revision: e.revision, updatedAt: e.updatedAt }).filter(([, v]) => v !== undefined)), at: Date.now() }; paintCard(); }
     else if (e.type === 'usage.update') { W.usage = { used: e.used, size: e.size }; paintComposer(); }
     else if (e.type === 'run.end') { if (!R.observed) finishRun(R, e); }
@@ -3482,7 +3605,10 @@ export function create(a, mgr, o = {}) {
   const waitingNow = () => !!W?.run && waitingOn(W.run);
   const me = {
     id: o.id,
-    show, close, setMin,
+    show, showGroup, close, setMin,
+    /** The group whose chat it shows, and which of its chats (null: a new one, or no group). */
+    get groupKey() { return W?.group?.key ?? null; },
+    get groupSession() { return W?.group?.sid ?? null; },
     get el() { return W?.el || null; },
     get agentId() { return W?.agentId ?? null; },
     /** The chat it shows, or is opening (null: a new chat). */
@@ -3501,11 +3627,11 @@ export function create(a, mgr, o = {}) {
     room: () => { if (W && W.mode === 'float' && !W.min) place(); },
     fit: () => { if (W) fit(); },
     escape: () => { if (W) escape(); },
-    focus: () => { if (W && !W.min && !touch()) $w('.cw-in').focus(); },
+    focus: () => { if (W?.group) { if (!W.min) W.group.focus(); } else if (W && !W.min && !touch()) $w('.cw-in').focus(); },
     /** How many chat windows are open (its header's button shows them, from two). */
     paintWins: n => {
       if (!W) return;
-      const b = $w('.cw-wins'), t = `${n} chat windows open`;
+      const b = $w('.cw-wins'), t = tr('{n} chat windows open', { n });
       b.classList.toggle('hidden', n < 2);
       b.querySelector('.cw-wins-n').textContent = n > 1 ? String(n) : '';
       if (b.title !== t) { b.title = t; b.setAttribute('aria-label', t); }
@@ -3538,22 +3664,24 @@ export function create(a, mgr, o = {}) {
       return false;
     },
     /** Whether showing another chat in it loses nothing: no answer coming, nothing typed, attached or being edited, no voice. */
-    idle: () => !!W && !W.run && !W.obs && !W.sending && !$w('.cw-in').value.trim() && !W.files.length && W.editing === null && !W.voice?.voiceMode && !W.voice?.dictating,
-    voiceBusy: () => !!(W?.voice?.voiceMode || W?.voice?.dictating || W?.voice?.readingId != null),
-    voiceOff: () => W?.voice?.reset(),
-    ctx: () => (W ? cctx() : null),
+    idle: () => (W?.group ? W.group.idle() : !!W && !W.run && !W.obs && !W.sending && !$w('.cw-in').value.trim() && !W.files.length && W.editing === null && !W.voice?.voiceMode && !W.voice?.dictating),
+    get voiceMode() { return !!(W?.voice?.voiceMode || W?.group?.voiceMode); },
+    voiceBusy: () => !!(W?.voice?.voiceMode || W?.voice?.dictating || W?.voice?.readingId != null || W?.group?.voiceBusy),
+    voiceOff: () => { W?.voice?.reset(); W?.group?.voiceOff(); },
+    ctx: () => (W && !W.group ? cctx() : null),
     /** Its button by the 💬 one: who, which chat, working or waiting for the person, answers that came while it was away. */
     status: () => {
       if (!W) return null;
+      if (W.group) { const g = W.group.head(); return { emoji: g.emoji, name: g.name, title: g.title, working: g.working, waiting: g.waiting, unread: W.unread, min: W.min }; }
       const rec = agentRec(W.agentId), label = W.session?.label && W.session.label !== 'New chat' && W.session.label !== 'New session' ? W.session.label : '';
       return { emoji: rec?.emoji || '🤖', name: rec?.name || 'Chat', title: label, working: !!(W.run || W.obs), waiting: waitingNow(), unread: W.unread, min: W.min };
     },
     /** What comes back with the page: its agent and chat, place, size, full screen or put away, the Sidebar, the side
      *  panel's tab, what was typed. */
     snapshot: () => {
-      if (!W || !W.agentId) return null;
-      const g = W.geo, box = $w('.chatwin'), draft = $w('.cw-in').value;
-      return { a: W.agentId, s: me.sessionId(), ...(!W.session && W.newIn ? { p: W.newIn } : {}), ...(g && Number.isFinite(g.w) ? { g: { w: Math.round(g.w), h: Math.round(g.h), r: Math.round(g.r), b: Math.round(g.b) } } : {}),
+      if (!W || !(W.agentId || W.group?.key)) return null;
+      const g = W.geo, box = $w('.chatwin'), draft = W.group ? W.group.draft() : $w('.cw-in').value;
+      return { ...(W.group ? { gk: W.group.key, gs: W.group.sid } : { a: W.agentId, s: me.sessionId() }), ...(!W.session && W.newIn ? { p: W.newIn } : {}), ...(g && Number.isFinite(g.w) ? { g: { w: Math.round(g.w), h: Math.round(g.h), r: Math.round(g.r), b: Math.round(g.b) } } : {}),
         m: W.choice, ...(W.min ? { min: 1 } : {}), ...(box.classList.contains('side-hidden') ? { side: 1 } : {}), ...(W.dock?.isOpen() ? { dock: W.dock.tab() } : {}), ...(draft.trim() ? { d: draft.slice(0, 8000) } : {}) };
     },
   };

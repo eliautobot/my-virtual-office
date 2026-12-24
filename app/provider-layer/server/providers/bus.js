@@ -50,7 +50,7 @@ export const EVENT_SPEC = Object.freeze({
   'run.delta': { runId: 's!', text: 'R', thinking: 't', replace: 'b' },
   // … and what it took, where the adapter knows (model, effort, tokens, cost in millionths of a US$, ms, the reasoning
   // shown) and a short title for a new chat
-  'run.end': { runId: 's!', status: 'e:ok|error|stopped|interrupted!', error: 't', text: 'R', historyPreview: 'e:provider|limit|oversized|unavailable', model: 's', effort: 's', tokensIn: 'n', tokensOut: 'n', cost: 'n', ms: 'n', thinking: 'T', title: 's', media: 'M', steered: 'b', fileDelivery: 'F', fileEcho: 's', refused: 'b' },
+  'run.end': { runId: 's!', status: 'e:ok|error|stopped|interrupted!', error: 't', code: 'e:chat_gone', text: 'R', historyPreview: 'e:provider|limit|oversized|unavailable', model: 's', effort: 's', tokensIn: 'n', tokensOut: 'n', cost: 'n', ms: 'n', thinking: 'T', title: 's', media: 'M', steered: 'b', fileDelivery: 'F', fileEcho: 's', refused: 'b' },
   // one step (a tool call), following the Agent Client Protocol's tool calls: its title and kind (the icon), its input (a
   // command, a path), its output as it comes (update text: a piece; replace: the whole so far), how it ended (exit code,
   // time, the folder it ran in). (The event's own kind is the provider's: a step's is toolKind, an approval's approvalKind.)

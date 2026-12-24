@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""The office's own command-line provider (Claude Code) that follows a test's script: tests/tools/fake-claude
+(its command line, streams and saved conversations) with the words of its answer taken from the lab's scripted model
+(model.py). It is no real CLI, has no account and reaches nothing but that model. ORG_LAB_CLI, ORG_LAB_WORKER and
+ORG_LAB_MODEL_PORT come from the wrapper supervisor.py writes, because the office starts its providers' programs with a narrow
+environment. The model is given the conversation so far, as the stand-in kept it, so a test sees what the agent still knows.
+"""
+
+import importlib.machinery
+import importlib.util
+import json
+import os
+import sys
+import urllib.request
+
+os.environ.setdefault("FAKE_STEP_DELAY", "0.002")
+FAKE = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "tools", os.environ.get("ORG_LAB_CLI") or "fake-claude")
+loader = importlib.machinery.SourceFileLoader("fake_cli", FAKE)
+fake = importlib.util.module_from_spec(importlib.util.spec_from_loader("fake_cli", loader))
+loader.exec_module(fake)
+
+
+def before(message):
+    """What was said in this conversation before this message."""
+    if "--resume" in sys.argv:                                       # (it keeps a file per session)
+        with open(fake.find_session(sys.argv[sys.argv.index("--resume") + 1]), encoding="utf-8") as handle:
+            rows = [json.loads(line).get("message") or {} for line in handle]
+        text = lambda content: content if isinstance(content, str) else "".join(part.get("text") or "" for part in content or [])  # noqa: E731
+        said = [{"role": row["role"], "content": text(row.get("content"))} for row in rows if row.get("role") in ("user", "assistant")]
+        return [row for row in said if row["content"] and row["content"] != message]
+    return []
+
+
+def scripted(_label, _number, message):
+    body = {"model": "worker-" + os.environ["ORG_LAB_WORKER"], "messages": [*before(message), {"role": "user", "content": message}],
+            "tools": [{"type": "function", "function": {"name": "Bash", "parameters": {}}}]}
+    request = urllib.request.Request(f"http://127.0.0.1:{int(os.environ['ORG_LAB_MODEL_PORT'])}/v1/chat/completions",
+                                     json.dumps(body).encode(), {"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=900) as reply:
+        return json.load(reply)["choices"][0]["message"]["content"]
+
+
+fake.L.answer = scripted
+sys.exit(fake.main(sys.argv[1:]))

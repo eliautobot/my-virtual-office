@@ -286,7 +286,8 @@ def dispatch(handler, method, path, query=None):
             header = handler.headers.get("Last-Event-ID")
             since = provider_hub.parse_since(header if header else _q(query, "since"))
             provider_hub.serve_sse(handler, [LIFE_KEY], since, hub=CTX.bus,
-                                   client=provider_hub.stream_client(handler, query), slot="life")
+                                   client=provider_hub.stream_client(handler, query), slot="life",
+                                   browser=provider_hub.stream_browser(handler), share=("life", 3))
             return True
         if method in ("GET", "HEAD") and route in _GETS:
             handler._send_json(_GETS[route](handler, query or {}))

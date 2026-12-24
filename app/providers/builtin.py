@@ -21,16 +21,6 @@ from .path_mapping import is_windows_absolute, map_host_path_to_container, norma
 from .registry import ProviderManifest, ProviderRegistry
 import data_owner   # (folders and files made as root keep the data folder's owner)
 
-try:
-    from .opencode import OpenCodeProvider
-except ImportError:
-    OpenCodeProvider = None
-
-try:
-    from .antigravity import AntigravityProvider
-except ImportError:
-    AntigravityProvider = None
-
 
 COMMON_RESOURCE_SCHEMA = [
     {
@@ -298,8 +288,6 @@ def _cli_settings_schema(
     display_name: str | None = None,
     permission_fields: list[dict[str, Any]] | None = None,
     discovery_fields: list[dict[str, Any]] | None = None,
-    include_sessions: bool = True,
-    include_main_workspace: bool = True,
 ) -> dict[str, Any]:
     upper_name = display_name or provider_id.replace("-", " ").title()
     connection_fields = [
@@ -314,8 +302,7 @@ def _cli_settings_schema(
         _field("homePath", f"{upper_name} home/config directory", "path"),
         _field("workspaceRoot", "Managed agent workspace root", "path"),
     ]
-    if include_main_workspace:
-        connection_fields.append(_field("mainWorkspace", "Main agent workspace", "path"))
+    connection_fields.append(_field("mainWorkspace", "Main agent workspace", "path"))
     connection_fields.append(
         _field("timeoutSec", "Turn timeout", "number", default=900, min=30, max=7200, step=30, suffix="seconds")
     )
@@ -343,8 +330,7 @@ def _cli_settings_schema(
         sections.append({"id": "permissions", "label": "Permissions", "fields": permission_fields})
     if discovery_fields:
         sections.append({"id": "discovery", "label": "Agent discovery", "fields": discovery_fields})
-    if include_sessions:
-        sections.append(_session_settings())
+    sections.append(_session_settings())
     return {"version": 1, "configKey": config_key or provider_id, "sections": sections}
 
 
@@ -716,12 +702,10 @@ class NativeOfficeProvider:
             os.path.join(workspace, "IDENTITY.md"),
             os.path.join(workspace, "AGENTS.md"),
             os.path.join(workspace, "office-agent.json"),
-            os.path.join(workspace, "opencode-agent.json"),
-            os.path.join(workspace, "antigravity-agent.json"),
         ])
         if _update_identity_file(os.path.join(workspace, "IDENTITY.md"), patch):
             changed.append("IDENTITY.md")
-        for filename in ("office-agent.json", "opencode-agent.json", "antigravity-agent.json"):
+        for filename in ("office-agent.json",):
             path = os.path.join(workspace, filename)
             if not os.path.isfile(path):
                 continue
@@ -1153,96 +1137,6 @@ def build_provider_registry(context: dict[str, Any]) -> ProviderRegistry:
         ),
         context,
     ))
-
-    opencode_cfg = cfg.get("openCode") or cfg.get("opencode") or {}
-    if OpenCodeProvider is not None:
-        opencode = OpenCodeProvider(
-            home_path=opencode_cfg.get("homePath"),
-            binary=opencode_cfg.get("binary"),
-            workspace_root=opencode_cfg.get("workspaceRoot"),
-            enabled=opencode_cfg.get("enabled", False),
-            timeout_sec=int(opencode_cfg.get("timeoutSec") or 900),
-            model=opencode_cfg.get("model") or "",
-            main_workspace=opencode_cfg.get("mainWorkspace"),
-            include_main=opencode_cfg.get("includeMain", True),
-            include_agents=opencode_cfg.get("includeAgents", True),
-            register_agents=opencode_cfg.get("registerAgents", True),
-        )
-        registry.register(NativeOfficeProvider(
-            opencode,
-            _manifest(
-                "opencode", "OpenCode", "⚡", "OpenCode CLI agents, workspaces, tools, and persistent sessions.",
-                {
-                    "discover": True, "health": True, "chat": True, "streaming": True, "sessions": True,
-                    "sessionCreate": True, "sessionDelete": True, "sessionSwitch": True, "interrupt": True,
-                    "approvals": False, "agentCreate": True, "agentDelete": True, "profileEdit": True,
-                    "resourcesRead": True, "resourcesWrite": True, "skills": True, "models": True,
-                    "projects": True, "meetings": True, "agentToAgent": True, "attachments": True, "tools": True,
-                },
-                COMMON_RESOURCE_SCHEMA + [
-                    {"id": "nativeAgent", "label": "OpenCode agent definition", "paths": [".opencode/agents/*.md"], "runtimeActive": True, "writable": True},
-                    {"id": "skills", "label": "OpenCode project skills", "paths": [".opencode/skills/**/SKILL.md"], "runtimeActive": True, "writable": True, "deletable": False},
-                    SAFE_DOCUMENT_RESOURCE,
-                ],
-                skill_schema=_skill_root(".opencode/skills", "OpenCode project skills", shared_roots=["$HOME/.config/opencode/skills"]),
-                metadata={"skillsPath": ".opencode/skills"},
-                settings_schema=_cli_settings_schema(
-                    provider_id="opencode",
-                    config_key="openCode",
-                    display_name="OpenCode",
-                    discovery_fields=[
-                        _field("includeMain", "Include main agent", "boolean", default=True),
-                        _field("includeAgents", "Discover native and managed agents", "boolean", default=True),
-                        _field("registerAgents", "Register created agents natively", "boolean", default=True),
-                    ],
-                ),
-            ),
-            context,
-        ))
-
-    antigravity_cfg = cfg.get("antigravity") or {}
-    if AntigravityProvider is not None:
-        antigravity = AntigravityProvider(
-            home_path=antigravity_cfg.get("homePath"),
-            binary=antigravity_cfg.get("binary"),
-            workspace_root=antigravity_cfg.get("workspaceRoot"),
-            enabled=antigravity_cfg.get("enabled", False),
-            timeout_sec=int(antigravity_cfg.get("timeoutSec") or 600),
-            print_timeout=antigravity_cfg.get("printTimeout") or "5m",
-            model=antigravity_cfg.get("model") or "",
-            sandbox=antigravity_cfg.get("sandbox") or "",
-        )
-        registry.register(NativeOfficeProvider(
-            antigravity,
-            _manifest(
-                "antigravity", "Antigravity", "🌌", "Google Antigravity CLI custom agents and workspaces.",
-                {
-                    "discover": True, "health": True, "chat": True, "streaming": False, "sessions": False,
-                    "sessionCreate": False, "sessionDelete": False, "sessionSwitch": False, "interrupt": True,
-                    "approvals": False, "agentCreate": True, "agentDelete": True, "profileEdit": True,
-                    "resourcesRead": True, "resourcesWrite": True, "skills": True, "models": True,
-                    "projects": True, "meetings": True, "agentToAgent": True, "attachments": False, "tools": False,
-                },
-                OFFICE_ONLY_RESOURCE_SCHEMA + [
-                    {"id": "gemini", "label": "Gemini instructions", "paths": ["GEMINI.md"], "runtimeActive": True, "writable": True},
-                    {"id": "nativeAgent", "label": "Antigravity agent definition", "paths": [".agents/agents/*/agent.md"], "runtimeActive": True, "writable": True},
-                    {"id": "skills", "label": "Antigravity project skills", "paths": [".agents/skills/**/SKILL.md"], "runtimeActive": True, "writable": True, "deletable": False},
-                    SAFE_DOCUMENT_RESOURCE,
-                ],
-                skill_schema=_skill_root(".agents/skills", "Antigravity project skills"),
-                metadata={"skillsPath": ".agents/skills"},
-                settings_schema=_cli_settings_schema(
-                    provider_id="antigravity",
-                    permission_fields=[
-                        _field("sandbox", "Sandbox", "text", placeholder="Use native default"),
-                        _field("printTimeout", "Native print timeout", "text", default="5m"),
-                    ],
-                    include_sessions=False,
-                    include_main_workspace=False,
-                ),
-            ),
-            context,
-        ))
 
     default_extension_dir = os.path.join(str(context.get("statusDir") or "/data"), "provider-extensions")
     configured = os.environ.get("VO_PROVIDER_EXTENSION_DIRS", "")

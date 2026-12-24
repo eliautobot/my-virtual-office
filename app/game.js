@@ -1006,6 +1006,13 @@ var FURNITURE_MANIFEST = {
     noticeBoard:   { bounds: { w: 40, h: 30, ox: 0, oy: 0, noCollision: true }, mount: 'wall', depth: 'wall', topWall: 'rect', action: 'notice',
         projection: { class: 'wall', asDrawn: true, h: 30, drawn: [[0, 0, 40, 30]] },
         stand: [{ id: 'read', x: 20, y: 90 }] },  // W2: was y 70 (on the wall line for a board at y 20)
+    // Organization layer: a branch's board, how it is doing and its counts (item.branchId; office-life/teamwork.js has
+    // the numbers). An easel like the whiteboard, two people wide: the board (38 high, its plane at plan y 44) 8 px over
+    // the floor, feet line y 50. A click opens the branch.
+    branchBoard:   { bounds: { w: 60, h: 50, ox: 0, oy: 0 }, solid: true, rotatable: true, action: 'none',
+        footprint: [[0, 34, 60, 16]], stand: [{ id: 'front', x: 30, y: 72, action: 'write', extra: true }], monitors: [],  // (no agent's screen)
+        projection: { class: 'tall', views: { 0: 'front', 90: 'side', 180: 'back', 270: 'side' }, parts: [
+            { name: 'board', plan: [0, 44, 60, 2], z: 8, h: 38, upright: true }, { name: 'legs', plan: [0, 34, 60, 16], z: 0, h: 12, upright: true }] } },
     fridge:        { bounds: { w: 36, h: 57, ox: 0, oy: -0.1579 }, footprint: [[0, 52, 36, 14]],  // v0.10: two-door fridge
         projection: { class: 'tall', parts: [{ name: 'body', plan: [0, 38, 36, 28], z: 0, h: 50, cap: 7 }] },  // 1.8 m
         stand: [{ id: 'front', x: 18, y: 84, action: 'fridge', extra: true }] },
@@ -1142,9 +1149,15 @@ function _variantScreens(m, list, top) {
 var FURNITURE_VARIANTS = (function() {
     var out = {
         desk: [{ id: 'classic', label: 'Classic', info: 'The original desk: one screen, a drawer pedestal and a swivel chair.', seat: 'sit', colors: VARIANT_BASE_COLORS, key: 'desk', draw: null }],
-        bossDesk: [{ id: 'classic', label: 'Classic', info: 'The executive desk: two screens, two drawer pedestals, gold trim and a leather chair.', seat: 'sit', colors: VARIANT_BASE_COLORS, key: 'bossDesk', draw: null }]
+        bossDesk: [{ id: 'classic', label: 'Classic', info: 'The executive desk: two screens, two drawer pedestals, gold trim and a leather chair.', seat: 'sit', colors: VARIANT_BASE_COLORS, key: 'bossDesk', draw: null }],
+        branchBoard: [{ id: 'classic', label: 'Marker board', info: 'A white board on an easel, like the office whiteboard.', seat: 'none', colors: ['grey', 'white', 'black', 'wood', 'walnut'], key: 'branchBoard', draw: null }]
     };
-    var defs = (typeof window !== 'undefined' && window.VO_FURNITURE_VARIANTS) || [];
+    var defs = ((typeof window !== 'undefined' && window.VO_FURNITURE_VARIANTS) || []).concat([
+        { type: 'branchBoard', id: 'cork', label: 'Cork board', info: 'Paper cards pinned on cork in a wooden frame, like the notice board.', seat: 'none', colors: ['wood', 'walnut', 'mahogany', 'white', 'black'] },
+        { type: 'branchBoard', id: 'screen', label: 'Status screen', info: 'A flat screen on a foot, like the TV and the desk screens. It glows at night.', seat: 'none', colors: ['black', 'grey', 'white', 'walnut', 'wood'],
+          manifest: { footprint: [[0, 38, 60, 12]], projection: { class: 'tall', views: { 0: 'front', 90: 'side', 180: 'back', 270: 'side' }, parts: [
+              { name: 'board', plan: [0, 44, 60, 2], z: 8, h: 38, upright: true }, { name: 'legs', plan: [0, 38, 60, 12], z: 0, h: 10, upright: true }] } } }
+    ]);
     defs.forEach(function(d) {
         if (!d || !FURNITURE_MANIFEST[d.type] || typeof d.id !== 'string' || !/^[a-z0-9-]{1,32}$/.test(d.id) || d.id === 'classic') return;
         var rows = out[d.type] || (out[d.type] = [{ id: 'classic', label: 'Classic', info: '', seat: 'sit', colors: VARIANT_BASE_COLORS, key: d.type, draw: null }]);
@@ -1152,7 +1165,7 @@ var FURNITURE_VARIANTS = (function() {
         var key = d.type + '~' + d.id;
         FURNITURE_MANIFEST[key] = _variantManifest(d.type, d);
         var colors = (d.colors || VARIANT_BASE_COLORS).filter(function(c) { return FURNITURE_COLORS[c]; });
-        rows.push({ id: d.id, label: String(d.label || d.id), info: String(d.info || ''), seat: d.seat === 'stand' ? 'stand' : 'sit',
+        rows.push({ id: d.id, label: String(d.label || d.id), info: String(d.info || ''), seat: d.seat === 'stand' || d.seat === 'none' ? d.seat : 'sit',
             colors: colors.length ? colors : ['wood'], key: key, draw: typeof d.draw === 'function' ? d.draw : null });
     });
     return out;
@@ -2146,6 +2159,7 @@ const CATALOG_CATEGORIES = [
         { type: 'whiteboard',    label: 'Whiteboard',     icon: '📋' },
         { type: 'receptionDesk', label: 'Front Desk',     icon: '🛎️' },
         { type: 'noticeBoard',   label: 'Notice Board',   icon: '📌' },
+        { type: 'branchBoard',   label: 'Branch Board',   icon: '🪧' },
     ]},
     // v0.16: a module is a space for one use, placed whole (one of each per office)
     { name: 'Modules', note: 'One of each per office', items: [
@@ -6866,7 +6880,7 @@ class Agent {
             let moveX = (dx / dist) * this.speed;
             let moveY = (dy / dist) * this.speed;
             // --- COLLISION: steer around nearby agents while walking ---
-            if (COLLISION_ENABLED) {
+            if (COLLISION_ENABLED && !(this._squeeze > 0)) {
                 const plainX = moveX, plainY = moveY, _ppl = _steerPeople();
                 for (let i = 0; i < _ppl.length; i++) {
                     const other = _ppl[i];
@@ -6905,6 +6919,10 @@ class Agent {
             var _gd = Math.sqrt((_gx - prevX) * (_gx - prevX) + (_gy - prevY) * (_gy - prevY));
             var _closing = this._gX === _gx && this._gY === _gy ? this._gD - _gd : Infinity;
             this._gX = _gx; this._gY = _gy; this._gD = _gd;
+            // One step nearer proves nothing: two people on one spot push each other out bit by bit and step back in,
+            // for as long as the other one stays. Who has not left a 4 px circle for a while is held back.
+            if (!(Math.abs(prevX - this._spotX) < 4 && Math.abs(prevY - this._spotY) < 4)) { this._spotX = prevX; this._spotY = prevY; this._spotTicks = 0; }
+            else this._spotTicks++;
             this.x += moveX;
             this.y += moveY;
             // Clamp: don't walk into the top wall zone
@@ -6912,61 +6930,59 @@ class Agent {
             var actualMove = Math.sqrt((this.x - prevX) * (this.x - prevX) + (this.y - prevY) * (this.y - prevY));
             if (!this._stuckTicks) this._stuckTicks = 0;
             if (!this._detourAngle) this._detourAngle = 0;
-            var _heldBack = actualMove < this.speed * 0.3 || _closing < this.speed * 0.3, _arriveShort = false;
+            var _heldBack = actualMove < this.speed * 0.3 || _closing < this.speed * 0.3 || this._spotTicks > 12, _arriveShort = false;
 
+            // On the last leg to a place it may stop short of: not its seat, a line at a machine, a meeting or a script. There
+            // it is near as soon as somebody on that place would keep it off (personal space), else within 10 px.
+            var _mayStop = !this._seatGoal && !this._lifeHold && !this.meetingId && (!this._path || this._path.length <= 1);
+            var _near = _gd <= (_mayStop && !this.objectQueueKey ? COLLISION_RADIUS : 10);
+            // (who squeezed past somebody on this way before and may drop it: a little longer, then it does)
+            var _wait = this.idleAction && this._squeezeX === this.targetX && this._squeezeY === this.targetY ? 75 : 30;
             // _gd, not dist: pushed off the planned line the aim is a point 8 px ahead on it (_pathAim), so dist
             // stayed under 10 and a blocked walk was never counted while off the line.
-            if (_heldBack && _gd > 10) {
+            if (_heldBack && !_near) {
                 // Barely moving — agent is stuck
                 this._stuckTicks++;
                 if (this._stuckTicks > 30) {
                     // Try perpendicular detour (alternate left/right)
-                    if (this._stuckTicks === 31) {
+                    if (!this._detourAngle) {
                         this._detourAngle = (Math.random() > 0.5 ? 1 : -1) * (Math.PI / 2);
                     }
                     var detourX = Math.cos(Math.atan2(dy, dx) + this._detourAngle) * this.speed * 1.5;
                     var detourY = Math.sin(Math.atan2(dy, dx) + this._detourAngle) * this.speed * 1.5;
                     if (!_feetIn(this.x + detourX, this.y + detourY) && _clrDepth(this.x + detourX, this.y + detourY) <= _clrDepth(this.x, this.y)) { this.x += detourX; this.y += detourY; } // W2: never into furniture (nor deeper into a band)
                 }
-                // If stuck way too long, give up and pick a new action
-                if (this._stuckTicks > 120) {
-                    this._stuckTicks = 0;
-                    this._detourAngle = 0;
-                    // (Office life scripts and decided games have their own watchdogs.)
-                    if (this.idleAction && this.state === 'idle' && !this._lifeHold) {
-                        // Abort current idle action — go back to desk or pick something else
-                        releaseObjectServiceQueueForAgent(this, 'blocked');
-                        this.idleAction = null;
-                        this.breakPhase = null;
-                        this.breakStops = 0;
-                        this.interactTimer = 0;
-                        this.targetX = this.desk.x;
-                        this.targetY = this.desk.y;
-                        this.addLog('Gave up — path blocked, heading back');
-                    }
-                }
+                if (this._stuckTicks > _wait) this._stuckTooLong();
             } else if (_heldBack && this._path && this._path.length > 1) {
                 // Held off a turn in the route (within 10 px of it, someone in the way, the step refused): after a
                 // third of a second the turn counts as taken and the walk goes on to the next one; a step that
                 // would enter a piece is refused and the walk is planned again from here (W2).
                 this._stuckTicks++;
                 if (this._stuckTicks > 20) { this._stuckTicks = 0; this._detourAngle = 0; this._pathFrom = this._path.shift(); }
-            } else if (_heldBack && !this._seatGoal && !this._lifeHold && !this.meetingId && (!this._path || this._path.length <= 1)) {
-                // Within 10 px of where it is going and held off it (someone stands there): after a third of a
-                // second it has arrived here, instead of walking in place until the other one leaves.
+            } else if (_heldBack && _mayStop) {
+                // Near where it is going and held off it (someone stands there): after a third of a second it has
+                // arrived here, beside them, instead of walking in place until the other one leaves.
+                // (not at a piece's edge, where nobody may stand: a player's place at the table)
                 this._stuckTicks++;
-                if (this._stuckTicks > 20) {
+                if (this._stuckTicks > _wait) this._stuckTooLong();
+                else if (this._stuckTicks > 20 && !_clrAt(this.x, this.y, CLR.tol)) {
                     this._stuckTicks = 0;
                     this._detourAngle = 0;
                     this._path = null;
                     this._pathPartial = false;
                     this.targetX = this._prevTargetX = this.x;
                     this.targetY = this._prevTargetY = this.y;
+                    this._squeezeX = null;
                     _arriveShort = true;
                 }
+            } else if (_heldBack) {
+                // Held off its seat, its place in a meeting or in a script: it cannot stop short of that.
+                this._stuckTicks++;
+                if (this._stuckTicks > _wait) this._stuckTooLong();
             } else {
-                this._stuckTicks = 0;
-                this._detourAngle = 0;
+                // (it fades: one good step after a side step is not the way out yet)
+                this._stuckTicks = Math.max(0, this._stuckTicks - 2);
+                if (!this._stuckTicks) this._detourAngle = 0;
             }
 
             this.isSitting = false;
@@ -6995,6 +7011,7 @@ class Agent {
                 }
             } else {
                 if (this.x !== this.targetX || this.y !== this.targetY) {
+                    this._squeezeX = null;
                     this._takeSeatFromGoal();
                     this.x = this.targetX;
                     this.y = this.targetY;
@@ -7008,7 +7025,8 @@ class Agent {
         }
 
         // --- COLLISION: static separation (push apart when standing too close) ---
-        if (COLLISION_ENABLED && !this.isSitting) {
+        if (this._squeeze > 0) this._squeeze--;
+        else if (COLLISION_ENABLED && !this.isSitting) {
             const _ppl = _steerPeople();
             for (let i = 0; i < _ppl.length; i++) {
                 const other = _ppl[i];
@@ -8818,6 +8836,27 @@ class Agent {
         return this._walkFace || 'down';
     }
 
+    // Held back for half a second: for the next steps nobody is steered round or pushed apart, so it squeezes past (its
+    // planned way keeps it off the furniture). Held back once more on the same way, for a good second, whoever was only
+    // passing the time drops it and goes back.
+    _stuckTooLong() {
+        var again = this._squeezeX === this.targetX && this._squeezeY === this.targetY;
+        this._squeezeX = this.targetX;
+        this._squeezeY = this.targetY;
+        this._stuckTicks = 0;
+        this._detourAngle = 0;
+        this._squeeze = 45;
+        // (Office life scripts and decided games have their own watchdogs.)
+        if (!again || !this.idleAction || this.state !== 'idle' || this._lifeHold) return;
+        releaseObjectServiceQueueForAgent(this, 'blocked');
+        this.idleAction = null;
+        this.breakPhase = null;
+        this.breakStops = 0;
+        this.interactTimer = 0;
+        this.targetX = this.desk.x;
+        this.targetY = this.desk.y;
+        this.addLog('Gave up — path blocked, heading back');
+    }
     // Where this agent sits right now, or null (v0.10.1): its own desk chair
     // (any rotation) or a meeting-table chair. dx/dy move the body so the hips
     // rest on the seat, view = the seat's facing (at a desk: turned to the
@@ -11350,14 +11389,11 @@ function addGlobalLog(msg) {
 }
 
 // --- SIDEBAR ---
-// The sidebar list is rebuilt only when what it shows changed (CV-27), and
-// collapsed branches stay collapsed across rebuilds.
-var _sidebarSig = '';
-var _sidebarCollapsed = {};
+// Who is doing what, once a second; branch-window.js draws the Branches card and touches the page only when it changed (CV-27).
 function updateSidebar() {
     if (document.hidden) return;
     const container = document.getElementById('branch-sections-container');
-    if (!container) return;
+    if (!container || !window.VOBranches) return;
     ensureValidAgentBranches();
 
     const byBranch = {};
@@ -11396,230 +11432,90 @@ function updateSidebar() {
     });
 
     // ui-modern.js derives the dashboard totals and filters from the same presence snapshot.
-    var sig = JSON.stringify(getBranchList().map(function(b) { return [b.id, b.name, b.emoji, b.color, b.theme]; })) + '|' +
-        JSON.stringify(Object.keys(byBranch).map(function(id) {
-            return [id, byBranch[id].map(function(e) { return [e.agent.id, e.agent.name, e.agent.emoji, e.displayState]; })];
-        }));
-    if (sig === _sidebarSig && container.childElementCount) return;
-    _sidebarSig = sig;
-    // Remember which branches the user collapsed before rebuilding.
-    container.querySelectorAll('.branch-section[data-branch-id]').forEach(function(section) {
-        var body = section.querySelector('.section-body');
-        _sidebarCollapsed[section.getAttribute('data-branch-id')] = !!(body && body.style.display === 'none');
-    });
-    container.innerHTML = '';
-    Object.keys(byBranch).forEach(function(id) {
-        byBranch[id] = byBranch[id].map(function(entry) {
-            const agent = entry.agent;
-            const div = document.createElement('div');
-            div.className = 'agent-entry';
-            div.innerHTML = `<span class="dot ${escAttr(entry.displayState)}"></span><span class="name">${escText(agent.emoji)} ${escText(agent.name)}</span><span class="state">${escText(entry.displayState)}</span>`;
-            div.onclick = () => window.VOOffice.openAgent(agent.id);
-            return div;
-        });
-    });
-
-    getBranchList().forEach(function(branch) {
-        const section = document.createElement('div');
-        section.className = 'branch-section collapsible ' + getBranchTheme(branch.id);
-        section.setAttribute('data-branch-id', branch.id);
-        if (branch.color) {
-            section.style.borderColor = branch.color;
-        }
-
-        const header = document.createElement('h4');
-        header.className = 'branch-header-row';
-        if (branch.color) header.style.color = branch.color;
-        header.innerHTML = `<span class="section-arrow"><svg class="vo-icon vo-chev" aria-hidden="true" focusable="false"><use href="#i-chev"/></svg></span> ${branch.emoji ? escText(branch.emoji) : '<svg class="vo-icon" aria-hidden="true" focusable="false"><use href="#i-branch"/></svg>'} ${escText(branch.name)}`;
-        header.onclick = function(e) { if (e.target.closest('.branch-actions')) return; toggleSection(header); };
-
-        const actions = document.createElement('span');
-        actions.className = 'branch-actions';
-        if (branch.id !== 'UNASSIGNED') {
-            const editBtn = document.createElement('button');
-            editBtn.type = 'button';
-            editBtn.innerHTML = '<svg class="vo-icon" aria-hidden="true" focusable="false"><use href="#i-edit"/></svg>';
-            editBtn.setAttribute('aria-label', 'Edit branch');
-            editBtn.title = 'Edit branch';
-            editBtn.onclick = function(e) { e.stopPropagation(); branchEditPrompt(branch.id); };
-            const delBtn = document.createElement('button');
-            delBtn.type = 'button';
-            delBtn.className = 'is-danger';
-            delBtn.innerHTML = '<svg class="vo-icon" aria-hidden="true" focusable="false"><use href="#i-trash"/></svg>';
-            delBtn.setAttribute('aria-label', 'Delete branch');
-            delBtn.title = 'Delete branch';
-            delBtn.onclick = function(e) { e.stopPropagation(); branchDeletePrompt(branch.id); };
-            actions.appendChild(editBtn);
-            actions.appendChild(delBtn);
-        }
-        header.appendChild(actions);
-        section.appendChild(header);
-
-        const body = document.createElement('div');
-        body.className = 'section-body';
-        body.style.display = _sidebarCollapsed[branch.id] ? 'none' : 'block';
-        if (_sidebarCollapsed[branch.id]) {
-            var collapsedArrow = header.querySelector('.section-arrow');
-            if (collapsedArrow) collapsedArrow.classList.add('is-collapsed');
-        }
-        const list = document.createElement('div');
-        list.className = 'agent-list';
-        (byBranch[branch.id] || []).forEach(function(node) { list.appendChild(node); });
-        body.appendChild(list);
-        if (branch.id === 'UNASSIGNED') {
-            const note = document.createElement('div');
-            note.className = 'branch-unassigned-note';
-            note.textContent = 'Deleting a branch moves agents here.';
-            body.appendChild(note);
-        }
-        section.appendChild(body);
-        container.appendChild(section);
-    });
+    window.VOBranches.card(container, byBranch);
 }
 setInterval(updateSidebar, 1000);
 
-async function branchCreatePrompt() {
-    var name = await _voPrompt({ title: 'New branch', label: 'Branch name', value: '' });
-    name = String(name || '').trim();
-    if (!name) return;
-    var emoji = String((await _voPrompt({ title: 'New branch', label: 'Branch emoji', value: '🏢' })) || '').trim() || '🏢';
-    var idBase = name.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 24) || 'BRANCH';
-    var id = idBase;
-    var n = 2;
-    while (officeConfig.branches.some(function(b){ return b.id === id; })) id = idBase + '_' + (n++);
-    var defaultColors = ['#ffd700','#1565c0','#e65100','#00bcd4','#ff6d00','#9c27b0','#2e7d32'];
-    var color = defaultColors[officeConfig.branches.length % defaultColors.length];
-    officeConfig.branches.push({ id: id, name: name, emoji: emoji, color: color, theme: 'branch-gray' });
+// ── Branches: who belongs where. branch-window.js shows it (the window, the dashboard card) and asks for changes here. ──
+function branchCreatePrompt() { return window.VOBranches.open(null); }
+function branchEditPrompt(branchId) { return window.VOBranches.edit(branchId); }
+
+/** What runs an agent, in words: { kind, label, logo }. Two connections of one provider are told apart by their names. */
+function _agentProviderInfo(agent) {
+    var kind = String((agent && agent.providerKind) || 'openclaw').toLowerCase(), label = _providerKindDisplay(kind, agent);
+    var layer = window.voPL && window.voPL.agents ? window.voPL.agents() : [], key = String((agent && (agent.statusKey || agent.id)) || '');
+    var same = layer.filter(function(a) { return a.provider && a.provider.kind === kind; }), mine = same.find(function(a) { return String(a.officeId) === key; });
+    var several = mine && same.some(function(a) { return a.provider.connectionId !== mine.provider.connectionId; });
+    var name = several ? String(mine.provider.connection || '').trim() : '';
+    if (name && name.toLowerCase().indexOf(label.toLowerCase()) < 0) name = label + ' · ' + name;
+    return { kind: kind, label: name || label, logo: (window.voPL && window.voPL.providerLogo && window.voPL.providerLogo(kind)) || '' };
+}
+/** Puts an agent into a branch, in the office and in what is saved. An agent the layout does not hold yet (one that a
+ *  provider reported and nobody edited so far) gets its entry here: without one the change was gone after a reload. */
+function _setAgentBranch(agent, branchId) {
+    var key = agent.statusKey || agent.id, same = function(a) { return a.id === agent.id || a.id === key || (a.statusKey && a.statusKey === key); };
+    agent.branch = branchId;
+    if (!officeConfig.agents) officeConfig.agents = [];
+    var saved = officeConfig.agents.filter(same);
+    saved.forEach(function(a) { a.branch = branchId; });
+    if (!saved.length && branchId !== UNASSIGNED_BRANCH.id) officeConfig.agents.push({ id: agent.id, statusKey: key, branch: branchId });
+    AGENT_DEFS.filter(same).forEach(function(a) { a.branch = branchId; });
+}
+function _branchesChanged() {
     _invalidateBranchCache();
-    saveOfficeConfig();
+    var saved = saveOfficeConfig();
     updateSidebar();
-    // Immediately open the editor for the new branch
-    branchEditPrompt(id);
+    if (_agentPanelSelectedId) _acpSelectAgent(_agentPanelSelectedId);
+    // (group chats show the branches as the server has them)
+    Promise.resolve(saved).then(function() { window.dispatchEvent(new CustomEvent('vo:branches-changed')); });
+    return saved;
 }
-
-function branchEditPrompt(branchId) {
-    var branch = officeConfig.branches.find(function(b){ return b.id === branchId; });
-    if (!branch) return;
-    // Remove existing popup if any
-    var existing = document.getElementById('branch-edit-popup');
-    if (existing) existing.remove();
-
-    var popup = document.createElement('div');
-    popup.id = 'branch-edit-popup';
-    // The shared window frame (v0.10 UI-06): vo-dialog + vo-window, tokens only.
-    popup.className = 'vo-dialog vo-window vo-window--sm';
-    popup.setAttribute('role', 'dialog');
-    popup.setAttribute('aria-modal', 'true');
-    popup.setAttribute('aria-labelledby', 'be-title');
-    // Get the current branch color
-    var currentColor = branch.color || _getThemeColor(branch.theme) || '#888888';
-
-    currentColor = _safeHexColor(currentColor, '#90a4ae');
-    var ico = function(n) { return '<svg class="vo-icon" aria-hidden="true" focusable="false"><use href="#i-' + n + '"/></svg>'; };
-    popup.innerHTML = '<div class="vo-window-head">' + ico('edit').replace('vo-icon', 'vo-icon vo-window-icon') +
-            '<div class="vo-window-titles"><h2 class="vo-window-title" id="be-title">Edit branch</h2>' +
-            '<div class="vo-meta">' + escText(branch.emoji || '') + ' ' + escText(branch.name) + '</div></div>' +
-            '<button type="button" class="vo-btn vo-btn--icon vo-btn--ghost" id="be-close" aria-label="Close">' + ico('close') + '</button></div>' +
-        '<div class="vo-window-body">' +
-        '<label class="vo-field"><span class="vo-field-label">Branch name</span>' +
-        '<input id="be-name" class="vo-input" type="text" value="' + escAttr(branch.name || '') + '"></label>' +
-        '<label class="vo-field"><span class="vo-field-label">Emoji</span>' +
-        '<input id="be-emoji" class="vo-input" type="text" value="' + escAttr(branch.emoji || '🏢') + '" maxlength="8" style="width:88px"></label>' +
-        '<div class="vo-field"><span class="vo-field-label">Branch colour</span>' +
-        '<div style="display:flex;align-items:center;gap:8px;">' +
-        '<input id="be-color" type="color" value="' + currentColor + '" class="vo-color-input" aria-label="Branch colour">' +
-        '<span id="be-color-hex" class="vo-meta">' + currentColor + '</span></div></div>' +
-        '<div class="vo-field"><span class="vo-field-label">Agents in this branch</span>' +
-        '<div id="be-agents" class="vo-check-list"></div></div>' +
-        '</div>' +
-        '<div class="vo-window-foot">' +
-        '<button type="button" id="be-cancel" class="vo-btn vo-btn--secondary">Cancel</button>' +
-        '<button type="button" id="be-save" class="vo-btn vo-btn--primary">Save</button>' +
-        '</div>';
-
-    document.body.appendChild(popup);
-
-    // Color picker live update
-    document.getElementById('be-color').addEventListener('input', function() {
-        document.getElementById('be-color-hex').textContent = this.value;
-    });
-
-    // Populate agent checkboxes
-    var agentDiv = document.getElementById('be-agents');
-    var allAgents = agents.slice().sort(function(a,b){ return a.name.localeCompare(b.name); });
-    allAgents.forEach(function(a) {
-        var row = document.createElement('label');
-        row.className = 'vo-check-row';
-        var cb = document.createElement('input');
-        cb.type = 'checkbox';
-        cb.value = a.statusKey || a.id;
-        cb.checked = (a.branch === branchId);
-        row.appendChild(cb);
-        row.appendChild(document.createTextNode(a.emoji + ' ' + a.name));
-        agentDiv.appendChild(row);
-    });
-
-    // Cancel
-    document.getElementById('be-cancel').onclick = function() { popup.remove(); };
-    document.getElementById('be-close').onclick = function() { popup.remove(); };
-
-    // Save
-    document.getElementById('be-save').onclick = function() {
-        branch.name = document.getElementById('be-name').value || branch.name;
-        branch.emoji = document.getElementById('be-emoji').value || '🏢';
-        branch.color = document.getElementById('be-color').value;
-        // Update agent assignments
-        var checkboxes = agentDiv.querySelectorAll('input[type=checkbox]');
-        checkboxes.forEach(function(cb) {
-            var agentKey = cb.value;
-            var agent = agents.find(function(a){ return (a.statusKey || a.id) === agentKey; });
-            if (!agent) return;
-            if (cb.checked) {
-                agent.branch = branchId;
-            } else if (agent.branch === branchId) {
-                agent.branch = 'UNASSIGNED';
-            }
-            // Also update officeConfig.agents
-            if (officeConfig.agents) {
-                var cfgAgent = officeConfig.agents.find(function(a){ return a.id === agentKey || a.statusKey === agentKey; });
-                if (cfgAgent) cfgAgent.branch = agent.branch;
-            }
+window.officeBranches = {
+    none: UNASSIGNED_BRANCH.id,
+    list: function() { return getBranchList().filter(function(b) { return b.id !== UNASSIGNED_BRANCH.id; }); },
+    people: function() {
+        return agents.map(function(a) {
+            return { key: a.statusKey || a.id, id: a.id, name: a.name || a.id, emoji: a.emoji || '', role: a.role || '', color: a.color, agent: a,
+                     branch: a.branch || UNASSIGNED_BRANCH.id, provider: _agentProviderInfo(a), offline: a.connectionState === 'offline' || a.available === false };
         });
-        _invalidateBranchCache();
-        saveOfficeConfig();
-        updateSidebar();
-        if (_agentPanelSelectedId) _acpSelectAgent(_agentPanelSelectedId);
-        popup.remove();
-    };
-
-    // Close on Escape
-    // Remove itself once the popup is gone, whichever way it was closed (CV-27).
-    var escHandler = function(e) {
-        if (!popup.isConnected) { document.removeEventListener('keydown', escHandler); return; }
-        if (e.key === 'Escape') { popup.remove(); document.removeEventListener('keydown', escHandler); }
-    };
-    document.addEventListener('keydown', escHandler);
-}
+    },
+    colorOf: function(branch) { return _safeHexColor(branch && (branch.color || _getThemeColor(branch.theme)), '#90a4ae'); },
+    /** id null: a new branch. values: { name, emoji, color, people: the keys of everybody who belongs to it }. */
+    save: function(id, values) {
+        var branch = id && officeConfig.branches.find(function(b) { return b.id === id; });
+        if (id && !branch) return Promise.resolve(false);
+        if (!branch) {
+            var base = values.name.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 24) || 'BRANCH', n = 2;
+            id = base;
+            while (id === UNASSIGNED_BRANCH.id || officeConfig.branches.some(function(b) { return b.id === id; })) id = base + '_' + (n++);
+            branch = { id: id, theme: 'branch-gray' };
+            officeConfig.branches.push(branch);
+        }
+        branch.name = values.name; branch.emoji = values.emoji; branch.color = values.color;
+        var people = new Set(values.people);
+        agents.forEach(function(a) {
+            var here = people.has(a.statusKey || a.id);
+            if (here !== (a.branch === id)) _setAgentBranch(a, here ? id : UNASSIGNED_BRANCH.id);
+        });
+        return _branchesChanged();
+    },
+    move: function(key, id) {
+        var agent = agents.find(function(a) { return (a.statusKey || a.id) === key; });
+        if (!agent || getBranchById(id).id !== id) return Promise.resolve(false);
+        _setAgentBranch(agent, id);
+        return _branchesChanged();
+    },
+    remove: function(id) {
+        officeConfig.branches = officeConfig.branches.filter(function(b) { return b.id !== id; });
+        agents.forEach(function(a) { if (a.branch === id) _setAgentBranch(a, UNASSIGNED_BRANCH.id); });
+        (officeConfig.agents || []).forEach(function(a) { if (a.branch === id) a.branch = UNASSIGNED_BRANCH.id; });     // (also of agents that are away)
+        return _branchesChanged();
+    }
+};
 
 function _getThemeColor(theme) {
     var map = {'branch-gold':'#ffd700','branch-blue':'#1565c0','branch-orange':'#e65100','branch-cyan':'#00bcd4','branch-red':'#ff6d00','branch-gray':'#90a4ae'};
     return map[theme] || '#888888';
-}
-
-async function branchDeletePrompt(branchId) {
-    var branch = officeConfig.branches.find(function(b){ return b.id === branchId; });
-    if (!branch) return;
-    var okDelete = await _voConfirm({ title: 'Delete branch "' + branch.name + '"?', body: 'Its agents move to Unassigned.', okLabel: 'Delete branch', danger: true });
-    if (!okDelete) return;
-    branch = officeConfig.branches.find(function(b){ return b.id === branchId; });
-    if (!branch) return;
-    officeConfig.branches = officeConfig.branches.filter(function(b){ return b.id !== branchId; });
-    _invalidateBranchCache();
-    agents.forEach(function(a){ if (a.branch === branchId) a.branch = 'UNASSIGNED'; });
-    if (officeConfig.agents) officeConfig.agents.forEach(function(a){ if (a.branch === branchId) a.branch = 'UNASSIGNED'; });
-    saveOfficeConfig();
-    updateSidebar();
-    if (_agentPanelSelectedId) _acpSelectAgent(_agentPanelSelectedId);
 }
 
 // --- ENVIRONMENT DRAWING ---
@@ -11662,6 +11558,8 @@ function drawEnvironment(mode) {
     }
     // --- FLOOR (from officeConfig; v0.10 C2: material styles + room zones) ---
     _drawOfficeFloor(officeConfig.floor || {});
+    // Organization layer: how a branch is doing glows on the floor of its area (cached with the static layer)
+    if (!editMode && window.VOTeamwork) window.VOTeamwork.drawGround(ctx);
 
     // --- WALLS (from officeConfig) ---
     const wallH = officeConfig.walls.height;
@@ -12624,6 +12522,147 @@ function drawNoticeBoard(x, y) {
     ctx.fillRect(x + 24, y + 16, 7, 1); ctx.fillRect(x + 24, y + 18, 6, 1);
     ctx.fillStyle = '#e53935'; ctx.fillRect(x + 10, y + 5, 2, 2);
     ctx.fillStyle = '#1e88e5'; ctx.fillRect(x + 27, y + 12, 2, 2);
+}
+
+// --- BRANCH BOARD (organization layer) ---
+// Pixel signs (7x7, the people of a huddle 11x9) shared by every look of the job visuals (this board, office-life/teamwork.js, stack/models/models-org.js):
+// a state is always a shape, never a colour alone.
+var ORG_GLYPHS = {
+    folder: ['.......', '###....', '#######', '#.....#', '#.....#', '#######', '.......'],
+    wait:   ['#######', '.#...#.', '..###..', '...#...', '..#.#..', '.#.#.#.', '#######'],
+    cone:   ['...#...', '..###..', '..###..', '.#...#.', '.#####.', '.#####.', '#######'],
+    check:  ['.......', '......#', '.....##', '#...##.', '##.##..', '.###...', '..#....'],
+    bolt:   ['...##..', '..##...', '.##....', '.#####.', '...##..', '..##...', '.##....'],
+    bang:   ['..###..', '..###..', '..###..', '..###..', '.......', '..###..', '..###..'],
+    cross:  ['##...##', '###.###', '.#####.', '..###..', '.#####.', '###.###', '##...##'],
+    ask:    ['.####..', '##..##.', '....##.', '...##..', '..##...', '.......', '..##...'],
+    lens:   ['.###...', '#...#..', '#...#..', '#...#..', '.###...', '....##.', '.....##'],
+    replay: ['.......', '...#..#', '..##.##', '.######', '..##.##', '...#..#', '.......'],
+    people: ['..##...##..', '.####.####.', '.####.####.', '..##...##..', '...........', '.####.####.', '###########', '###########', '###########']
+};
+// How a branch is doing: its sign and colour (teamwork.js has the words).
+var ORG_HEALTH = { calm: { glyph: 'check', color: '#43a047' }, busy: { glyph: 'bolt', color: '#1e88e5' },
+    stuck: { glyph: 'cone', color: '#f57c00' }, needs: { glyph: 'bang', color: '#d81b60' } };
+var ORG_BOARD_CELLS = [['open', 'folder', '#1565c0'], ['waiting', 'wait', '#8d6e00'], ['blocked', 'cone', '#d84315'], ['done', 'check', '#2e7d32']];
+function _orgGlyph(name, x, y, color, s) {
+    var rows = ORG_GLYPHS[name];
+    if (!rows) return;
+    s = s || 1;
+    ctx.fillStyle = color;
+    for (var r = 0; r < rows.length; r++) for (var c = 0; c < rows[r].length; c++) {
+        if (rows[r].charAt(c) !== '#') continue;
+        var c2 = c;
+        while (rows[r].charAt(c2) === '#') c2++;
+        ctx.fillRect(x + c * s, y + r * s, (c2 - c) * s, s);
+        c = c2;
+    }
+}
+// A branch's own colour as paint (folders, headers): never paler or darker than reads on a desk, and not neon.
+var _branchTintCache = {};
+function _branchTint(branchId) {
+    var b = getBranchById(branchId), c = b.color || _NEON_COLORS[b.theme] || '#90a4ae';
+    if (_branchTintCache[c]) return _branchTintCache[c];
+    var m = /^#?([0-9a-f]{6})$/i.exec(String(c).trim());
+    if (!m) return (_branchTintCache[c] = '#78909c');
+    var n = parseInt(m[1], 16), r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, bl = (n & 255) / 255;
+    var mx = Math.max(r, g, bl), mn = Math.min(r, g, bl), l = (mx + mn) / 2, d = mx - mn, s = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
+    var h = !d ? 0 : mx === r ? ((g - bl) / d + 6) % 6 : mx === g ? (bl - r) / d + 2 : (r - g) / d + 4;
+    s = Math.min(0.68, s); l = Math.max(0.36, Math.min(0.52, l));
+    var a = s * Math.min(l, 1 - l), part = function(k) { var q = (k + h * 2) % 12; return Math.round((l - a * Math.max(-1, Math.min(q - 3, 9 - q, 1))) * 255); };
+    return (_branchTintCache[c] = '#' + [part(0), part(8), part(4)].map(function(v) { return ('0' + v.toString(16)).slice(-2); }).join(''));
+}
+// What a board shows now: { branchId, name, tint, level ('' = nothing known), open, waiting, blocked, done (null = not known) }.
+function _branchBoardInfo(item) {
+    var b = getBranchById(item && item.branchId), known = b.id !== 'UNASSIGNED';
+    var live = known && !editMode && window.VOTeamwork && typeof window.VOTeamwork.branch === 'function' ? window.VOTeamwork.branch(b.id) : null;
+    var out = { branchId: known ? b.id : '', name: known ? String(b.name || b.id) : window.VOI18n ? VOI18n.t('Pick a branch') : 'Pick a branch', tint: known ? _branchTint(b.id) : '#78909c', level: (live && live.level) || '' };
+    ORG_BOARD_CELLS.forEach(function(c) { out[c[0]] = live && live[c[0]] != null ? live[c[0]] : null; });
+    return out;
+}
+// The colours of a board's frame and legs from its colour finish (grey = the aluminium of the whiteboard).
+function _branchBoardTones(item) {
+    var col = _itemColor(item), C = col.t, metal = col.id === 'grey', frame = metal ? '#9eaab2' : C.body;
+    return { frame: frame, hi: _camTone(frame, 1.22), lo: _camTone(frame, 0.76), leg: metal ? '#90a4ae' : C.face, foot: metal ? '#78909c' : C.leg, back: metal ? '#b8c3c9' : _camTone(frame, 1.08), brace: metal ? '#a3afb6' : C.face };
+}
+// The 56 x 34 face inside the frame: the name on the branch's colour with the sign of how it is doing, then four counts.
+function _drawBranchBoardFace(x, y, info, look) {
+    var dark = look === 'screen', cork = look === 'cork', ink = dark ? '#e3f2fd' : '#37474f';
+    ctx.fillStyle = dark ? '#111a28' : cork ? '#c8a165' : '#f7f9fa'; ctx.fillRect(x, y, 56, 34);
+    if (cork) { ctx.fillStyle = '#b08850'; for (var i = 0; i < 26; i++) ctx.fillRect(x + 1 + (i * 17) % 54, y + 1 + (i * 11) % 32, 1, 1); }
+    ctx.fillStyle = info.tint; ctx.fillRect(x, y, 56, 9);
+    ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(x, y, 56, 1);
+    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(x, y + 8, 56, 1);
+    var H = ORG_HEALTH[info.level], room = H ? 43 : 52;
+    if (_pixelTextFits(info.name)) _drawPixelText(info.name.slice(0, Math.floor((room + 1) / 4)).trim(), x + 2, y + 2, '#ffffff', 1, 'left');
+    else _canvasText(_fitCanvasText(info.name, room, 1), x + 2, y + 1, '#ffffff', 1, 'left', 'top');
+    if (H) {
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(x + 47, y, 9, 9);
+        _orgGlyph(H.glyph, x + 48, y + 1, H.color, 1);
+    }
+    ORG_BOARD_CELLS.forEach(function(c, k) {
+        var cx = x + (k % 2) * 28, cy = y + 9 + (k >> 1) * 12 + (k >> 1), v = info[c[0]], on = v > 0;
+        if (cork) {
+            ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fillRect(cx + 2, cy + 2, 25, 11);
+            ctx.fillStyle = k % 3 ? '#fdf6df' : '#fafafa'; ctx.fillRect(cx + 1, cy + 1, 25, 11);
+            ctx.fillStyle = '#e53935'; ctx.fillRect(cx + 5, cy, 2, 2);
+        } else if (k % 2 === 0) { ctx.fillStyle = dark ? '#22304a' : '#dfe6ea'; ctx.fillRect(cx + 27, cy + 2, 1, 9); }
+        _orgGlyph(c[1], cx + 3, cy + 3, !on ? (dark ? '#5c7391' : '#9aa7ad') : dark ? _camTone(c[2], 1.75) : c[2], 1);
+        var str = v == null ? '-' : v > 99 ? '99+' : String(v), big = v != null && v < 100;
+        _drawPixelText(str, cx + 25, cy + (big ? 2 : 4), v == null || !on ? (dark ? '#7d92ad' : '#8b989f') : ink, big ? 2 : 1, 'right');
+    });
+}
+function drawBranchBoard(item) {
+    var x = item.x, y = item.y, rot = item.rotation || 0, look = item.variant || 'classic', T = _branchBoardTones(item);
+    if (rot) { _drawBranchBoardTurned(item, rot, look, T); return; }
+    if (look === 'screen') _drawBoardColumn([2, 38, 56, 12], x, y, 0, T);
+    else {
+        ctx.fillStyle = T.leg; [5, 52].forEach(function(l) { ctx.fillRect(x + l, y + 37, 3, 12); });
+        ctx.fillStyle = T.foot; ctx.fillRect(x + 2, y + 48, 9, 2); ctx.fillRect(x + 49, y + 48, 9, 2);
+        ctx.fillStyle = T.lo; ctx.fillRect(x + 8, y + 42, 44, 1);                              // spreader bar
+    }
+    ctx.fillStyle = T.frame; ctx.fillRect(x, y, 60, 38);
+    ctx.fillStyle = T.hi; ctx.fillRect(x, y, 60, 1); ctx.fillRect(x, y, 1, 38);
+    ctx.fillStyle = T.lo; ctx.fillRect(x + 59, y + 1, 1, 37); ctx.fillRect(x + 1, y + 37, 59, 1);
+    _drawBranchBoardFace(x + 2, y + 2, _branchBoardInfo(item), look);
+}
+// The status screen's foot: a slab on the floor and a column behind the screen (plan turned with it).
+function _drawBoardColumn(plan, x, y, rot, T) {
+    var f = _projTurn(plan, rot), c = _projTurn([26, 42, 8, 5], rot);
+    _camBox(x + f[0], y + f[1], f[2], f[3], 0, 2, T.leg, { front: T.foot });
+    _camBox(x + c[0], y + c[1], c[2], c[3], 2, 8, T.frame, { front: T.leg });
+}
+// Turned (rotation rule): the board edge-on with its A legs in profile at 90 / 270, its plain back at 180.
+function _drawBranchBoardTurned(item, rot, look, T) {
+    var X = item.x, Y = item.y, b = _projTurn([0, 44, 60, 2], rot), L = _projTurn([2, 34, 56, 16], rot), screen = look === 'screen';
+    if (rot === 180) {
+        var bx = X + b[0], bb = Y + b[1] + b[3] - 8, bt = bb - 38, fy = Y + L[1] + L[3];
+        if (!screen) {
+            ctx.fillStyle = T.leg; ctx.fillRect(bx + 5, bb - 1, 3, fy - bb); ctx.fillRect(bx + 52, bb - 1, 3, fy - bb);
+            ctx.fillStyle = T.foot; ctx.fillRect(bx + 2, fy - 2, 9, 2); ctx.fillRect(bx + 49, fy - 2, 9, 2);
+        }
+        ctx.fillStyle = T.frame; ctx.fillRect(bx, bt, 60, 38);
+        ctx.fillStyle = T.back; ctx.fillRect(bx + 2, bt + 2, 56, 34);
+        ctx.fillStyle = T.brace; ctx.fillRect(bx + 2, bt + 18, 56, 2);
+        if (screen) { for (var v = 0; v < 5; v++) ctx.fillRect(bx + 20, bt + 6 + v * 2, 20, 1); }            // vents
+        else { ctx.fillRect(bx + 19, bt + 2, 2, 34); ctx.fillRect(bx + 39, bt + 2, 2, 34); }                 // braces
+        ctx.fillStyle = T.hi; ctx.fillRect(bx, bt, 60, 1); ctx.fillRect(bx, bt, 1, 38);
+        ctx.fillStyle = T.lo; ctx.fillRect(bx + 59, bt + 1, 1, 37); ctx.fillRect(bx + 1, bt + 37, 59, 1);
+        if (screen) _drawBoardColumn([2, 38, 56, 12], X, Y, rot, T);
+        return;
+    }
+    var side = rot === 90 ? -1 : 1, sx = rot === 90 ? X + b[0] - 1 : X + b[0], top = Y + b[1] - 8 - 38, bot = Y + b[1] + b[3] - 8, cx = sx + 1;
+    var fx = side < 0 ? X + L[0] + 1 : X + L[0] + L[2] - 2, bx2 = side < 0 ? X + L[0] + L[2] - 2 : X + L[0] + 1;   // front / back foot
+    var legs = function(ly) {
+        ctx.fillStyle = T.leg;
+        for (var k = 0; k <= 11; k++) { ctx.fillRect(cx + Math.round((fx - cx) * k / 11), ly - 12 + k, 2, 1); ctx.fillRect(cx + Math.round((bx2 - cx) * k / 11), ly - 12 + k, 2, 1); }
+        ctx.fillStyle = T.foot; ctx.fillRect(fx - 1, ly - 1, 3, 2); ctx.fillRect(bx2 - 1, ly - 1, 3, 2);
+        ctx.fillStyle = T.lo; ctx.fillRect(Math.min(cx, bx2) + 1, ly - 6, Math.abs(bx2 - cx) - 1, 1);
+    };
+    if (screen) _drawBoardColumn([2, 38, 56, 12], X, Y, rot, T); else legs(Y + L[1] + 1);                    // the far pair
+    ctx.fillStyle = T.frame; ctx.fillRect(sx, top, 3, bot - top);
+    ctx.fillStyle = T.hi; ctx.fillRect(sx, top, 3, 1); ctx.fillRect(sx, top, 1, bot - top);
+    ctx.fillStyle = screen ? '#4fc3f7' : look === 'cork' ? '#c8a165' : '#f7f9fa'; ctx.fillRect(side < 0 ? sx : sx + 2, top + 2, 1, bot - top - 4);
+    if (!screen) legs(Y + L[1] + L[3] - 1);                                                                   // the near pair
 }
 
 function drawWhiteboard(x, y, rot) {
@@ -14226,6 +14265,7 @@ function _drawFurnitureArt(item, staticOnly) {
         case 'floorLamp':     drawFloorLamp(item.x, item.y);    break;
         case 'receptionDesk': drawReceptionDesk(item.x, item.y, item.rotation || 0); break;
         case 'noticeBoard':   drawNoticeBoard(item.x, item.y);   break;
+        case 'branchBoard':   drawBranchBoard(item);             break;
         case 'fridge':        drawFridge(item.x, item.y);        break;
         case 'radioStudio':   if (window.VORadioStudio) window.VORadioStudio.draw(item, staticOnly); else drawUnknownItem(item); break;
         case 'wall': case 'door': break; // drawn by the wall pass
@@ -15032,6 +15072,33 @@ function _deskTopRect(item) {
         r = [t[0], t[1] - (tp.z || 0) - (tp.h || 0), t[2], t[3]];
     }
     return { x: item.x + r[0], y: item.y + r[1], w: r[2], h: r[3] };
+}
+// Organization layer: the two places at a desk for what a job leaves there, per manifest key and turn: `work` on the top
+// where the papers go (a folder, a tray), `mark` in the air beside the screen, right and left (an hourglass, a cone):
+// clear of the desk's own things and of the sitter. Desk-local floor points with their height z.
+var _deskJobMemo = {};
+function _deskJobSpots(item) {
+    var key = _mk(item), rot = item.rotation || 0, memo = key + '|' + rot;
+    if (_deskJobMemo[memo]) return _deskJobMemo[memo];
+    var M = FURNITURE_MANIFEST[key], S = DESK_SEAT[key] && (DESK_SEAT[key][rot] || DESK_SEAT[key][0]);
+    var parts = M.projection.parts, tp = parts.filter(function(p) { return p.name === 'top'; })[0] || parts[0];
+    var z = (tp.z || 0) + (tp.h || 0), t = _projTurn(tp.plan, rot), p = tp.plan, inX = 8, inY = 6;
+    var clampX = function(v) { return Math.max(t[0] + inX, Math.min(t[0] + t[2] - inX, v)); }, clampY = function(v) { return Math.max(t[1] + inY, Math.min(t[1] + t[3] - inY, v)); };
+    // a desk seen from its side: on its near end, where the sitter does not cover it
+    var work = rot === 90 || rot === 270 ? { x: t[0] + t[2] / 2, y: t[1] + t[3] - 9, z: z }
+        : S && S.papers ? { x: clampX(S.papers[0]), y: clampY(S.papers[1] + z), z: z } : { x: t[0] + 9, y: t[1] + t[3] - 7, z: z };
+    var at = function(side) { var q = _rotXY(p[0] + p[2] / 2 + side * (p[2] / 2 - 3), p[1] + p[3] * 0.4, rot); return { x: q[0], y: q[1], z: z + 15 }; };
+    return (_deskJobMemo[memo] = { work: work, right: at(1), left: at(-1), top: z });
+}
+function _deskJobPlaces(a, side) {
+    var item = typeof a._myDeskItem === 'function' ? a._myDeskItem() : null;
+    if (item && DESK_SEAT[_mk(item)]) {
+        var s = _deskJobSpots(item), m = side < 0 ? s.left : s.right;
+        return { item: item, top: s.top, work: { x: item.x + s.work.x, y: item.y + s.work.y, z: s.work.z }, mark: { x: item.x + m.x, y: item.y + m.y, z: m.z } };
+    }
+    var d = a.desk || a._autoDesk || a;
+    if (!isFinite(d.x) || !isFinite(d.y)) return null;
+    return { item: null, top: 0, work: { x: d.x - 26, y: d.y + 4, z: 0 }, mark: { x: d.x + side * 26, y: d.y - 2, z: 30 } };
 }
 // The agents whose desk is this desk/boss desk (by desk spot, once per frame).
 var _ownersDraw = -1, _ownersMap = null, _noOwners = [];
@@ -17286,6 +17353,8 @@ function _renderAgentMenu(agent) {
 
     var body = document.createElement('div');
     body.className = 'vo-agent-menu-body';
+    var place = document.createDocumentFragment();
+    if (window.VOOrg && window.VOOrg.card) window.VOOrg.card(place, key, { onOpen: function() { _closeAgentMenu(); } });
     body.setAttribute('role', 'menu');
     body.setAttribute('aria-label', (agent.name || 'Agent') + ' actions');
     var grid = document.createElement('div');
@@ -17303,6 +17372,7 @@ function _renderAgentMenu(agent) {
         body.appendChild(more);
     }
     el.appendChild(head);
+    el.appendChild(place);
     el.appendChild(body);
     _agentMenu.defs = defs;
     var items = el.querySelectorAll('[role^="menuitem"]');
@@ -17615,8 +17685,30 @@ function handleCanvasClick(clientX, clientY, opts) {
     // v0.16: the Radio Studio opens Host-Caster (its station)
     var studioHit = window.VORadioOffice ? window.VORadioOffice.studioAt(cx, cy, touch) : null;
     if (studioHit) return window.VORadioOffice.clickStudio(studioHit);
+    // organization layer: a branch board opens its branch
+    var boardHit = window.VOTeamwork ? _branchBoardAt(cx, cy, touch) : null;
+    if (boardHit && window.VOTeamwork.openBranch(boardHit.branchId)) return true;
     var rxItem = _reactItemAt(cx, cy, touch);
     return rxItem ? _reactFurniture(rxItem) : false;
+}
+// The branch board (with a branch on it) under a floor point, as drawn; touch: within a finger's reach. Or null.
+function _branchBoardAt(wx, wy, touch) {
+    if (editMode) return null;
+    var is = function(f) { return f.type === 'branchBoard' && !!f.branchId; };
+    if (!(officeConfig.furniture || []).some(is)) return null;
+    if (_stackOn()) {
+        var cp = window.VOStack.project(wx, wy, 0);
+        var h = window.VOStack.pickNear(cp.x, cp.y, touch ? 22 : 0, function(q) { return q.kind === 'furniture' && is(q.ref); });
+        return h ? h.ref : null;
+    }
+    var pad = touch ? 22 / Math.max(0.01, getBaseScale() * camera.zoom) : 0, order = _furnitureDrawOrder();
+    for (var i = order.length - 1; i >= 0; i--) {
+        var r = _furnitureRect(order[i]);
+        if (wx < r.x - pad || wx > r.x + r.w + pad || wy < r.y - pad || wy > r.y + r.h + pad) continue;
+        if (is(order[i])) return order[i];
+        if (!pad && _isDepthPiece(order[i])) return null;   // another piece stands in front of it here
+    }
+    return null;
 }
 // The front-most piece under the point whose type declares a reaction (manifest `react`), or null.
 // Its drawn box, grown to a 44 px finger target on touch.
@@ -17674,6 +17766,11 @@ canvas.addEventListener('mousemove', function(e) {
     var lifeHover = !overBubble && window.VOLife && typeof window.VOLife.hover === 'function' ? !!window.VOLife.hover(cp.x, cp.y) : false;
     var clickable = !!(overBubble || agent || lifeHover || _getAgentPreviewScreenHit(world.x, world.y) || _reactItemAt(world.x, world.y, false) ||
         (window.VORadioOffice && (window.VORadioOffice.hostAt(world.x, world.y, 0) || window.VORadioOffice.studioAt(world.x, world.y, false))));
+    if (window.VOTeamwork) {
+        var boardHover = clickable ? null : _branchBoardAt(world.x, world.y, false);
+        window.VOTeamwork.hoverBoard(boardHover);
+        if (boardHover && window.VOTeamwork.canOpen('branch')) clickable = true;
+    }
     if (agent !== _hoverAgent) { _hoverAgent = agent; _markSceneDirty(); }
     var cursor = clickable ? 'pointer' : '';
     if (canvas.style.cursor !== cursor && !canvas.style.cursor.match(/crosshair|resize/)) canvas.style.cursor = cursor;
@@ -20361,24 +20458,29 @@ function drawChatBubbles() {
 const paperAirplanes = [];
 const AIRPLANE_SPEED = 2.5;
 
-// opts (Office life): {sprite: 'plane' | 'folder', life: true, onCatch()}.
+// opts (Office life): {sprite: 'plane' | 'folder', life: true, onCatch(), pace: of the way per step}. A job folder of a
+// replay (job.replay) is only looked at: nobody "sent work" now, so it leaves no note on the people.
 function launchAirplane(fromAgent, toAgent, opts) {
     opts = opts || {};
+    const again = !!(opts.job && opts.job.replay);
     window.VOOfficeFoley?.cue(opts.sprite === 'folder' ? 'envelope' : 'paper-glide', fromAgent);
     paperAirplanes.push({
         sprite: opts.sprite || 'plane',
         life: !!opts.life,
+        job: opts.job || null,   // organization layer: { id, look } of the job folder that flies (teamwork.js draws it)
         onCatch: typeof opts.onCatch === 'function' ? opts.onCatch : null,
         x: fromAgent.x, y: fromAgent.y - 30,
         startX: fromAgent.x, startY: fromAgent.y - 30,
         endX: toAgent.x, endY: toAgent.y - 30,
         progress: 0,
+        pace: opts.pace || 0.005,
         fromId: fromAgent.id,
         toId: toAgent.id,
         wobble: Math.random() * Math.PI * 2,
         caught: false,
         catchTimer: 0,
     });
+    if (again) return;
     fromAgent.addIntent(opts.sprite === 'folder' ? `Sent work to ${toAgent.name}` : `Threw a paper airplane at ${toAgent.name}!`);
     // Throw arm animation — briefly set talk timer to animate
     fromAgent.faceDir = toAgent.x > fromAgent.x ? 1 : -1;
@@ -20388,7 +20490,7 @@ function updateAirplanes() {
     for (let i = paperAirplanes.length - 1; i >= 0; i--) {
         const p = paperAirplanes[i];
         if (!p.caught) {
-            p.progress += 0.005;
+            p.progress += p.pace;
             // Bezier-like arc path
             const t = p.progress;
             const arcHeight = -60 * Math.sin(t * Math.PI); // parabolic arc
@@ -20401,7 +20503,7 @@ function updateAirplanes() {
                 p.caught = true;
                 p.catchTimer = 90; // frames to show catch reaction
                 // Target reacts
-                const target = agentMap[p.toId];
+                const target = p.job && p.job.replay ? null : agentMap[p.toId];
                 if (target) {
                     target.addIntent(p.sprite === 'folder' ? 'Got a folder of work' : 'Caught a paper airplane!');
                     target.faceDir = p.startX > target.x ? 1 : -1;
@@ -20432,6 +20534,7 @@ function _airplane3d(p) {
 function drawAirplanes() {
     for (let i = 0; i < paperAirplanes.length; i++) {
         const p = paperAirplanes[i];
+        if (p.job && window.VOTeamwork) { window.VOTeamwork.drawFlight(ctx, p); continue; }
         if (p.caught) {
             // Show caught airplane in target's hand briefly
             const target = agentMap[p.toId];
@@ -20867,6 +20970,25 @@ function _positionGatheringMembers(gathering) {
         agent.targetX = at.x;
         agent.targetY = at.y;
     });
+}
+
+// Free floor for a circle of people, the nearest to (x, y): the same rules as a gathering, every place in the circle on
+// open floor and clear of the circles in `avoid`. No chance in it, so every open page puts the circle on the same spot.
+function _nearestGatheringSpot(x, y, memberCount, avoid) {
+    const r = _gatheringRadius(memberCount);
+    let best = null, bestD = Infinity;
+    for (let gy = HALF_TILE; gy < H; gy += HALF_TILE) {
+        for (let gx = HALF_TILE; gx < W; gx += HALF_TILE) {
+            const d = (gx - x) * (gx - x) + (gy - y) * (gy - y);
+            if (d >= bestD) continue;
+            if (avoid.some(function(o) { return Math.hypot(o.x - gx, o.y - gy) < o.r + r + 16; })) continue;
+            if (!_isGatheringSpotClear({ x: gx, y: gy }, memberCount) || !_worldFloorOk(gx, gy)) continue;
+            let open = true;
+            for (let i = 0; i < 8 && open; i++) open = _worldFloorOk(gx + Math.cos(i * Math.PI / 4) * r, gy + Math.sin(i * Math.PI / 4) * r, 6);
+            if (open) { best = { x: gx, y: gy, r: r }; bestD = d; }
+        }
+    }
+    return best;
 }
 
 // Dynamic gathering spots — picks open floor areas near furniture or between agents
@@ -23383,7 +23505,7 @@ function _renderFrame(now) {
     if (_boot3dWait(now)) { _drawBoot3dWait(now); return; }
     // 3D (v0.13): the sprite-stack diorama draws the world (stack/*.js); the classic
     // renderer below stays as the fallback (no WebGL2, ?classic=1).
-    if (window.VOStack && window.VOStack.on()) { _renderStackFrame(now); return; }
+    if (_stackOn()) { _renderStackFrame(now); return; }     // (false too while its files are still arriving)
     // A still sharp layer: one copy, before the world clip (_envBeforeClip).
     _perfStart('environment'); _envBeforeClip(now); _perfEnd('environment');
 
@@ -23406,6 +23528,7 @@ function _renderFrame(now) {
 
     // Floor markers (gathering circles) lie under everyone (Z-15).
     drawGatheringFloor();
+    if (window.VOTeamwork) window.VOTeamwork.drawFloor(ctx);  // huddles
 
     // Desk props are drawn with their desk (environment pass); an agent whose
     // desk spot has no desk piece keeps its desk item on that spot.
@@ -24896,6 +25019,7 @@ function _furnitureItemName(item) {
         var bn = typeof getBranchDisplayName === 'function' && item.branchId ? getBranchDisplayName(item.branchId) : '';
         if (bn) return 'sign ' + String(bn).slice(0, 40);
     }
+    if (item.type === 'branchBoard' && item.branchId) return 'board ' + String(getBranchDisplayName(item.branchId)).slice(0, 40);
     return _furnitureLabel(item.type);
 }
 
@@ -25021,6 +25145,7 @@ function handleEditClick(worldX, worldY, screenX, screenY, event) {
         }
         var newItem = _itemFromKey(placingType, { id: _generateFurnitureId(), x: cand.x, y: cand.y });   // a variant key places that variant
         if (cand.rotation) newItem.rotation = cand.rotation;
+        if (newItem.type === 'branchBoard') { var _nb = _branchForBoard(newItem); if (_nb) newItem.branchId = _nb; }
         // Custom text label: ask for the text, then place the label.
         if (placingType === 'textLabel') {
             _voPrompt({ title: 'New text label', label: 'Label text', value: '', placeholder: 'For example: Team A', okLabel: 'Place label' }).then(function(labelText) {
@@ -25257,7 +25382,7 @@ function _updateFloatingToolbarPositionRaw() {
         'ftb-label-edit-btn': type === 'textLabel',
         'ftb-iw-settings-btn': type === 'interactiveWindow',
         'ftb-assign-btn': isDesk,
-        'ftb-branch-btn': type === 'branchSign'
+        'ftb-branch-btn': type === 'branchSign' || type === 'branchBoard'
     };
     Object.keys(show).forEach(function(id) {
         var el = document.getElementById(id);
@@ -25270,9 +25395,9 @@ function _updateFloatingToolbarPositionRaw() {
         assignBtn.setAttribute('aria-label', assignBtn.title);
     }
     var branchBtn = document.getElementById('ftb-branch-btn');
-    if (branchBtn && type === 'branchSign') {
+    if (branchBtn && (type === 'branchSign' || type === 'branchBoard')) {
         branchBtn.classList.toggle('is-set', !!item.branchId);
-        branchBtn.title = item.branchId ? 'Branch: ' + getBranchById(item.branchId).name + ' (click to change)' : 'Assign a branch to this sign';
+        branchBtn.title = item.branchId ? 'Branch: ' + getBranchById(item.branchId).name + ' (click to change)' : type === 'branchBoard' ? 'Assign a branch to this board' : 'Assign a branch to this sign';
         branchBtn.setAttribute('aria-label', branchBtn.title);
     }
     var colorBtn = document.getElementById('ftb-color-btn');
@@ -25792,8 +25917,8 @@ window.addEventListener('vo:graphics-change', function() { _mmGraphicsSync(); })
 
 // Settings > Connections: a read-only summary of the native connections in
 // Agent Providers (its window owns adding, editing, sign-in, testing and every provider's settings).
-var _MM_AP_KINDS = ['openclaw', 'hermes', 'mausbot', 'nanobot', 'agent-zero', 'paperclip', 'letta', 'codex', 'claude-code'];
-var _MM_AP_LABELS = { openclaw: 'OpenClaw', hermes: 'Hermes', mausbot: 'MausBot', nanobot: 'nanobot', 'paperclip': 'Paperclip', 'letta': 'Letta', 'agent-zero': 'Agent Zero', codex: 'Codex', 'claude-code': 'Claude Code' };
+var _MM_AP_KINDS = ['openclaw', 'hermes', 'mausbot', 'nanobot', 'agent-zero', 'paperclip', 'letta', 'codex', 'claude-code', 'opencode', 'antigravity'];
+var _MM_AP_LABELS = { openclaw: 'OpenClaw', hermes: 'Hermes', mausbot: 'MausBot', nanobot: 'nanobot', 'paperclip': 'Paperclip', 'letta': 'Letta', 'agent-zero': 'Agent Zero', codex: 'Codex', 'claude-code': 'Claude Code', opencode: 'OpenCode', antigravity: 'Antigravity' };
 var _MM_AP_STATE_WORDS = { connected: 'Connected', connecting: 'Connecting...', checking: 'Checking...', pairing: 'Waiting for approval', error: 'Needs attention', offline: 'Offline', off: 'Switched off' };
 
 function _mmProviderStateOf(row) {
@@ -28435,6 +28560,7 @@ function _variantFacts(row) {
     f.forEach(function(r) { x0 = Math.min(x0, r[0]); y0 = Math.min(y0, r[1]); x1 = Math.max(x1, r[0] + r[2]); y1 = Math.max(y1, r[1] + r[3]); });
     var t = function(px) { return (Math.round(px / TILE * 10) / 10).toString(); };
     var n = (m.monitors || []).length;
+    if (row.seat === 'none') return { foot: isFinite(x0) ? t(x1 - x0) + ' × ' + t(y1 - y0) : '', screens: n, seat: row.seat, text: t(x1 - x0) + ' × ' + t(y1 - y0) + ' tiles' };
     return { foot: isFinite(x0) ? t(x1 - x0) + ' × ' + t(y1 - y0) : '', screens: n, seat: row.seat,
         text: (isFinite(x0) ? t(x1 - x0) + ' × ' + t(y1 - y0) + ' tiles · ' : '') + n + (n === 1 ? ' screen · ' : ' screens · ') + (row.seat === 'stand' ? 'standing' : 'seated') };
 }
@@ -28476,7 +28602,7 @@ function _catalogVariantUi(tile, entry, itemsDiv) {
     toggle.className = 'catalog-variant-toggle';
     toggle.setAttribute('aria-expanded', 'false');
     toggle.setAttribute('aria-controls', list.id);
-    toggle.setAttribute('aria-label', 'Show the ' + rows.length + ' ' + entry.label.toLowerCase() + ' types');
+    toggle.setAttribute('aria-label', 'Show the ' + rows.length + ' types: ' + entry.label);
     toggle.title = 'Show the ' + rows.length + ' types';
     // the number of types and the arrow in one pill (top left; the favourite star is top right)
     toggle.innerHTML = '<span class="catalog-variant-count">' + rows.length + '</span><svg class="vo-icon vo-chev" aria-hidden="true" focusable="false"><use href="#i-chev"/></svg>';
@@ -28770,10 +28896,27 @@ function _editorPickMenu(id, title, options) {
     return menu;
 }
 
+// The branch a new board starts with (the toolbar changes it): the one whose sign or people are nearest to where it
+// is put, among the branches that have no board yet, else among all; '' in an office without branches.
+function _branchForBoard(item) {
+    var list = getBranchList().filter(function(b) { return b.id !== UNASSIGNED_BRANCH.id; }), taken = {}, best = '', bestD = Infinity;
+    (officeConfig.furniture || []).forEach(function(f) { if (f.type === 'branchBoard' && f.branchId) taken[f.branchId] = true; });
+    var free = list.filter(function(b) { return !taken[b.id]; });
+    (free.length ? free : list).forEach(function(b) {
+        var spots = (officeConfig.furniture || []).filter(function(f) { return f.type === 'branchSign' && f.branchId === b.id; })
+            .concat(agents.filter(function(a) { return a.branch === b.id && a.desk; }).map(function(a) { return a.desk; }));
+        var d = spots.reduce(function(m, s) { return Math.min(m, Math.hypot(s.x - item.x, s.y - item.y)); }, 1e9);
+        if (d < bestD) { bestD = d; best = b.id; }
+    });
+    return best;
+}
 function _showBranchAssignMenu() {
     var selItem = selectedItemId && officeConfig.furniture.find(function(f) { return f.id === selectedItemId; });
-    if (!selItem || selItem.type !== 'branchSign') return;
-    _editorPickMenu('branch-assign-menu', 'Branch on this sign', getBranchList().map(function(branch) {
+    var board = !!selItem && selItem.type === 'branchBoard';
+    if (!selItem || (selItem.type !== 'branchSign' && !board)) return;
+    _editorPickMenu('branch-assign-menu', board ? 'Branch on this board' : 'Branch on this sign', getBranchList().filter(function(branch) {
+        return !board || branch.id !== UNASSIGNED_BRANCH.id;
+    }).map(function(branch) {
         return {
             label: branch.name,
             swatch: branch.color || _NEON_COLORS[branch.theme] || '#ccc',
@@ -31122,13 +31265,46 @@ window.VOLifeHost = {
     plane: function(fromKey, toKey, sprite, opts) {
         var from = _lifeAgent(fromKey), to = _lifeAgent(toKey);
         if (!from || !to || from === to) return false;
+        var again = !!(opts && opts.job && opts.job.replay);          // (a replay never takes a live folder's place in the air)
         var flying = paperAirplanes.filter(function(p) { return p.life; }).length;
-        if (flying >= 3) return false;
-        launchAirplane(from, to, { sprite: sprite || 'plane', life: true, onCatch: opts && opts.onCatch });
+        if (flying >= 3 && !again) return false;
+        launchAirplane(from, to, { sprite: sprite || 'plane', life: !again, onCatch: opts && opts.onCatch, job: opts && opts.job, pace: opts && opts.pace });
         _markSceneDirty();
         return true;
     },
     planesInFlight: function() { return paperAirplanes.filter(function(p) { return p.life; }).length; },
+    planes: function() { return paperAirplanes; },
+    // --- organization layer (office-life/teamwork.js) ---
+    // {id, name, tint} of a branch, null for no branch; the tint is the paint of its folders and boards.
+    branch: function(id) {
+        var b = id ? getBranchById(id) : UNASSIGNED_BRANCH;
+        return b.id === UNASSIGNED_BRANCH.id ? null : { id: b.id, name: String(b.name || b.id), tint: _branchTint(b.id) };
+    },
+    branches: function() { return getBranchList().filter(function(b) { return b.id !== UNASSIGNED_BRANCH.id; }).map(function(b) { return b.id; }); },
+    // Bumps when furniture, walls or branches change (things placed by them are worked out again).
+    layoutVersion: function() { return _staticContentVersion; },
+    // Two places at an agent's desk, as floor points with their height: work (on the top) and mark (in the air beside the
+    // screen, right or, side < 0, left), with the desk's item and the height of its top; without a desk piece beside its
+    // place. null when the agent has none.
+    deskPlaces: function(key, side) { var a = _lifeAgent(key); return a ? _deskJobPlaces(a, side < 0 ? -1 : 1) : null; },
+    // Free floor for n people standing in a circle, nearest to (x, y) and clear of `avoid` [{x, y, r}]: {x, y, r} or null.
+    circleSpot: function(x, y, n, avoid) { return _nearestGatheringSpot(x, y, n, avoid || []); },
+    // The plaque of a branch sign, world px.
+    signRect: function(item) {
+        var w = Math.ceil(_canvasTextWidth(String(getBranchById(item.branchId).name || item.branchId || '').toUpperCase(), 1)) + 16;
+        return { x: Math.round(item.x - w / 2), y: Math.round(item.y - 9), w: w, h: 18 };
+    },
+    // The world px in view, written into `out` {x0, y0, x1, y1} (no new object per frame).
+    viewRect: function(out) {
+        var o = _cameraOrigin(), s = o.s || 1;
+        out.x0 = -o.x / s; out.y0 = -o.y / s; out.x1 = (displayW - o.x) / s; out.y1 = (displayH - o.y) / s;
+        return out;
+    },
+    // Is a character's body squarely under this canvas point? (it wins over a marker's grown hit box)
+    agentAt: function(cx, cy) {
+        var p = _stackTurned() ? window.VOStack.unproject(cx, cy) : window.VOLifeHost.canvasToWorld(cx, cy);
+        return !!_agentAtWorld(p.x, p.y, 0);
+    },
     invalidateStatic: function() { _invalidateStaticLayer(); },
     markBusy: function(ms) { _lifeBusyUntil = Math.max(_lifeBusyUntil, performance.now() + (ms || 1000)); _markSceneDirty(); },
     markDirty: function() { _markSceneDirty(); },
@@ -31167,6 +31343,7 @@ window.VOOffice = {
     },
     bubblesExpanded: function() { return _anyChatBubbleExpanded(); },
     focusAgent: function(agentId) { return focusOfficeAgent(agentId); },
+    agentProvider: function(agentId) { var a = _findOfficeAgent(agentId); return a ? _agentProviderInfo(a) : null; },
     // Fresh on each picker open so branch renames and desk changes are
     // reflected immediately; no inference from provider or display names.
     agentDirectory: function() {

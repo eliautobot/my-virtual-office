@@ -59,12 +59,12 @@ try {
             assert.equal(dlg.radius, radius); assert.ok(Math.abs(dlg.w - 480) <= 2, `dialog width ${dlg.w} (open animation may still run under load)`); assert.ok(dlg.z > pj.z, 'dialog above the open window');
             r.pass(`${preset}/${theme}: confirm dialog on the same frame, S width, above windows`);
         }
-        // The branch editor popup moved onto the same frame (no inline colours left).
+        // The branch window is on the same frame (test_branch_window.mjs has the rest).
         await page.evaluate(() => { document.querySelectorAll('.vo-dialog').forEach(d => d.remove()); branchEditPrompt('HQ'); });
         await page.waitForTimeout(250);
-        const be = await page.evaluate(() => { const p = document.getElementById('branch-edit-popup'); const cs = getComputedStyle(p);
-            return { cls: p.className, radius: cs.borderTopLeftRadius, inline: /#[0-9a-f]{3,6}/i.test(p.innerHTML.replace(/value="#[0-9a-f]{6}"|>#[0-9a-f]{6}</gi, '')), rows: p.querySelectorAll('.vo-check-row').length }; });
-        assert.match(be.cls, /vo-window/); assert.equal(be.radius, radius); assert.equal(be.inline, false); assert.equal(be.rows, 3);
+        const be = await page.evaluate(() => { const p = document.getElementById('vo-branch-window'); const cs = getComputedStyle(p);
+            return { cls: p.className, radius: cs.borderTopLeftRadius, rows: p.querySelectorAll('.vo-bw-row').length }; });
+        assert.match(be.cls, /vo-window/); assert.equal(be.radius, radius); assert.equal(be.rows, 3);
         r.pass(`${preset}/${theme}: branch editor on the window frame`);
         // Q-12: the text label and weather window editors too, with previews drawn by the office code.
         const mini = await page.evaluate(async () => {

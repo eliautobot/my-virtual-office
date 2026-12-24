@@ -643,8 +643,10 @@ class HermesProvider:
         cmd.extend(["sessions", "delete", session_id, "--yes"])
         try:
             result = subprocess.run(cmd, capture_output=True, text=True, timeout=30, env=self._subprocess_env())
+            gone = result.returncode != 0 and re.search(r"\bsession (?:'[^'\n]*' |\S*\d\S* )?not found\b", f"{result.stdout}\n{result.stderr}", re.I)
             return {
                 "ok": result.returncode == 0,
+                **({"code": "not_found", "error": "Hermes no longer has this session"} if gone else {}),
                 "deleted": result.returncode == 0,
                 "stdout": (result.stdout or "").strip()[:1000],
                 "stderr": (result.stderr or "").strip()[:1000],

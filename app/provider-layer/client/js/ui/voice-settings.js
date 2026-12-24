@@ -8,6 +8,7 @@
 //   (2026-10-08: every agent a voice of its own; one is picked for it until one is chosen), or a service of its own,
 //   the speed, or the browser's voice — with a preview; only for whoever manages the agent (the server checks).
 // What may be chosen comes from the server (GET /api/voice/options); nothing about a service is decided here.
+import { tHtml } from '../core/i18n.js';
 import { PATIENCE } from './voice-core.js';
 import { policy, savePolicy, validLimit } from './office-voice-policy.js';
 import { auth } from '../core/auth.js';
@@ -349,15 +350,15 @@ export async function agentVoiceSection(C, el) {
   const svcId = now.source !== 'browser' ? now.service?.id : null;
   const how = now.auto ? ' (automatic)' : '';
   el.innerHTML = `<div class="st-sec-h"><h4>🔊 Its voice</h4><small class="dim">read aloud and voice mode</small></div>
-    <p class="hint">${esc(C.name)} speaks with <b${now?.source === 'browser' ? ' data-i18n' : ''}>${esc(describe(now, 'speak'))}</b>${esc(how)}${now.reason && now.reason !== 'choice' ? ` — ${esc(REASON[now.reason] || now.reason)}` : ''}.</p>
+    <p class="hint">${tHtml('{name} speaks with {voice}', { name: esc(C.name), voice: `<b${now?.source === 'browser' ? ' data-i18n' : ''}>${esc(describe(now, 'speak'))}</b>` })}${esc(how)}${now.reason && now.reason !== 'choice' ? ` — ${tHtml(REASON[now.reason] || now.reason)}` : ''}.</p>
     <div class="sv-grid">
       ${svcId ? `<label>Voice<select class="input sv-vsel"></select></label>` : ''}
-      <label>Voice service<select class="input sv-svc">${serviceOptions(o, 'speak', cur, 'Owner’s default (Settings → Voice)')}</select></label>
+      <label>Voice service<select class="input sv-svc">${serviceOptions(o, 'speak', cur, 'Its owner\'s default (Settings → Voice)')}</select></label>
       <div><label>Speed <b class="sv-speed-v">${(now.speed || 1).toFixed(2).replace(/0$/, '')}×</b><input type="range" class="sv-speed" min="0.5" max="2" step="0.05" value="${now.speed || 1}" aria-label="Speed"></label>
         <button class="btn small sv-reset-speed" type="button"${v.speedOverride || v.speed !== 1 ? '' : ' hidden'}>Use default speed</button></div>
       ${can.synth() ? '<label>Browser voice (fallback)<select class="input sv-bvoice"><option>Loading…</option></select></label>' : ''}
     </div>
-    <div class="row"><button type="button" class="btn small sv-try">▶ Hear ${esc(C.name)}</button><span class="hint sv-out" aria-live="polite"></span></div>`;
+    <div class="row"><button type="button" class="btn small sv-try">▶ ${tHtml('Hear {name}', { name: esc(C.name) })}</button><span class="hint sv-out" aria-live="polite"></span></div>`;
   const q = s => el.querySelector(s);
   const save = async (patch, msg, refresh = true) => {
     const pending = (pendingVoice.get(C.id) || Promise.resolve()).then(() => C.call('/api/voice/agent', { agent: C.id, ...patch }, msg));

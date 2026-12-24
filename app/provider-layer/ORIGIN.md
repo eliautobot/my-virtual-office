@@ -52,7 +52,7 @@ offers no tasks.list/get/history/cancel/dismiss/retry and sends no `task` events
   restart; a plain error) is asked again the same way; a write or chat.send never. tests/test_pl_link_restart.mjs.
 
 Changes to copied files for the office's own providers in the same chat window (unify, kind `office`: the office's
-Codex, Claude Code, OpenCode, Antigravity, Hermes API and extension agents, run by the office server and spoken to in
+Claude Code, Hermes API and extension agents (Codex, OpenCode and Antigravity too, until each got an adapter of its own), run by the office server and spoken to in
 process by server/office-bridge.mjs, which is the office's own file; wiring in vo-host.mjs; tests/test_pl_office_bridge.mjs):
 
 - server/providers/manifest.js: a manifest `office` ("This office": internal, agentCaps, live; the capabilities its
@@ -74,8 +74,8 @@ process by server/office-bridge.mjs, which is the office's own file; wiring in v
   so vo-mount's vo:agent-tool-preview gives the office's Agent PC the arguments as an object, as the office window did.
 - server/provider-routes.mjs: /api/providers and /api/agent-providers list no internal kind.
 
-Changes to copied files for one chat window for every agent (unify, 0.12: the office's other providers — Codex, Claude
-Code, OpenCode, Antigravity, a Hermes API server, extensions — are agents of the layer's internal kind `office`, so the
+Changes to copied files for one chat window for every agent (unify, 0.12: the office's other providers — Claude
+Code, a Hermes API server, extensions — are agents of the layer's internal kind `office`, so the
 copied window hosts every agent; the office-only modules vo-mount.mjs, office-voice.js and pl-office.css carry the rest):
 
 - client/js/ui/chat.js (window manager): `open(null)` reopens the agent and chat this browser used last
@@ -87,8 +87,8 @@ copied window hosts every agent; the office-only modules vo-mount.mjs, office-vo
   `app.used` (vo.chat.last and the office's `vo:chat-opened-agent`; restored windows stay quiet); `show()` takes a
   provider's session key (a string) and finds that chat in the agent's list; kind `office`: the model chip is read-only
   (the agent's own model: session, history, the agent row's `provider.model`, else the model the latest answer named;
-  no menu) and effort is hidden (pickers for those providers come later); `caps.sessions === false` (one conversation:
-  Antigravity) hides the Sidebar and New chat (`.cw-one-chat`). The picker still switches the agent in place across
+  no menu) and effort is hidden (pickers for those providers come later); `caps.sessions === false` (one conversation)
+  hides the Sidebar and New chat (`.cw-one-chat`). The picker still switches the agent in place across
   kinds (one chat is never in two windows); ⧉, Ctrl/⌘ or middle click and "+" are the only ways to another window. A
   window already showing the agent, brought forward (Chat, a desk, the picker), counts as opened too (`app.used`). A send
   refused 409 `busy` (an agent with no caps.queue answering in another chat: Codex takes one turn per agent) waits in the

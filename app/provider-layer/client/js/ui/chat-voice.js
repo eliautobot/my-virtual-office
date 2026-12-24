@@ -14,6 +14,7 @@
 //   and the blue stop square of the answer being read (not the voice mode button).
 // chat.js owns the window and hands over a host: who the agent is, the open chat, sending a message, Stop, the answer.
 import { h, esc } from '../core/util.js';
+import { said, t as tr } from '../core/i18n.js';
 import { bus } from '../core/state.js';
 import { render } from './chat-md.js';
 import { policy } from './office-voice-policy.js';
@@ -35,6 +36,9 @@ function plain(md) {
   return t.content.textContent.replace(/\s+/g, ' ').trim();
 }
 
+/** The chat window around a voice's own part of it (a group chat's part lies inside the window). */
+const winOf = root => root.closest('.chatwin') || root.querySelector('.chatwin');
+
 /** Who listens and who speaks for this agent, from the server, and what this browser can do. */
 async function modesFor(agentId) {
   let o = null;
@@ -46,7 +50,9 @@ async function modesFor(agentId) {
 }
 
 /** Wires voice into the window. host: { el, agentId, agent, session, input, grow, paintSend, toast, say(text), stop(), run(),
- *  claimVoice() — it begins to listen or speak: the other chat windows stop theirs }. */
+ *  claimVoice() — it begins to listen or speak: the other chat windows stop theirs }. A group chat (group-chat.js) hands over
+ *  Talk(Conversation) — its own kind of conversation —, readDone(whole) — the reading aloud ended, by itself or not —, and
+ *  names the agent that wrote a message with the message (m.agent). */
 export function attach(host) {
   const V = { D: null, RA: null, VM: null };
   // (the window's element, kept: as the window closes, what stops — reading, a conversation — still finds its parts)
@@ -178,14 +184,15 @@ export function attach(host) {
     stopReading();
     host.claimVoice?.();   // (one window speaks at a time)
     unlock({ synth: true });
-    const ra = V.RA = { id: m.id, abort: new AbortController(), queue: new SpeechQueue(new Player(host.agentId)), parts: 1, next: 1, lang: '', lv: 0 };
+    const agent = m.agent ?? host.agentId;
+    const ra = V.RA = { id: m.id, abort: new AbortController(), queue: new SpeechQueue(new Player(agent)), parts: 1, next: 1, lang: '', lv: 0 };
     mark(m.id, true);
     glowOn();
     // an answer kept here is asked for by its id; a provider's answer (OpenClaw, Hermes: their history is the record, kept
     // nowhere here, its id only this page's) by its words, in its agent's voice (2026-10-27: 🔊 did nothing in a chat with
     // an OpenClaw agent, the server knowing no such message)
     const kept = Number.isInteger(m.id) && m.id > 0 && m.source !== 'provider';
-    const what = kept ? { session: host.session.id, message: m.id } : { agent: host.agentId, text: m.text, long: true };
+    const what = kept ? { session: host.session.id, message: m.id } : { agent, text: m.text, long: true };
     const as = r => (r.browser ? (can.synth() ? { ...r, lang: ra.lang } : null) : r);
     const fetchPart = k => speak({ ...what, part: k }, ra.abort.signal).then(as);
     const more = () => {
@@ -193,11 +200,11 @@ export function attach(host) {
       if (ra.next < ra.parts && ra.queue.waiting < 1) { const k = ra.next++; ra.queue.add(fetchPart(k), { k }); }
     };
     ra.queue.onPlay = () => more();
-    ra.queue.onIdle = () => { if (V.RA === ra && ra.next >= ra.parts) stopReading(); };
+    ra.queue.onIdle = () => { if (V.RA === ra && ra.next >= ra.parts) stopReading(true); };
     ra.queue.onError = e => { if (V.RA !== ra || e.name === 'AbortError') return; host.toast(e.message, 'bad'); stopReading(); };
     let first;
     try {
-      const o = await options(host.agentId).catch(() => null);
+      const o = await options(agent).catch(() => null);
       ra.lang = o?.listen?.language || '';
       first = as(await speak({ ...what, part: 0 }, ra.abort.signal));
     } catch (e) {
@@ -211,12 +218,13 @@ export function attach(host) {
     ra.parts = first.parts || ra.parts;
     ra.queue.add(Promise.resolve(first), { k: 0 });
   }
-  function stopReading() {
+  function stopReading(whole = false) {
     const ra = V.RA;
     if (!ra) return;
     V.RA = null;
     ra.abort.abort(); ra.queue.stop();
     mark(ra.id, false);
+    host.readDone?.(whole);
   }
 
   // ---------------------------------------------------------------------------------------------- voice mode
@@ -225,7 +233,7 @@ export function attach(host) {
     cancelDictation(); stopReading();
     host.claimVoice?.();   // (a conversation in one window: the others stop listening and speaking)
     unlock({ synth: true });   // (inside the tap: a phone lets sound start later)
-    V.VM = new Conversation(host, { root, box, vm, mic, pill }, () => { V.VM = null; });
+    V.VM = new (host.Talk ? host.Talk(Conversation) : Conversation)(host, { root, box, vm, mic, pill }, () => { V.VM = null; });
     V.VM.start();
     glowOn();
   }
@@ -253,7 +261,7 @@ export function attach(host) {
     get dictating() { return !!V.D; },
     get readingId() { return V.RA?.id ?? null; },
     get voiceMode() { return !!V.VM; },
-    finishDictation, cancelDictation, readAloud, stopReading, openVoiceMode,
+    finishDictation, cancelDictation, readAloud, stopReading: () => stopReading(), openVoiceMode,
     /** The answer being written (from chat.js): voice mode speaks it. */
     applyPolicy() {
       const p=policy();
@@ -286,6 +294,10 @@ class Conversation {
     this.queue.onError = () => this.maybeDone();
   }
 
+  /** Who listens and speaks for an agent; a text as the browser's voice says it. */
+  modes(agentId) { return modesFor(agentId); }
+  plain(text) { return plain(text); }
+
   // -------------------------------------------------------------------------------------------- in the chat
   build() {
     this.on = true;
@@ -296,7 +308,7 @@ class Conversation {
     box.classList.add('vm-on');
     mic.title = 'Mute the microphone (M)'; mic.setAttribute('aria-label', mic.title); mic.setAttribute('aria-pressed', 'false');
     pill.classList.remove('hidden');
-    this.ui.root.querySelector('.chatwin')?.classList.add('voice-mode');
+    winOf(this.ui.root)?.classList.add('voice-mode');
     this.keys = e => {
       if (!this.on) return;
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.end(); }
@@ -310,16 +322,16 @@ class Conversation {
     this.state = state;
     this.updateBarge();
     if (!this.on) return;
-    const pill = this.ui.pill, hint = sub || ORB_LABEL[state] || '';
+    const pill = this.ui.pill, hint = sub || (ORB_LABEL[state] ? tr(ORB_LABEL[state]) : ''), word = tr(STATE_WORDS[state] || state);
     pill.classList.remove('waiting'); pill.style.removeProperty('--wait');
     pill.dataset.state = state;
-    this.ui.root.querySelector('.chatwin')?.setAttribute('data-vm', state);
-    pill.innerHTML = `<i class="cw-vm-dot" aria-hidden="true"></i><b>${esc(STATE_WORDS[state] || state)}</b>${hint ? ` <small>· ${esc(hint)}</small>` : ''}`;
-    pill.setAttribute('aria-label', `${STATE_WORDS[state] || state}${hint ? `, ${hint}` : ''}`);
+    winOf(this.ui.root)?.setAttribute('data-vm', state);
+    pill.innerHTML = `<i class="cw-vm-dot" aria-hidden="true"></i><b>${esc(word)}</b>${hint ? ` <small>· ${esc(hint)}</small>` : ''}`;
+    pill.setAttribute('aria-label', `${word}${hint ? `, ${hint}` : ''}`);
     clearInterval(this.clock);
     if (state === 'thinking') { const t0 = performance.now(); this.clock = setInterval(() => { const e = (performance.now() - t0) / 1000; if (e > 3 && this.state === 'thinking') { const sm = pill.querySelector('small'); if (sm) sm.textContent = `· ${Math.round(e)} s · tap to stop`; } }, 1000); }
   }
-  note(text) { if (this.on && text) this.host.toast(text, '', 6000, '🎧'); }
+  note(text) { if (this.on && text) this.host.toast(said(text), '', 6000, '🎧'); }
   /** A fallback said once a conversation (minutes used, a service down), not at every piece. */
   noteOnce(key, text) { if (this.told.has(key)) return; this.told.add(key); this.note(text); }
   /** What the browser's recognition hears so far, on its status. */
@@ -354,7 +366,7 @@ class Conversation {
     if (!this.on) return;
     if (document.hidden || this.muted) return this.pause();
     this.src();
-    if (!this.m.listen) { this.note(NO_EARS); this.set('paused', 'Type in the chat instead'); return; }
+    if (!this.m.listen) { this.note(NO_EARS); this.set('paused', tr('Type in the chat instead')); return; }
     if (this.m.speak === 'none') this.note('This browser can\'t speak: the answers are shown here and in the chat.');
     // an answer already being written: it is spoken first
     const R = this.host.run();
@@ -423,7 +435,7 @@ class Conversation {
     if (this.barge) { this.barge.close(); this.barge = null; }
     if (!this.m || document.hidden) return this.pause();
     if (this.muted) { this.letMicGo(); return this.set('muted'); }
-    if (!this.m.listen) { this.note(NO_EARS); return this.set('paused', 'Type in the chat instead'); }
+    if (!this.m.listen) { this.note(NO_EARS); return this.set('paused', tr('Type in the chat instead')); }
     const ear = this.earFor();
     // ("Listening" once it is: the microphone may take a moment to open, and words said before it are not kept)
     this.set(ear.open || this.m.listen === 'browser' ? 'listening' : 'starting');
@@ -576,7 +588,7 @@ class Conversation {
     mic.classList.remove('muted'); mic.setAttribute('aria-pressed', 'false'); mic.title = 'Dictate: say it, it is written here'; mic.setAttribute('aria-label', 'Dictate');
     pill.classList.remove('waiting'); pill.style.removeProperty('--wait');
     pill.classList.add('hidden'); pill.innerHTML = ''; delete pill.dataset.state;
-    const win = this.ui.root.querySelector('.chatwin'); win?.classList.remove('voice-mode'); win?.removeAttribute('data-vm');
+    const win = winOf(this.ui.root); win?.classList.remove('voice-mode'); win?.removeAttribute('data-vm');
     this.onEnd?.();
     this.host.focus?.();
   }

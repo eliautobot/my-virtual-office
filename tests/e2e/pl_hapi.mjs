@@ -199,7 +199,7 @@ function seed() {   // (a 0.10.1 office: hermes.connections holds the API-server
   fs.mkdirSync(path.join(B_ROOT, 'data'), { recursive: true });
   const key = fs.readFileSync(path.join(LAB_HAPI, 'api-key'), 'utf8').trim();
   fs.writeFileSync(path.join(B_ROOT, 'data', 'vo-config.json'), JSON.stringify({
-    codex: { enabled: false }, claudeCode: { enabled: false }, openCode: { enabled: false }, antigravity: { enabled: false }, officeLife: { enabled: true },
+    codex: { enabled: false }, claudeCode: { enabled: false }, officeLife: { enabled: true },
     hermes: { enabled: true, preferApi: false, timeoutSec: 600, platformEnabled: false, platformAgentId: 'hermes-gateway', localProfilesEnabled: false, followActiveSession: true, sessionSyncIntervalSec: 3,
       connections: [{ id: 'astra', name: 'Astra', apiUrl: `http://127.0.0.1:${HAPI_PORT}`, apiKey: key, emoji: '⚕️', role: 'Hermes Agent', resourcePath: '', resourceAccess: 'inherit', enabled: true, endpointMode: 'auto' }] },
   }, null, 1));

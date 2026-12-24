@@ -13,6 +13,9 @@ export class Sessions {
       get: this.db.prepare('SELECT * FROM chat_sessions WHERE world_id = ? AND id = ? AND account_id = ? AND deleted IS NULL'),
       ins: this.db.prepare('INSERT INTO chat_sessions (world_id, agent_id, account_id, native_key, label, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?)'),
       insTalk: this.db.prepare("INSERT INTO chat_sessions (world_id, agent_id, account_id, native_key, label, created, updated, kind) VALUES (?, ?, ?, ?, ?, ?, ?, 'talk')"),
+      // (an agent's private chat behind a group chat — kind 'group', made by the office — is in no list either: the group shows it)
+      insGroup: this.db.prepare("INSERT INTO chat_sessions (world_id, agent_id, account_id, native_key, label, created, updated, kind) VALUES (?, ?, ?, ?, ?, ?, ?, 'group')"),
+      behindGroup: this.db.prepare("SELECT 1 FROM chat_sessions WHERE world_id = ? AND agent_id = ? AND native_key = ? AND deleted IS NULL AND kind = 'group' LIMIT 1"),
       talkLatest: this.db.prepare("SELECT * FROM chat_sessions WHERE world_id = ? AND account_id = ? AND agent_id = ? AND kind = 'talk' AND deleted IS NULL ORDER BY id DESC LIMIT 1"),
       talksOf: this.db.prepare("SELECT * FROM chat_sessions WHERE world_id = ? AND agent_id = ? AND kind = 'talk' AND deleted IS NULL ORDER BY updated DESC, id DESC LIMIT ?"),
       talkOne: this.db.prepare("SELECT * FROM chat_sessions WHERE world_id = ? AND agent_id = ? AND id = ? AND kind = 'talk' AND deleted IS NULL"),
@@ -61,11 +64,13 @@ export class Sessions {
   }
   /** One session of this account, or null: someone else's session is simply not found. */
   get(accountId, id) { return this.view(this.q.get.get(this.w, Number(id), accountId)); }
-  create(accountId, agentId, nativeKey, label) {
+  create(accountId, agentId, nativeKey, label, { group = false } = {}) {
     const now = this.now();
-    const r = this.q.ins.run(this.w, agentId, accountId, nativeKey || LAZY_KEY, clean(label, 60) || 'New session', now, now);
+    const r = (group ? this.q.insGroup : this.q.ins).run(this.w, agentId, accountId, nativeKey || LAZY_KEY, clean(label, 60) || 'New session', now, now);
     return this.get(accountId, Number(r.lastInsertRowid));
   }
+  /** Whether the provider's session (key) of this agent is the private chat behind a group chat. */
+  behindGroup(agentId, key) { return !!this.q.behindGroup.get(this.w, agentId, String(key)); }
   setKey(id, key) { this.q.key.run(String(key), this.now(), this.w, Number(id)); }
   /** This account's chat with the agent that is the provider's session `key`, or null. */
   byKey(accountId, agentId, key) { return this.view(this.q.byKey.get(this.w, accountId, agentId, String(key))); }

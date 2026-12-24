@@ -284,6 +284,27 @@ The moves are drawn by hand from a small skeleton: hips, chest, head, two-bone a
 pixel art in the classic look and as voxel bones in 3D. The review reel tools in `tools/radio-reel/` render every
 move in both looks.
 
+### The company at work
+
+Only when agents work together in [the company](ORGANIZATION.md). Everything shown is a recorded event of a job.
+
+| What happens | What you see |
+|---|---|
+| Work is asked for | A folder in the colour of the asking branch flies to the desk; a stamp when it is accepted, a cross when it is declined, a question mark when the agent asks back |
+| An agent waits | An hourglass on its desk and a dotted line to whoever it waits for |
+| Work is checked | The reviewer looks at it with a magnifying glass |
+| A job is stuck | A cone on the desk |
+| A job is done | A green folder in the tray |
+| Two branches talk about one job | They stand together in a dashed circle |
+| A branch is busy, stuck or needs you | The floor around its desks has a soft glow and its sign a mark of its own shape |
+
+- **Branch board** (Edit office > furniture): a marker board, a cork board or a screen that shows how many jobs of one branch are open,
+  waiting, stuck and done. Choose the branch in the toolbar of the selected board.
+- Click a folder, a line or a circle to open its job, and a board or the floor sign to open its branch.
+- **Watch in the office** on a job page replays the job here. Replayed things carry a rewind badge and a caption, and never change the
+  live state.
+- It works in Classic 2D, 3D Retro, 3D High - Voxel and 3D High - Smooth. With Calm or reduced motion the signs stand still and nobody walks.
+
 ## Which providers trigger what
 
 Each feature fires only from a real signal. A provider that cannot report something simply never
@@ -305,8 +326,8 @@ Notes and honest gaps:
   messages, task reassignment, idle time for tournaments and the date for seasons.
 - **SMS panel**: when the SMS panel has an owner agent, incoming texts in its log arrive as SMS
   visitors for that agent, whatever its provider.
-- **Runs outside the office**: for Codex, Claude Code, OpenCode and Antigravity the office only sees
-  runs it started itself. Work done in their own apps or terminals does not count.
+- **Runs outside the office**: for Claude Code and Antigravity the office only sees runs it started
+  itself. (Codex and OpenCode tell it of theirs.) Work done in their own apps or terminals does not count.
 - **OpenClaw questions after a restart**: open approvals are read back from the gateway when the
   office server starts, but open questions are not (the gateway has no way to list them). A
   question that was waiting during a restart shows a sign again only if the gateway sends it again.

@@ -148,7 +148,7 @@ export async function open(target = null) {
   if (!W) {
     const el = (document.getElementById('ui') || document.body).appendChild(h(`<div class="modal-back ap-back"><div class="ap panel" data-i18n-context="providers" role="dialog" aria-modal="true" aria-label="Agent Providers" tabindex="-1">
       <div class="ap-head"><span class="ap-mark" aria-hidden="true">🧩</span><div class="ap-id"><span class="ap-kicker">Agent Providers</span><h2>Your agent platforms</h2>
-        <div class="ap-sub">Connect OpenClaw, Hermes, MausBot, nanobot, Agent Zero, Paperclip, Letta, Codex or Claude Code. Manage existing desks and built-in providers here.</div></div>
+        <div class="ap-sub">Connect OpenClaw, Hermes, MausBot, nanobot, Agent Zero, Paperclip, Letta, Codex, Claude Code, OpenCode or Antigravity. Manage existing desks and built-in providers here.</div></div>
         <span class="spacer"></span><button type="button" class="btn icon ap-x" title="Close (Esc)" aria-label="Close">✕</button></div>
       <div class="ap-main"><nav class="ap-side" aria-label="Providers"></nav><section class="ap-pane" aria-live="polite"></section>
         <button type="button" class="ap-more l" tabindex="-1" aria-hidden="true" title="More providers">‹</button><button type="button" class="ap-more r" tabindex="-1" aria-hidden="true" title="More providers">›</button></div></div></div>`));
@@ -501,6 +501,10 @@ const nativeSetup = {
     'Up to four JPEG, PNG or WebP images, 8 MiB combined.'],
   paperclip: ['Use a board operator key and the company UUID. Grant access to agents, chats, comments and run details. Managers use the same board conversations.',
     'Up to ten nonempty files, each under 10 MiB. Requires attachment access.'],
+  opencode: ['On the computer with your project, install OpenCode 2, sign in to a model provider there, and start its server with a password: OPENCODE_PASSWORD=… opencode serve --hostname 0.0.0.0 --port 4096',
+    'Pictures, PDFs, sound and video go with the message when the chosen model takes them. Any other file is put into the project folder, with full access.'],
+  antigravity: ['On the computer with your project, install the Antigravity CLI and sign in once: agy login. An office in Docker reaches this computer’s own over SSH.',
+    'Pictures, sound, video and PDFs go with the message, up to 20 MB each. Any other file is put into the office’s own folder on that computer, with full access.'],
 };
 function deskControls(kind,cfg) {
   const manage = cfg?.access === 'full';
@@ -509,6 +513,8 @@ function deskControls(kind,cfg) {
     case 'agent-zero': return cfg?.enhanced === 'on' ? 'Enhanced: live reply snapshots, saved presets and Stop for this turn.' : 'Standard API: existing chat progress only. First-turn updates, presets and Stop need the Agent Zero extension.';
     case 'letta': return 'Live replies and per-message model choice. ' + (manage ? 'If supported, Stop affects every run in the conversation.' : 'Edit the connection to enable approvals, Stop and management.');
     case 'paperclip': return 'Live drafts where the runner shares reply text; otherwise live status. The board confirms the final reply. Stop targets the linked run. ' + (manage ? 'Changing a model affects the entire agent.' : 'Edit the connection to manage agents and tasks.');
+    case 'opencode': return 'Live replies, Stop, approvals, questions, models with their thinking levels, and OpenCode’s own commands.';
+    case 'antigravity': return 'Live replies, Stop, approvals, questions, models with their thinking levels, permission modes, and Antigravity’s own commands.';
     default: return '';
   }
 }
@@ -543,7 +549,8 @@ function providerHtml(p) {
     ${mgr && nativeSetup[k.id] ? `<p class="hint"><b>Files:</b> ${esc(nativeSetup[k.id][1])}</p>` : ''}
     <h4 class="ap-h">Agents</h4>${agents}
     ${mgr && s === 'connected' && p.capabilities?.agents ? '<div class="row"><button type="button" class="btn small ap-sync">List its agents again</button></div>' : ''}
-    ${cfg ? `<h4 class="ap-h">Connection</h4>${cfg.mode && labelOf(k, 'mode', cfg.mode) !== cfg.mode ? `<div class="kv2"><span>Where</span><b>${esc(labelOf(k, 'mode', cfg.mode))}</b></div>` : ''}<div class="kv2"><span>${k.id === 'claude-code' ? 'Workspace' : 'Address'}</span><b class="mono">${esc(k.id === 'claude-code' ? (!cfg.access || cfg.access === 'chat' || !cfg.folder ? 'Private workspace' : cfg.folder) : addressOf(cfg))}</b></div>
+    ${cfg ? `<h4 class="ap-h">Connection</h4>${cfg.mode && labelOf(k, 'mode', cfg.mode) !== cfg.mode ? `<div class="kv2"><span>Where</span><b>${esc(labelOf(k, 'mode', cfg.mode))}</b></div>` : ''}<div class="kv2"><span>${k.id === 'claude-code' ? 'Workspace' : 'Address'}</span><b class="mono">${esc(k.id === 'claude-code' ? (!cfg.access || cfg.access === 'chat' || !cfg.folder ? 'Private workspace' : cfg.folder) : addressOf(cfg, k))}</b></div>
+      ${['opencode', 'antigravity'].includes(k.id) ? `<div class="kv2"><span>Project folder</span><b${cfg.folder ? ' class="mono"' : ''}>${esc(cfg.folder || (k.id === 'opencode' ? 'Where its server was started' : 'A folder of its own'))}</b></div>` : ''}
       <div class="kv2"><span>Access</span><b>${esc(labelOf(k, 'access', cfg.access) || (k.managerRuns ? 'Managers only' : 'Provider default'))}</b></div>
       <div class="kv2"><span>Signs in</span><b>${esc(signsIn(k, p, cfg))}</b></div>` : ''}
     ${mgr ? '' : '<p class="hint">Shared with you to chat with its agents. Its owner manages the connection.</p>'}
@@ -553,10 +560,10 @@ function providerHtml(p) {
 /** How a connection signs in, in words: a provider that pairs devices (k.pairs: OpenClaw) as a paired device or still to
  *  pair; otherwise how its form says it signs in (a token, a username…). */
 /** Where a connection reaches its provider, in one line: its address, the SSH machine, or this computer's home folder. */
-function addressOf(cfg) {
+function addressOf(cfg, k) {
   if (cfg.mode === 'ssh' || (!cfg.url && cfg.host)) return `${cfg.user ? `${cfg.user}@` : ''}${cfg.host || ''}${cfg.port && Number(cfg.port) !== 22 ? `:${cfg.port}` : ''}`;
   if (cfg.url && cfg.mode !== 'local') return cfg.url;
-  return cfg.home || (cfg.mode === 'local' ? 'Codex\'s own home here (CODEX_HOME, else ~/.codex)' : cfg.url || '');
+  return cfg.home || (cfg.mode === 'local' ? (k.id !== 'codex' ? 'This computer' : 'Codex\'s own home here (CODEX_HOME, else ~/.codex)') : cfg.url || '');
 }
 function signsIn(k, p, cfg) {
   if (k.id === 'claude-code') return 'Anthropic API key';
@@ -564,6 +571,8 @@ function signsIn(k, p, cfg) {
   if (k.id === 'letta') return 'Native agents · conversations and memory';
   if (k.id === 'paperclip') return 'Board API · company team and agent chats';
   if (k.id === 'nanobot') return 'WebUI secret · short-lived sessions';
+  if (k.id === 'opencode') return 'With the server\'s password';
+  if (k.id === 'antigravity') return 'With the Google account signed in there, or a Gemini API key';
   if (k.id === 'mausbot') return p.paired ? 'Paired device · revoke in MausBot → Settings → Devices' : 'One-time pairing code';
   if (k.pairs) return p.paired ? 'As a paired device, with its own key' : 'With the gateway\'s token, to pair';
   if (!(k.fields || []).some(f => f.key === 'auth')) return cfg.mode === 'ssh' ? 'With an SSH key, the computer\'s host key checked' : cfg.mode === 'websocket' ? 'With the app server\'s capability token' : cfg.mode === 'local' ? 'As this computer\'s user' : '';

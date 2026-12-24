@@ -2,6 +2,7 @@
 whitelist + clipping, /state snapshot, stream cap, signed media."""
 
 import io
+import json
 import os
 import queue
 import sys
@@ -235,6 +236,46 @@ class StreamSlotTests(unittest.TestCase):
             stop.set()
             for _, done in opened:
                 done.wait(3.0)
+
+    def test_tabs_of_one_browser_share_a_few_streams(self):
+        """Six tabs with a stream each would use up every connection a browser has to one address (HTTP/1.1)."""
+        import threading
+        stop, hub = threading.Event(), ph.ChatHub()
+
+        def tab(name, browser, glance=False, since=None):
+            handler = FakeHandler()
+            thread = threading.Thread(target=ph.serve_sse, args=(handler, keys(A), since), daemon=True, kwargs=dict(
+                hub=hub, client=f"page:{name}", stop=stop, slot="s", browser=browser, share=("s", 2), glance=glance))
+            thread.start()
+            return handler, thread
+        self.assertEqual(ph.stream_browser(FakeHandler(headers={"X-VO-Browser": "b12345678"})), "b12345678")
+        self.assertEqual(ph.stream_browser(FakeHandler(headers={"X-VO-Browser": "no good"})), "")
+        self.assertEqual(ph.stream_browser(FakeHandler()), "")
+        try:
+            held = [tab("tab-1", "b-one-1"), tab("tab-2", "b-one-1")]
+            self.assertTrue(self._wait(lambda: ph.open_streams() == 2))
+            refused, thread = tab("tab-3", "b-one-1")
+            thread.join(3)
+            self.assertEqual((refused.status, refused.sent_headers.get("Retry-After")), (429, "2"))
+            since = hub.seq
+            for text in ("one", "two"):
+                self.assertIsNotNone(hub.publish(keys(A)[0], {"type": "run.delta", "runId": "r1", "text": text}))
+            glanced, thread = tab("tab-3", "b-one-1", glance=True, since=since)
+            thread.join(3)
+            said = [json.loads(line[6:]) for line in glanced.wfile.getvalue().decode().splitlines() if line.startswith("data: ")]
+            self.assertEqual([row.get("type") for row in said][-1], "later")
+            self.assertEqual((len(said), said[-1]["retry"], glanced.status), (3, ph.LATER_SEC, 200))
+            self.assertEqual(ph.open_streams(), 2)                       # (a glance holds nothing)
+            behind, thread = tab("tab-4", "b-one-1", glance=True, since=1)      # (its place is gone: it starts over)
+            thread.join(3)
+            self.assertIn('"resync"', behind.wfile.getvalue().decode())
+            held += [tab("tab-2", "b-one-1"), tab("tab-5", "b-two-2"), tab("tab-6", ""), tab("tab-7", "")]
+            self.assertTrue(self._wait(lambda: ph.open_streams() == 5))    # (a reopened one, another browser, no browser id)
+        finally:
+            stop.set()
+            for _handler, thread in held:
+                thread.join(3)
+        self.assertEqual(dict(ph._SHARED), {})
 
     def test_per_page_cap_global_cap_and_retry_after(self):
         stop = __import__("threading").Event()

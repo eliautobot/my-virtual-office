@@ -76,19 +76,23 @@ function readEvents(res,onEvent,resolve,reject) {
   });
 }
 
-export async function json(base,path,auth,{method='GET',body,signal,timeoutMs=16000,expectError,onEvent,multipart}={}) {
+export async function json(base,path,auth,{method='GET',body,signal,timeoutMs=16000,expectError,onEvent,multipart,upload,maxBytes=16*1024*1024}={}) {
   if (typeof path!=='string' || !/^\/(?!\/)/.test(path) || /[\\#\s]/.test(path)) throw incompatible();
   const u=new URL(path,base.origin);
   if (u.origin!==base.origin || u.username || u.password || u.pathname+u.search!==path) throw incompatible();
   if (multipart && (body!==undefined || method!=='POST' || !Buffer.isBuffer(multipart.bytes) ||
       !/^[A-Za-z0-9_-]{8,70}$/.test(multipart.boundary))) throw incompatible();
+  // upload: { size, stream() }, a file sent as it is, never held in memory
+  if (upload && (body!==undefined || multipart || method!=='POST' || !Number.isSafeInteger(upload.size) || upload.size<0)) throw incompatible();
   const payload=multipart?multipart.bytes:body===undefined ? null : JSON.stringify(body);
   const headers={Accept:onEvent?'text/event-stream, application/json':'application/json',...auth};
   if (payload!=null) {
     headers['Content-Type']=multipart?'multipart/form-data; boundary='+multipart.boundary:'application/json';
     headers['Content-Length']=String(Buffer.byteLength(payload));
   }
+  if (upload) Object.assign(headers,{'Content-Type':'application/octet-stream','Content-Length':String(upload.size)});
   const deadline=AbortSignal.timeout(timeoutMs);
+  let source=null;
   try {
     return await new Promise((resolve,reject)=>{
       const req=base.lib.request(u,{method,headers,lookup:base.lookup,agent:false,
@@ -106,7 +110,7 @@ export async function json(base,path,auth,{method='GET',body,signal,timeoutMs=16
         const chunks=[];
         res.on('data',chunk=>{
           bytes+=chunk.length;
-          if (bytes>16*1024*1024) { reject(fail('too_large','API response too large. Narrow the request.')); res.destroy(); }
+          if (bytes>maxBytes) { reject(fail('too_large','API response too large. Narrow the request.')); res.destroy(); }
           else chunks.push(chunk);
         });
         res.on('end',()=>{
@@ -118,13 +122,17 @@ export async function json(base,path,auth,{method='GET',body,signal,timeoutMs=16
         });
       });
       req.on('error',reject);
-      req.end(payload);
+      if (!upload) { req.end(payload); return; }
+      // (a file that cannot be read to its end takes the request with it: never half a file)
+      source=upload.stream();
+      source.on('error',e=>{ reject(e); req.destroy(); });
+      source.pipe(req);
     });
   } catch (err) {
     if (deadline.aborted) throw fail('timeout','Provider did not respond in time. Check its activity before resending.');
     if (signal?.aborted) throw fail('offline','The connection was closed. Remote work may continue.');
     throw safe(err);
-  }
+  } finally { source?.destroy(); }
 }
 
 // Per-connection isolation also applies to managers who connected the same server twice.

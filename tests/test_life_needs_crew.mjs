@@ -709,15 +709,16 @@ async function browserPart() {
                 const c = document.querySelector('.game-wrapper canvas').getBoundingClientRect();
                 const p = document.querySelector('.chat-panel.open');
                 if (!p) return { panel: false };
-                const r = p.getBoundingClientRect(), y0 = Math.max(r.top, c.top) - c.top;
-                return { panel: true, covers: r.top < c.bottom, in: window.VOLifeHost.chrome().some(o => Math.abs(o.y - y0) < 1) };
+                const r = p.getBoundingClientRect(), y0 = Math.max(r.top, c.top) - c.top, s = getComputedStyle(p), list = window.VOLifeHost.chrome();
+                return { panel: true, still: !p.getAnimations().some(a => a.playState !== 'finished'), covers: r.top < c.bottom, in: list.some(o => Math.abs(o.y - y0) < 1), y0, top: r.top, h: r.height, w: r.width,
+                    canvas: [c.top, c.bottom], look: [s.display, s.visibility, s.opacity, s.transform], ys: list.map(o => [o.y, o.h]), cls: p.className };
             };
             await pp.waitForFunction((src) => {
                 const s = (0, eval)('(' + src + ')')();
-                return s.panel && (!s.covers || s.in);
+                return s.panel && s.still && (!s.covers || s.in);   // (at the start of its way in it is still below the office)
             }, readSheetChat.toString(), { timeout: 10000, polling: 100 }).catch(() => {});  // slow under a full suite run
             const sheetChat = await pp.evaluate(readSheetChat);
-            assert.ok(sheetChat.panel && (!sheetChat.covers || sheetChat.in), `${tag}: open chat sheet counts as chrome: ` + JSON.stringify(sheetChat));
+            assert.ok(sheetChat.panel && sheetChat.still && (!sheetChat.covers || sheetChat.in), `${tag}: open chat sheet counts as chrome: ` + JSON.stringify(sheetChat));
             send({ type: 'needs.close', agent: 'alpha', ref, outcome: 'answered' });
             assert.deepEqual(perr, [], perr.join('\n'));
             await pctx.close();

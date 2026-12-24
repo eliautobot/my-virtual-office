@@ -37,7 +37,8 @@ test('Error bodies, wrong probes and redirects never authenticate or expose a se
     assert.equal((await zero.test(p)).ok,true);
     await assert.rejects(zero.menu({...p,method:'api_terminate_chat'}),{code:'unsupported'});
     await assert.rejects(zero.sessions({...p,agentKey:'other'}),{code:'not_found'});
-    assert(!zero.deleteSession);
+    // (a chat a person has there stays: only one the office made for a group is deleted, chat.js deleteGroupSession)
+    await assert.rejects(zero.deleteSession({...p,sessionKey:'Ctx12345'}),{code:'unsupported'});
     await assert.rejects(zero.stop({...p,runId:'x'}),{code:'unsupported'});
     assert.equal(seen.length,9);
   } finally { await zero.shutdown(); server.close(); }

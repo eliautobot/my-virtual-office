@@ -21,9 +21,9 @@ export async function render(tab, el, ctx) {
       : `<div class="ap-card"><h4>Claude Code${info.version ? ' · ' + esc(info.version) : ''}</h4>
         ${row('Project', info.folder || 'Private workspace')}
         ${row('Access', access[info.access] || access.chat)}
-        ${row('File tools', info.tools.join(' · ') || 'Off')}
+        ${row('Tools', info.tools.join(' · ') || 'Off')}
         ${row('Active turns', String(info.active))}
-        <p>${info.tools.length ? 'Review each operation in your chat. Approvals expire after three minutes. Shell commands are off.' : 'Claude sees your messages and attachments. It cannot use file tools or run commands.'}</p>
+        <p>${info.tools.length ? 'Review each operation in your chat. Approvals expire after three minutes. Claude Code runs no commands here.' : 'Claude sees your messages and attachments. It cannot use file tools or run commands.'}</p>
         <div class="row"><button type="button" class="btn primary small" data-claude-chat>Open chat</button></div></div>
         <h4 class="ap-h">How this desk works</h4>
         <p class="hint">Each chat resumes its own Claude Code session. The office keeps your scrollback. Terminal sessions and legacy Claude Code desks stay separate.</p>

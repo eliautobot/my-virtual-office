@@ -17,6 +17,8 @@ import { fileEcho } from '../providers/file-drop.js';
 import { isAv } from './attachments.js';
 
 /** An adapter's error codes about the request itself, as HTTP statuses (any other error is the provider's: 502). */
+/** The provider will not do this, now or later (anything else may work when it is asked again). */
+const NEVER = e => [400, 403, 501].includes(e.status) || ['conflict', 'chat_only', 'unsupported'].includes(e.code);
 const ADAPTER_STATUS = Object.freeze({ bad_request: 400, not_found: 404, forbidden: 403, conflict: 409, stale: 409, too_large: 413, attachment_refused: 415, bad_attachment: 400, drop_space: 507 });
 /** A time zone this server's clock knows (like America/New_York); the office has no Work and Life modes. */
 function validZone(tz) {
@@ -44,6 +46,8 @@ const sessionView = x => {
   return { model: x.model, effort: x.effort, ...Object.fromEntries(['modelName', 'provider', 'effortWire'].filter(k => k in x).map(k => [k, t(x[k])])) };
 };
 const effortOk = (v, kind) => (kind && kind !== 'models' ? EFFORT_NAME.test(v) : EFFORTS.includes(v));
+/** Claude Code: its own access levels; all but chat put any file where it can read it. */
+const fileAccess = c => ['read', 'edit'].includes(c?.config?.access);
 const DECISIONS = ['allow-once', 'allow-session', 'allow-always', 'deny'];
 const PREF_ID = /^[a-z][a-z0-9-]{0,30}$/;   // a permission preset's or a mode's id (the provider's own: read-only, ask, plan…)
 const SYNC_MS = 15000;   // a provider's own session list is read again at most this often per account and agent
@@ -52,7 +56,7 @@ const VISITOR_HIDDEN = /^(tool\.|approval\.|question\.|plan\.|native$)/;   // a 
 const MAX_ATTACHMENTS = 10;
 // only these event fields leave the server (the bus already whitelists them; this is the browser-facing subset)
 const PUBLIC = ['type', 'ts', 'text', 'historyPreview', 'thinking', 'pct', 'status', 'error', 'toolId', 'name', 'input', 'ok', 'approvalId', 'tool', 'summary', 'approved',
-  'model', 'effort', 'tokensIn', 'tokensOut', 'cost', 'ms', 'title',
+  'code', 'model', 'effort', 'tokensIn', 'tokensOut', 'cost', 'ms', 'title',
   // (Agent Providers: what a run is doing, a step's kind and how it ended, an approval's command and its choices, the context meter)
   'phase', 'replace', 'toolKind', 'exitCode', 'cwd', 'approvalKind', 'command', 'options', 'decision', 'expiresAt', 'used', 'size',
   'questionId', 'questions', 'answers', 'explanation', 'steps', 'markdown', 'media', 'steered',
@@ -171,6 +175,7 @@ export class Chat {
     return guard;
   }
   ocMirror(P, a, x, options) {
+    if (this.sessions.behindGroup(a.id, x.key)) return null;
     const s = this.sessions.syncNative(P.account.id, a.id, x, options);
     if (!s || s.kind) return null;
     this.ocRows ||= new Map();
@@ -248,6 +253,7 @@ export class Chat {
     for (const x of list.slice(0, 200)) {
       if (!x || typeof x.key !== 'string' || !x.key || x.key.length > 300) continue;
       if (c.kind === 'openclaw') { this.ocMirror(P, a, x); continue; }
+      if (this.sessions.behindGroup(a.id, x.key)) continue;
       const s = this.sessions.byKey(P.account.id, a.id, x.key);
       const title = String(x.title || '').slice(0, 60) || 'Chat';
       const draft = !s && c.kind === 'paperclip' && this.sessions.byKey(P.account.id, a.id, LAZY_KEY);
@@ -355,16 +361,29 @@ export class Chat {
     }
   }
   /** New Session is lazy and non-destructive: the platform's own session is created with the first run. */
-  createSession(P, agentId, label) {
-    const { a } = this.need(P, agentId);
+  createSession(P, agentId, label, kind = null) {
+    const { a } = this.need(P, agentId), m = this.registry.manifest(this.connections.get(a.connectionId)?.kind);
     // Paperclip has exactly one agent chat per board identity. Never present a second
     // local session as a fresh conversation with independent history.
-    if (a.connectionId && this.connections.get(a.connectionId)?.kind === 'paperclip') {
+    if (m?.oneChat) {
+      // (what is said in a group stays in it: never in the chat the person has with this agent)
+      if (kind === 'group') throw new ChatError(409, 'one_chat', a.name + ' keeps one single chat, so it cannot be in a group chat.');
       const existing = this.sessions.list(P.account.id, a.id)[0];
       if (existing) return existing;
-      label = 'Paperclip · ' + a.name;
+      label = m.label + ' · ' + a.name;
     }
-    return this.sessions.create(P.account.id, a.id, LAZY_KEY, label);
+    return this.sessions.create(P.account.id, a.id, LAZY_KEY, label, { group: kind === 'group' });
+  }
+  /** What this agent can do in a chat the office makes for itself (a group chat). oneChat: it can have none; takes: 'files' (any),
+   *  'documents' (no video or sound), 'images' or 'none'; stop: true, 'late' (not while it writes its first answer) or false;
+   *  erase: a chat deleted here is deleted at its provider too. Null: not connected. */
+  abilities(a) {
+    const c = a?.connectionId ? this.connections.get(a.connectionId) : null, m = c && this.registry.manifest(c.kind);
+    if (!m) return null;
+    const caps = this.capsOf(a, c, m), own = m.agentCaps ? a.ext?.[c.kind]?.caps : null;
+    const any = caps.files || (c.kind === 'claude-code' && fileAccess(c));
+    return { oneChat: m.oneChat === true, takes: !caps.attachments ? 'none' : m.takes || (any ? 'files' : 'documents'), stop: caps.stop ? true : m.stopsLate ? 'late' : false,
+      erase: m.agentCaps ? own?.sessionDelete === true : m.erases === true || (m.erases === 'full' && (c.kind === 'openclaw' ? c.config?.access !== 'chat' : c.config?.access === 'full')) };
   }
   switchSession(P, agentId, sessionId) { const { s } = this.need(P, agentId, sessionId); this.sessions.touch(s.id); return { session: this.sessions.get(P.account.id, s.id) }; }
   /** Renames a chat; a provider that keeps its own sessions is told too (its own list shows the same name). */
@@ -391,6 +410,7 @@ export class Chat {
   async deleteSession(P, agentId, sessionId, observed, hide = false, recentAuth = false) {
     const { a, s } = this.need(P, agentId, sessionId);
     if ([...this.runs.values()].some(r => r.sessionId === s.id && !r.done && !r.uncertain)) throw new ChatError(409, 'busy', 'Stop the running answer before deleting this session');
+    if (s.kind === 'group') return this.deleteGroupSession(P, agentId, sessionId);
     if (hide || (s.key !== LAZY_KEY && this.connections.get(a.connectionId)?.kind === 'openclaw')) {
       const c = this.linkOf(a);
       if (c.kind !== 'openclaw' || s.key === LAZY_KEY) throw new ChatError(400, 'bad_request', 'Only OpenClaw chats can be hidden here.');
@@ -420,12 +440,54 @@ export class Chat {
     return { deleted: s.id };
   }
 
+  /**
+   * The office made this chat for a group chat that a person now deleted: it goes here and at the provider, without asking again,
+   * and never one that the person has with the agent. A provider that cannot delete it, or a connection that may not, keeps its
+   * copy: then the empty row stays too, so that the provider's copy never comes back as an ordinary chat. Resolves { deleted,
+   * kept }; throws while the provider is away or still writing (the office asks again later).
+   */
+  async deleteGroupSession(P, agentId, sessionId) {
+    const { a, s } = this.need(P, agentId, sessionId);
+    if (s.kind !== 'group') throw new ChatError(404, 'not_found', 'No such group chat');
+    if ([...this.runs.values()].some(r => r.sessionId === s.id && !r.done && !r.uncertain)) throw new ChatError(409, 'busy', 'Stop the running answer before deleting this session');
+    const c = this.connections.get(a.connectionId);
+    let kept = s.key !== LAZY_KEY && !!c && !this.abilities(a)?.erase;
+    if (s.key !== LAZY_KEY && c && !kept) {
+      try {
+        if (c.kind === 'openclaw') await this.dropBehindGroup(P, a, s);
+        else {
+          const r = await this.call(this.linkOf(a), 'deleteSession', { agentKey: a.nativeId || a.key, sessionKey: s.key, group: true });
+          kept = r?.ok === false || r?.deleted === false;
+        }
+      } catch (e) {
+        const gone = e.status === 404 || e.code === 'not_found';       // (somebody deleted it there before)
+        if (!gone && !NEVER(e)) throw e;
+        kept = !gone;
+      }
+    }
+    this.transcripts.remove(P.account.id, a.id, s.id);
+    if (kept) this.sessions.rename(P.account.id, s.id, 'Deleted group chat'); else this.sessions.remove(P.account.id, s.id);
+    return { deleted: s.id, kept };
+  }
+  /** Behind a group chat, at OpenClaw: exactly the session it is, where the connection may manage. */
+  async dropBehindGroup(P, a, s) {
+    const c = this.linkOf(a);
+    if (!this.ocAccess(P, c).full) throw new ChatError(403, 'forbidden', 'Deleting an OpenClaw chat requires Full provider access.');
+    const at = { agentKey: a.nativeId || a.key, sessionKey: s.key };
+    let row;
+    try { row = (await this.call(c, 'sessions', at))?.sessions?.find(x => x.key === s.key); } catch (e) { if (e.status !== 404 && e.code !== 'not_found') throw e; }
+    if (!row) return;                 // (somebody deleted it there before)
+    const r = await this.call(c, 'deleteSession', { ...at, nativeId: row.nativeId, revision: row.revision });
+    if (!r?.deleted) throw new ChatError(502, 'provider_error', 'OpenClaw did not confirm deletion. Your local copy was kept.');
+    this.synced?.delete(P.account.id + ':' + a.id);
+  }
+
   // ---------------------------------------------------------------- runs
   /**
    * Sends a message (or writes the last answer again: regenerate; or replaces one of the person's own messages and
    * everything after it: editFrom = its id). model / effort: this run's (else the session's own, else the agent's).
    */
-  async startRun(P, { agent, session, input, attachments = [], model, effort, regenerate = false, editFrom = null, tz = null, queue = null, rewind = null, permissions = null, collaboration = null }, talk = null) {
+  async startRun(P, { agent, session, input, attachments = [], model, effort, regenerate = false, editFrom = null, tz = null, queue = null, rewind = null, permissions = null, collaboration = null, expect = false }, talk = null) {
     let text = String(input ?? '').trim();
     if (text.length > INPUT_MAX) throw new ChatError(413, 'too_long', 'That message is too long');
     // (talk: a conversation with someone else's agent in the city — server/agent-talk/ found the agent and its session
@@ -446,6 +508,8 @@ export class Chat {
     const newZero = c.kind === 'agent-zero' && s.key === LAZY_KEY;
     if (newZero && this.transcripts.read(P.account.id, a.id, s.id, 4).some(row => row.status === 'awaiting_context'))
       throw new ChatError(409, 'context_unconfirmed', 'Nothing else was sent. ' + zeroRecovery);
+    // (a turn the office gives: it expects the provider to know this chat. One that never got that far hears the whole story)
+    if (expect === true && s.key === LAZY_KEY) throw new ChatError(409, 'not_begun', 'The provider has no chat for this yet. Nothing was sent.');
     if (newZero && regenerate) throw new ChatError(400, 'bad_request', 'There is no confirmed Agent Zero context to regenerate.');
     // (rewind: the provider's own record, rewound to before one of the person's messages — its row there — and this message
     // sent from that point: an edit, a checkpoint restored, an answer written again, as Hermes Desktop does them)
@@ -476,10 +540,10 @@ export class Chat {
     const caps = this.capsOf(a,c,m);
     if (ids.length && !caps.attachments) throw new ChatError(415,'unsupported_file','This agent cannot receive attachments. Nothing was sent.');
     const canStageFiles = !!ids.length && !talk && this.connections.level?.(P,c)==='manage' &&
-      (c.kind==='claude-code' ? c.config?.access==='edit' : c.config?.access==='full');
+      (c.kind==='claude-code' ? fileAccess(c) : c.config?.access==='full');
     const files = ids.map(id => {
       const f = this.attachments.pathOf(P.account.id, id);
-      if (!f) throw new ChatError(404, 'not_found', 'No such attachment');   // someone else's, or gone: not confirmed
+      if (!f) throw new ChatError(404, 'attachment_gone', 'No such attachment');   // someone else's, or gone: not confirmed
       return { id: f.id, name: f.name, mime: f.mime, size: f.size, path: f.path, ...(f.sha256 ? {sha256:f.sha256} : {}) };
     });
     // (video and audio only where the provider takes any file — OpenClaw keeps it for the agent; a built-in brain can't watch it)
@@ -524,7 +588,7 @@ export class Chat {
         history: recent.filter(m => m.role !== 'system').map(m => ({ id: m.id, role: m.role, text: m.text,
           files: (m.meta?.attachments || []).map(f => this.attachments.pathOf(P.account.id, f.id)).filter(Boolean).map(f => ({ id: f.id, name: f.name, mime: f.mime, size: f.size, path: f.path })) })) } : {};
       // (agent: this installation's key for the agent, which its events carry; agentKey: the provider's own name for it)
-      const out = await this.call(c, 'run', { runId, agent: a.key, agentKey: a.nativeId || a.key, sessionKey: s.key, input: text, attachments: files, ...(files.length ? {canStageFiles} : {}), ...prefs, ...inproc, ...(project ? { project } : {}), ...(busy && queue ? { queue } : {}),
+      const out = await this.call(c, 'run', { runId, agent: a.key, agentKey: a.nativeId || a.key, sessionKey: s.key, input: text, attachments: files, ...(expect === true && s.key !== LAZY_KEY ? { expect: true } : {}), ...(files.length ? {canStageFiles} : {}), ...prefs, ...inproc, ...(project ? { project } : {}), ...(busy && queue ? { queue } : {}),
         ...(rewind !== null && rewind !== undefined ? { rewind } : {}) }, files.length ? {timeoutMs:150000} : undefined);
       const receipt=out?.fileDelivery;
       if (files.length && receipt && [receipt.native,receipt.shared].every(n=>Number.isSafeInteger(n)&&n>=0) &&
@@ -1033,11 +1097,12 @@ export class Chat {
     if (['letta','agent-zero','paperclip'].includes(c.kind)) {
       if (run.done || run.kind !== c.kind || String(c.id) !== run.connectionId)
         throw new ChatError(409, 'stale', 'This run is no longer active on that connection.');
-      if (!this.capsOf(a,c,this.registry.manifest(c.kind)).stop)
+      const own = this.registry.manifest(c.kind)?.stopsLate && this.sessions.get(P.account.id, run.sessionId)?.kind === 'group';
+      if (!own && !this.capsOf(a,c,this.registry.manifest(c.kind)).stop)
         throw new ChatError(403, 'forbidden', 'Stop is unavailable on this connection.');
       if (c.kind === 'letta' && confirmConversation !== true)
         throw new ChatError(409, 'confirm', 'Confirm stopping all active runs in this Letta conversation.');
-      const result = await this.call(c, 'stop', {runId, agentKey:a.nativeId || a.key, confirmConversation:confirmConversation===true}, {timeoutMs:35000});
+      const result = await this.call(c, 'stop', {runId, agentKey:a.nativeId || a.key, confirmConversation:confirmConversation===true, ...(own ? {group:true} : {})}, {timeoutMs:35000});
       if (result?.aborted !== true) throw new ChatError(409, 'stale', 'The provider did not confirm the stop. Check the active run.');
       return {ok:true};
     }
@@ -1255,7 +1320,7 @@ export class Chat {
     return { ok: true, kind: c.kind, caps: this.capsOf(a, c, m), manage };
   }
   /** (My Virtual Office) What this agent can do: its kind's capabilities — for a kind whose agents differ (agentCaps: the
-   *  office's own providers, where Antigravity keeps no chat list and Codex asks approvals) narrowed to the agent's own,
+   *  office's own providers, where one keeps no chat list and another asks approvals) narrowed to the agent's own,
    *  ext[kind].caps from its provider's listing; an agent not listed with any yet can only chat. */
   capsOf(a, c, m) {
     const all = connectionCaps(c, m);

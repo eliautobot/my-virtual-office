@@ -10,7 +10,7 @@
 //   such as `main`; Hermes: `hermes-<old connection id>-<profile>`), so its desk is where the old office put it;
 // - an agent of a connection added in the layer gets the layer's key (`prov-<connection>-<agent>`): two gateways'
 //   `main` agents no longer share one office id.
-// - an agent of the office's own providers (kind `office`, server/office-bridge.mjs: Codex, Claude Code ... ) keeps its
+// - an agent of the office's own providers (kind `office`, server/office-bridge.mjs: Claude Code ... ) keeps its
 //   office id exactly (its native id is the office's id for it): its desk, look and chats stay where they are. The office
 //   already lists these agents, so they are neither told to the office server nor in its id map (list()): a Codex agent
 //   must never look like a layer agent to server.py (its turns, A2A and presence stay the office's own).
@@ -20,8 +20,17 @@ import { OFFICE_KIND } from './server/office-bridge.mjs';
 import { clean } from './server/agents.js';
 import { ensureOfficeTables, legacyHermesId } from './vo-migrate.mjs';
 
-/** The office ids the office gave its own agents of a kind the layer now connects natively: kind → native id → office id. */
-export const LEGACY_OFFICE_IDS = Object.freeze({ codex: Object.freeze({ main: 'codex-main' }) });
+/** The office id the office gave its own agent of a kind the layer now connects natively, for one of a connection's agents, or
+ *  null: { id, held }, held: only when the office really had such an agent.
+ *  OpenCode: its own agent was `opencode-main`, one made in the office `opencode-<its name>`, as it is named in OpenCode too.
+ *  Antigravity: each agent worked in a folder of its name, so the connection for that folder is that agent. */
+export function legacyOfficeId(c, nativeId) {
+  const id = String(nativeId);
+  if (c?.kind === 'codex') return id === 'main' ? { id: 'codex-main', held: false } : null;
+  if (c?.kind === 'opencode') return id === 'build' ? { id: 'opencode-main', held: false } : { id: 'opencode-' + clean(id, 100), held: true };
+  if (c?.kind === 'antigravity' && id === 'main') { const name = clean(String(c.config?.folder || '').split(/[\\/]/).filter(Boolean).at(-1) || '', 100); return name ? { id: 'antigravity-' + name, held: true } : null; }
+  return null;
+}
 
 export class OfficeAgents {
   /** @param {{ dbs: { db: object, worldId: string }, agents: object, connections: object, log?: object, now?: () => number }} o */
@@ -53,11 +62,11 @@ export class OfficeAgents {
     // office id the office gave its own Codex agent, `codex-main`, when that one no longer has it or is the office's older
     // agent for the same Codex: the same desk, look and journal. Only the first such connection's: another is its own.)
     const c = a && a.connectionId ? this.connections.get(a.connectionId) : null;
-    const taken = c && LEGACY_OFFICE_IDS[c.kind] && LEGACY_OFFICE_IDS[c.kind][String(a.nativeId)];
+    const legacy = legacyOfficeId(c, a?.nativeId), taken = legacy?.id;
     if (taken) {
       const holder = this.q.byOffice.get(this.w, taken);
-      if (!holder) return taken;
-      const h = this.agents.get(holder.agent_id);
+      if (!holder && !legacy.held) return taken;
+      const h = holder && this.agents.get(holder.agent_id);
       if (h && this.isOffice(h)) { this.q.drop.run(this.w, holder.agent_id); this.log?.info?.(`[office-agents] ${a.key} takes the office id ${taken} from the office's own ${c.kind} agent`); return taken; }
     }
     if (this.isOffice(a)) {
@@ -66,8 +75,8 @@ export class OfficeAgents {
       this.log?.warn?.(`[office-agents] the office id ${own} is taken by another layer agent; ${a.key} gets its key`);
     }
     const r = this.rule(a.connectionId);
-    const [, legacy, first] = r.startsWith('hermes:') ? r.split(':') : [];
-    let base = r === 'native' ? clean(a.nativeId, 120) : legacy ? legacyHermesId(legacy, a.nativeId, first === 'first') : a.key;
+    const [, old, first] = r.startsWith('hermes:') ? r.split(':') : [];
+    let base = r === 'native' ? clean(a.nativeId, 120) : old ? legacyHermesId(old, a.nativeId, first === 'first') : a.key;
     base = base || a.key;
     let id = base, n = 2;
     while (this.q.byOffice.get(this.w, id)) id = `${base}-${n++}`;
@@ -113,5 +122,10 @@ export class OfficeAgents {
         enabled: a.enabled, access: c && c.config && c.config.access === 'chat' ? 'chat' : 'full', rule: this.rule(a.connectionId) });
     }
     return out;
+  }
+  /** The office's own providers' agents (Claude Code ...): office id -> layer agent, for a turn the office gives one. */
+  own() {
+    return this.agents.list().filter(a => a.enabled && this.isOffice(a) && this.state(a) === 'live')
+      .map(a => ({ officeId: String(a.nativeId), layerId: a.id }));
   }
 }

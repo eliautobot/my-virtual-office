@@ -13,17 +13,17 @@
 // Then: JSON-RPC 2.0 without the "jsonrpc" field, one message per WebSocket text frame; `initialize` (experimental API,
 // for threads and turns), `initialized`; requests, the server's notifications and its requests to this client (approvals,
 // questions), each handed to the adapter. It reconnects by itself, with backoff; every state change is reported.
-import { spawn, execFile } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
-import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Duplex } from 'node:stream';
 import WebSocket from 'ws';
+import { SshHost, quoteArg } from '../ssh.js';
 
 export const KIND = 'codex';
 export const CLIENT_NAME = 'my_virtual_office';
-const CLIENT_VERSION = '0.22.0';
+const CLIENT_VERSION = '0.23.0';
 const WAIT_MS = 10000;                 // a request made while (re)connecting waits this long for the connection
 const CALL_MS = 30000;                 // a request's own answer
 const INIT_MS = 15000;
@@ -98,8 +98,6 @@ function pipeSocket(child) {
   d.remoteAddress = 'codex-app-server-proxy';
   return d;
 }
-const SSH_OPTS = ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3',
-  '-o', 'IdentitiesOnly=yes', '-o', 'LogLevel=ERROR'];
 /** The remote command lines to try for `codex …` over SSH: the connection's own program, else `codex` on that machine's
  *  PATH, then Codex's standalone install (~/.local/bin, the place its installer links it; non-interactive shells often
  *  lack it on PATH). */
@@ -107,8 +105,6 @@ export function remotePrograms(config = {}) {
   const own = str(config.remoteBinary).trim();
   return own ? [own] : ['codex', '~/.local/bin/codex', '~/.codex/packages/standalone/current/bin/codex'];
 }
-const quoteArg = s => (/^[A-Za-z0-9_./~:=@%+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
-
 export class CodexLink {
   /**
    * @param {{ connectionId: string, emit: (e: object) => void, persist: (field: string, value: string|null) => void,
@@ -119,7 +115,7 @@ export class CodexLink {
     Object.assign(this, { connectionId, emit, persist, onNotify, onRequest, onReady, onDown, WS, env });
     this.status = { state: 'offline' }; this.key = null; this.ws = null; this.ready = false; this.gen = 0;
     this.nextId = 1; this.pending = new Map(); this.waiters = []; this.attempt = 0; this.timer = null; this.active = false;
-    this.info = null; this.child = null; this.tmp = null; this.config = {}; this.secrets = {};
+    this.info = null; this.child = null; this.ssh = null; this.config = {}; this.secrets = {};
   }
 
   // ---------------------------------------------------------------- settings
@@ -130,7 +126,7 @@ export class CodexLink {
       mode === 'ssh' ? [str(config.host), str(config.user), Number(config.port) || 22, str(config.remoteBinary), str(config.remoteHome), config.start !== false, str(secrets.key), str(secrets.hostKey)] : null,
       mode === 'websocket' ? [str(config.url), str(secrets.token)] : null]);
     this.config = { ...config, mode }; this.secrets = { ...secrets };
-    if (key === this.key && this.active) return false;
+    if (key === this.key && this.active) { if (this.ssh) Object.assign(this.ssh, { config: this.config, secrets: this.secrets }); return false; }
     this.key = key; this.active = true;
     this.restart();
     return true;
@@ -253,48 +249,21 @@ export class CodexLink {
   }
 
   // ---------------------------------------------------------------- over SSH
-  async sshFiles() {
-    if (!this.tmp) this.tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'vo-codex-ssh-'));
-    await fsp.chmod(this.tmp, 0o700);
-    const keyFile = path.join(this.tmp, 'key'), known = path.join(this.tmp, 'known_hosts');
-    const key = str(this.secrets.key).replace(/\r\n/g, '\n').trim() + '\n';
-    await fsp.writeFile(keyFile, key, { mode: 0o600 });
-    await fsp.writeFile(known, str(this.secrets.hostKey) ? `${str(this.secrets.hostKey).trim()}\n` : '', { mode: 0o600 });
-    return { keyFile, known, pinned: !!str(this.secrets.hostKey).trim() };
-  }
-  sshArgs(f) {
-    const c = this.config, target = `${str(c.user).trim() ? `${str(c.user).trim()}@` : ''}${str(c.host).trim()}`;
-    return [...SSH_OPTS, '-o', `UserKnownHostsFile=${f.known}`, '-o', `StrictHostKeyChecking=${f.pinned ? 'yes' : 'accept-new'}`, '-i', f.keyFile, '-p', String(Number(c.port) || 22), target];
-  }
   remoteLine(program, args) {
     const home = str(this.config.remoteHome).trim();
     const line = [program, ...args].map(quoteArg).join(' ');
     return home ? `CODEX_HOME=${quoteArg(home)} ${line}` : line;
   }
-  runSsh(f, line, ms = START_MS) {
-    return new Promise(resolve => {
-      execFile('ssh', [...this.sshArgs(f), line], { timeout: ms, maxBuffer: 1024 * 1024, env: { PATH: this.env.PATH, HOME: this.env.HOME, LANG: this.env.LANG } },
-        (err, stdout, stderr) => resolve({ code: err ? (typeof err.code === 'number' ? err.code : err.code === 'ENOENT' ? 'ENOENT' : 1) : 0, stdout: str(stdout), stderr: str(stderr) }));
-    });
-  }
-  sshProblem(r) {
-    const e = str(r.stderr);
-    if (r.code === 'ENOENT') return fail('ssh_missing', 'The ssh program is not installed where the office runs.', { retry: false, fix: 'Install the OpenSSH client there (Debian/Ubuntu: apt install openssh-client), or use the office image that includes it.' });
-    if (/REMOTE HOST IDENTIFICATION HAS CHANGED|Host key verification failed/i.test(e)) return fail('host_key_changed', 'That computer\'s SSH host key is not the one this connection saw before.', { retry: false, fix: 'If the computer was reinstalled or its SSH server changed, open the connection\'s Settings tab and forget the saved host key; otherwise do not connect.' });
-    if (/Permission denied|publickey/i.test(e)) return fail('auth_rejected', 'The computer refused the SSH key.', { retry: false, fix: 'Add the key\'s public half to ~/.ssh/authorized_keys of that account there, and check the user name (Edit).' });
-    if (/Could not resolve|Name or service not known/i.test(e)) return fail('unreachable', `Can't find ${str(this.config.host)}.`, { fix: 'Check the address (Edit).' });
-    if (/Connection refused|timed out|No route|Network is unreachable/i.test(e)) return fail('unreachable', `${str(this.config.host)} is not answering on SSH.`, { fix: 'Check that the computer is on and its SSH server runs; it is tried again by itself.' });
-    return null;
-  }
   async openSsh(gen) {
-    const f = await this.sshFiles();
+    const ssh = this.ssh ??= new SshHost({ config: this.config, secrets: this.secrets, persist: this.persist, env: this.env });
+    Object.assign(ssh, { config: this.config, secrets: this.secrets });
     // (the background service there, started the way Codex's desktop app starts a remote one — the same command finds
     // which of the programs to try is installed)
     let program = null, startOut = null;
     for (const p of remotePrograms(this.config)) {
-      const r = await this.runSsh(f, this.remoteLine(p, this.config.start === false ? ['app-server', 'daemon', 'version'] : ['app-server', 'daemon', 'start']));
+      const r = await ssh.run(this.remoteLine(p, this.config.start === false ? ['app-server', 'daemon', 'version'] : ['app-server', 'daemon', 'start']), START_MS);
       if (gen !== this.gen) return null;
-      const problem = this.sshProblem(r);
+      const problem = ssh.problem(r);
       if (problem) throw problem;
       if (r.code === 127 || /not found|not recognized|No such file/i.test(r.stderr) && !lastJson(r.stdout)) continue;
       program = p; startOut = r;
@@ -309,14 +278,9 @@ export class CodexLink {
         { fix: `On that computer: ${program} app-server daemon start, and see what it says.` });
     }
     if (j && j.appServerVersion) this.remoteVersion = str(j.appServerVersion);
-    // (first connection: the host key it showed is the one kept and required from now on)
-    if (!f.pinned) {
-      const learnt = (await fsp.readFile(f.known, 'utf8').catch(() => '')).trim();
-      if (learnt) { this.secrets.hostKey = learnt; try { this.persist('hostKey', learnt); } catch { /* kept for this run only */ } }
-    }
-    const f2 = await this.sshFiles();
-    const child = spawn('ssh', [...this.sshArgs(f2), this.remoteLine(program, ['app-server', 'proxy'])], { stdio: ['pipe', 'pipe', 'pipe'],
-      env: { PATH: this.env.PATH, HOME: this.env.HOME, LANG: this.env.LANG } });
+    await ssh.learn();
+    const child = await ssh.open(this.remoteLine(program, ['app-server', 'proxy']));
+    if (gen !== this.gen) { child.kill('SIGTERM'); return null; }
     this.child = child;
     let err = '';
     child.stderr.on('data', d => { err = (err + d).slice(-2000); });
@@ -405,7 +369,7 @@ export class CodexLink {
     if (!this.active) return;
     if (this.status.state === 'error') return;   // (a reason a person must fix: not retried by itself)
     if (this.config.mode === 'ssh' && this.sshErr) {
-      const problem = this.sshProblem({ code: 1, stderr: this.sshErr });
+      const problem = this.ssh.problem({ code: 1, stderr: this.sshErr });
       this.sshErr = null;
       if (problem && problem.retry === false) { this.setStatus({ state: 'error', code: problem.code, detail: problem.message, fix: problem.fix }); return; }
     }
@@ -435,6 +399,7 @@ export class CodexLink {
     this.stopSocket();
     this.status = { state: 'offline' };
     this.failWaiters();
-    if (this.tmp) { const t = this.tmp; this.tmp = null; await fsp.rm(t, { recursive: true, force: true }).catch(() => {}); }
+    const ssh = this.ssh; this.ssh = null;
+    await ssh?.close();
   }
 }

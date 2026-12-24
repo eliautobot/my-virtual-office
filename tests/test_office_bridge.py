@@ -1,7 +1,7 @@
 """office_chat_bridge.py with in-process fake providers (no server.py, no real CLI or account).
 
 Golden event sequences per provider shape (buffered snapshots, one-call answers, Claude Code snapshots,
-Hermes API partial payloads, generic turn.progress, Antigravity), replay from `since`, busy, stop, approval round trip,
+Hermes API partial payloads, generic turn.progress, Initech), replay from `since`, busy, stop, approval round trip,
 history in the layer's shape, and who may call (stranger refused, member chat-only, owner manage).
 Run: python3 tests/test_office_bridge.py
 """
@@ -112,25 +112,25 @@ class TranslatorTests(unittest.TestCase):
         self.assertEqual(ev[-1]["status"], "ok")
 
     def test_generic_progress_replaces_and_fails(self):
-        tr = ob.Translator("ob-4", "opencode-main")
+        tr = ob.Translator("ob-4", "globex-main")
         ev = self.feed_all(tr, [
-            ("run.started", {"thinking": "Starting OpenCode.", "sessionId": ""}),
+            ("run.started", {"thinking": "Starting Globex.", "sessionId": ""}),
             ("turn.progress", {"reply": "Draft one", "sessionId": "oc-7"}),
             ("turn.progress", {"reply": "Final answer", "tools": [{"name": "read", "status": "running", "arguments": {"path": "a.md"}}]}),
             ("run.failed", {"reply": "Final answer", "error": "quota", "status": "failed",
                             "tools": [{"name": "read", "status": "running", "arguments": {"path": "a.md"}}]}),
         ])
         self.assertEqual(kinds(ev), ["run.start", "run.progress", "run.delta", "run.delta", "tool.start", "tool.end", "run.end"])
-        self.assertEqual(ev[1]["text"], "Starting OpenCode.")
+        self.assertEqual(ev[1]["text"], "Starting Globex.")
         self.assertTrue(ev[3]["replace"])
         self.assertEqual(ev[4]["toolKind"], "read")
         self.assertEqual(ev[5]["status"], "error")
         self.assertEqual((ev[-1]["status"], ev[-1]["error"]), ("error", "quota"))
         self.assertEqual(ev[-1]["sessionKey"], "oc-7")
 
-    def test_antigravity_one_progress_then_answer(self):
+    def test_initech_one_progress_then_answer(self):
         tr = ob.Translator("ob-5", "agy-main")
-        ev = self.feed_all(tr, [("run.started", {"thinking": "Starting Antigravity."}),
+        ev = self.feed_all(tr, [("run.started", {"thinking": "Starting Initech."}),
                                 ("run.completed", {"reply": "Done.", "status": "completed"})])
         self.assertEqual(kinds(ev), ["run.start", "run.progress", "run.delta", "run.end"])
 
@@ -210,7 +210,7 @@ class TranslatorTests(unittest.TestCase):
         self.assertIsNone(ob.describe_agent({"id": "c", "providerKind": "codex", "capabilities": full}, ops))
         self.assertIsNone(ob.describe_agent({"id": "h", "providerKind": "hermes", "providerConnectionId": "pl-2", "capabilities": full}, ops))
         self.assertEqual("cli", ob.describe_agent({"id": "cc", "providerKind": "claude-code", "capabilities": full}, ops)["transport"])
-        agy = ob.office_caps({"chat": True, "interrupt": True, "models": True}, "antigravity", "sdk")
+        agy = ob.office_caps({"chat": True, "interrupt": True, "models": True}, "initech", "sdk")
         self.assertEqual((agy["sessions"], agy["stop"], agy["models"], agy["attachments"]), (False, True, False, False))
 
 
@@ -258,9 +258,9 @@ class FakeOps:
             {"id": "hermes-pl", "statusKey": "hermes-pl", "providerKind": "hermes", "providerConnectionId": "pl-3",
              "capabilities": full},
             {"id": "adler", "statusKey": "adler", "providerKind": "openclaw", "capabilities": full},
-            {"id": "agy-main", "statusKey": "agy-main", "name": "Agy", "providerKind": "antigravity", "profile": "main",
+            {"id": "agy-main", "statusKey": "agy-main", "name": "Agy", "providerKind": "initech", "profile": "main",
              "capabilities": {"chat": True, "interrupt": True}},
-            {"id": "mute", "statusKey": "mute", "providerKind": "opencode", "capabilities": {"chat": False}},
+            {"id": "mute", "statusKey": "mute", "providerKind": "globex", "capabilities": {"chat": False}},
         ]
 
     def roster(self):
@@ -452,7 +452,7 @@ class BridgeHttpTests(unittest.TestCase):
         self.call("GET", "/api/office-bridge/agents")
         time.sleep(0.2)
         before = getattr(self.ops, "pokes", 0)
-        self.ops.rows.append({"id": "new-oc", "statusKey": "new-oc", "providerKind": "opencode", "profile": "n",
+        self.ops.rows.append({"id": "new-oc", "statusKey": "new-oc", "providerKind": "globex", "profile": "n",
                               "capabilities": {"chat": True}})
         try:
             deadline = time.time() + 3

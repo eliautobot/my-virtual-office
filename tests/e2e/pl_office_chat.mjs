@@ -31,12 +31,10 @@ const MODE = process.argv[2] || 'smoke';
 const VIEWS = (process.argv[3] || 'both') === 'both' ? ['desk', 'phone'] : [process.argv[3]];
 const RUN = Date.now().toString(36).slice(-4);     // makes every message of this run unique
 
-// The office agents the lab makes (office ids = the /agents-list key: OpenCode and Antigravity keys are kind:profile) and
+// The office agents the lab makes (office ids = the /agents-list key) and
 // what each answers.
 const AGENTS = [
   { id: 'claude-code-clara', name: 'Clara', label: 'Claude Code', reply: /Fake Claude reply \d+:/, tool: true, stop: true },
-  { id: 'opencode:main', name: 'OpenCode Main', label: 'OpenCode', reply: /Fake OpenCode reply \d+:/, tool: true, stop: true },
-  { id: 'antigravity:gravity', name: 'Gravity', label: 'Antigravity', reply: /Fake Antigravity reply \d+:/, sessions: false, stop: true },
   { id: 'hermes-astra', name: 'Astra', label: 'Hermes', reply: /Stub reply/i },
 ];
 const OPENCLAW = { id: 'main', name: 'Main', label: 'OpenClaw', reply: /Stub reply/i };

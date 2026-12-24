@@ -202,7 +202,8 @@ stop_one() {
   alive "$pidfile" || { rm -f "$pidfile"; return 0; }
   pid="$(cat "$pidfile")"
   kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
-  for i in $(seq 1 40); do kill -0 "$pid" 2>/dev/null || break; sleep 0.25; done
+  # (the launcher goes first, the gateway behind it needs a moment to give its databases back: cut off, the next one waits for it)
+  for i in $(seq 1 120); do kill -0 -- "-$pid" 2>/dev/null || kill -0 "$pid" 2>/dev/null || break; sleep 0.25; done
   kill -KILL -- "-$pid" 2>/dev/null || true
   rm -f "$pidfile"
 }

@@ -21,13 +21,16 @@
 import { S, bus } from '../core/state.js';
 import { auth } from '../core/auth.js';
 import { h, esc } from '../core/util.js';
+import { t as tr } from '../core/i18n.js';
 import { create, tiles, sideAnswer } from './chat-window.js';
+import { groups } from './group-chat.js';
 
 const MAX = 4;                         // windows open at once
 const KEY = 'mvw.chat.windows';        // the windows that come back with the page: KEY.<account id>
 const phone = () => innerWidth <= 900;   // (the office's one-window width: VO's chat sheet, chat.js)
 const store = { get: (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } } };
 
+const groupsOn = () => groups.on();
 let app, layer = null, seq = 0;
 const wins = [];                       // the open windows, back to front (the last is on top)
 const used = new Map();                // window → when it was last brought forward (the one used longest ago is reused first)
@@ -35,7 +38,7 @@ let restoredFor = null, restoring = false, saveT = null, saved = null, paintQ = 
 
 export function init(a) {
   app = a;
-  app.chat = { open, openPerson, close: closeAll, isOpen: () => wins.some(w => !w.min), windows: () => wins.length, voiceBusy: () => wins.some(w=>w.voiceBusy()), toggle: toggleAll, show: showAll,
+  app.chat = { open, openGroup, openPerson, close: closeAll, isOpen: () => wins.some(w => !w.min), windows: () => wins.length, voiceBusy: () => wins.some(w=>w.voiceBusy()), toggle: toggleAll, show: showAll,
     // (VO: "+" from outside a window, whose chat window holds a chat, the answers that came while put away)
     another: (from = null) => another(from), holder: (agentId, sessionId) => holder(agentId, sessionId), unread: () => unreadNow() };
   bus.on('openagent', id => open(id));
@@ -64,6 +67,8 @@ export function init(a) {
     const inWin = wins.find(w => w.el && w.el.contains(document.activeElement)), top = front();
     // floating, the world goes on around them: its shortcuts work unless a chat has the focus
     if (!inWin && !top?.max) return false;
+    // (a picture shown large and a live conversation have keys of their own: Esc closes that, not the window)
+    if (document.activeElement?.closest?.('.cw-viewer') || ((inWin || top).voiceMode && /^(escape|m)$/i.test(e.key))) return false;
     if (e.key === 'Escape') { (inWin || top).escape(); return true; }
     return true;   // the world's shortcuts wait while a window is full screen
   });
@@ -95,10 +100,10 @@ export async function openPerson(i) {
  * window that shows it (null: none could open). newWindow: in a window of its own, beside the others (the person asked).
  */
 export async function open(id = null, { session = null, onClose = null, newWindow = false } = {}) {
-  if (!auth.can('chat.use')) { app.toast?.('Sign in to chat with agents.', 'bad'); auth.ui?.signIn?.(); return null; }
+  if (!auth.can('chat.use')) { app.toast?.(tr('Sign in to chat with agents.'), 'bad'); auth.ui?.signIn?.(); return null; }
   // (VO: no agent named — the agent and chat this browser used last, while it may still chat with it; else the window's
   // own choice: the account's most recent chat, else the first agent)
-  if (id === null && !newWindow) { const last = app.lastUsed?.(); if (last) { id = last.agent; session = last.session ?? null; } }
+  if (id === null && !newWindow) { const last = app.lastUsed?.(); if (last?.group) return openGroup(last.group, { session: last.session ?? null, onClose }); if (last) { id = last.agent; session = last.session ?? null; } }
   // (VO: a window already showing it, brought forward, counts as opened: last used, the office's vo:chat-opened-agent)
   const told = x => { app.used?.(x.agentId, x.sessionId?.() ?? null); return x; };
   let w = id !== null && session ? holder(id, session) : null;
@@ -120,10 +125,25 @@ export async function open(id = null, { session = null, onClose = null, newWindo
   await w.show(id, { session, onClose });
   return w;
 }
+/** A group chat (group-chat.js) in a window: the one that shows it, else a new one, else the one used longest ago. */
+export async function openGroup(key, { session = null, newWindow = false, onClose = null } = {}) {
+  if (!auth.can('chat.use')) { app.toast?.(tr('Sign in to chat with agents.'), 'bad'); auth.ui?.signIn?.(); return null; }
+  let w = session ? groupHolder(null, session) : newWindow ? null : groupHolder(key, null);
+  if (w) { if (onClose) w.setOnClose(onClose); reveal(w); app.usedGroup?.(w.groupKey, w.groupSession); return w; }
+  w = make();
+  if (!w && !newWindow) { w = [...wins].filter(x => x.idle()).sort((p, q) => (used.get(p) || 0) - (used.get(q) || 0))[0] || null; if (w) reveal(w); }
+  if (!w) { app.toast?.(`${MAX} chat windows are open: close one to open another.`, '', 4200, '💬'); return null; }
+  await w.showGroup(key, session, { onClose });
+  return w;
+}
+/** The window that shows this chat of a group (any chat of the group when no session is named), other than (except). */
+function groupHolder(key, session, except = null) {
+  return wins.find(w => w !== except && w.groupKey && (session ? w.groupSession === session : w.groupKey === key)) || null;
+}
 /** (VO) "+": a new window beside the others, its agent picker open — on an agent no window shows yet (else a new chat of
  *  the agent of `from`, the window it was asked from), as the office window's "+". Resolves it (null: four are open). */
 async function another(from = null) {
-  if (!auth.can('chat.use')) { app.toast?.('Sign in to chat with agents.', 'bad'); auth.ui?.signIn?.(); return null; }
+  if (!auth.can('chat.use')) { app.toast?.(tr('Sign in to chat with agents.'), 'bad'); auth.ui?.signIn?.(); return null; }
   const w = make();
   if (!w) { app.toast?.(`${MAX} chat windows are open: close one to open another.`, '', 4200, '💬'); return null; }
   reveal(w);
@@ -254,6 +274,8 @@ const hooks = {
   holder: (agentId, sessionId, except) => holder(agentId, sessionId, except),
   showing: (agentId, except) => showing(agentId, except),
   open: (id, o) => open(id, o),
+  openGroup: (key, o) => openGroup(key, o),
+  groupHolder: (key, session, except) => groupHolder(key, session, except),
   rects: except => wins.filter(w => w !== except).map(w => w.shown()).filter(Boolean),
   claimVoice: w => { bus.emit('voice:foreground'); for (const x of wins) if (x !== w) x.voiceOff(); },
   list: () => [...wins].sort((p, q) => p.id - q.id).map(win => ({ win, st: win.status() })).filter(x => x.st),
@@ -287,8 +309,8 @@ function paintHeads() {
   const html = list.map(w => {
     const st = w.status();
     if (!st) return '';
-    const what = `${st.name}${st.title ? ` — ${st.title}` : ''}`, state = st.waiting ? 'waiting for you' : st.working ? 'working' : '';
-    const tip = `${what}${state ? ` (${state})` : ''}${st.unread ? ` · ${st.unread} new` : ''} — ${st.min ? 'show it' : w === top ? 'put it away' : 'bring it forward'}`;
+    const what = `${st.name}${st.title ? ` — ${st.title}` : ''}`, state = st.waiting ? tr('waiting for you') : st.working ? tr('working') : '';
+    const tip = `${what}${state ? ` (${state})` : ''}${st.unread ? ` · ${tr('{n} new', { n: st.unread })}` : ''} — ${tr(st.min ? 'show it' : w === top ? 'put it away' : 'bring it forward')}`;
     return `<button type="button" class="btn fb-win${st.min ? '' : ' on'}${w === top ? ' front' : ''}${st.working ? ' working' : ''}${st.waiting ? ' waiting' : ''}" data-win="${w.id}" title="${esc(tip)}" aria-label="${esc(tip)}" aria-pressed="${!st.min}">
       <span class="fb-win-av" data-avatar>${esc(st.emoji)}</span>${st.unread ? `<b class="fb-win-n">${st.unread > 9 ? '9+' : st.unread}</b>` : ''}</button>`;
   }).join('');
@@ -331,10 +353,15 @@ function restore() {
   restoring = true;
   try {
     for (const s of list) {
-      const agent = Number(s?.a), sess = Number.isInteger(s?.s) ? s.s : null;
+      const agent = Number(s?.a), sess = Number.isInteger(s?.s) ? s.s : null, place = { geo: s?.g && typeof s.g === 'object' ? s.g : null, mode: s?.m, min: !!s?.min, side: !!s?.side, draft: typeof s?.d === 'string' ? s.d : '' };
+      if (typeof s?.gk === 'string') {
+        const w = groupsOn() ? make(place) : null;
+        if (w) w.showGroup(s.gk, typeof s.gs === 'string' ? s.gs : '@new', { quiet: true });
+        continue;
+      }
       // (an agent it can no longer chat with, a chat a window already shows — opened from a notification first: skipped)
       if (!(S.agentList || []).some(a => a.id === agent && a.level) || (sess !== null && holder(agent, sess))) continue;
-      const w = make({ geo: s.g && typeof s.g === 'object' ? s.g : null, mode: s.m, min: !!s.min, side: !!s.side, dock: typeof s.dock === 'string' ? s.dock : null, draft: typeof s.d === 'string' ? s.d : '' });
+      const w = make({ ...place, dock: typeof s.dock === 'string' ? s.dock : null });
       if (!w) break;
       w.show(agent, { session: sess, latest: false, project: Number.isInteger(s.p) ? s.p : null, quiet: true });
     }

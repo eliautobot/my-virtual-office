@@ -153,7 +153,9 @@ class OfficeGatewayCallsThroughLayer(unittest.TestCase):
                 return {"ok": True, "payload": {"agents": [{"id": "main", "model": {"primary": "m/x"}}, {"id": "ada"}]}}
             return {"ok": True, "payload": {"ok": True, "agentId": "ada"} if body["method"] == "agents.create" else {"ok": True}}
         self.layer.answers["/api/pl/internal/openclaw/call"] = (200, answer)
-        with mock.patch.object(server, "_pl_sync_openclaw_agents"), mock.patch.object(server, "_remove_openclaw_agent_paths"):
+        # (an office beside OpenClaw: in Docker it would not guess where OpenClaw's folder is, whatever this test runs in)
+        with mock.patch.object(server, "_running_in_docker", return_value=False), \
+                mock.patch.object(server, "_pl_sync_openclaw_agents"), mock.patch.object(server, "_remove_openclaw_agent_paths"):
             out = server._legacy_openclaw_agent_create({"name": "Ada", "role": "Writer"})
         self.assertNotIn("error", out, out)
         methods = [b["method"] for b in self.layer.call_bodies()]

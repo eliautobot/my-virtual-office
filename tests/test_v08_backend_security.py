@@ -32,7 +32,6 @@ if str(APP_ROOT) not in sys.path:
 import server  # noqa: E402
 from providers import process_env  # noqa: E402
 from providers.cli_runner import CliRun, argv_message, safe_session_id  # noqa: E402
-from providers.opencode import OpenCodeProvider  # noqa: E402
 
 
 class ServerCase(unittest.TestCase):
@@ -204,21 +203,6 @@ class CliRunnerTests(unittest.TestCase):
         for bad in ("--dangerously-skip-permissions", "-x", "a b", "a;b"):
             with self.assertRaises(ValueError):
                 safe_session_id(bad)
-
-
-class OpenCodeTests(unittest.TestCase):
-    def test_attachments_limited_to_uploads(self):
-        with tempfile.TemporaryDirectory() as temp:
-            uploads = Path(temp, "uploads")
-            uploads.mkdir()
-            good = uploads / "a.txt"
-            good.write_text("ok")
-            secret = Path(temp, "openclaw.json")
-            secret.write_text("{}")
-            provider = OpenCodeProvider.__new__(OpenCodeProvider)
-            with mock.patch.dict(os.environ, {"VO_STATUS_DIR": temp}):
-                allowed = provider._allowed_attachments([str(good), str(secret), str(uploads / ".." / "openclaw.json")])
-        self.assertEqual([os.path.realpath(good)], allowed)
 
 
 class TextCleaningTests(unittest.TestCase):

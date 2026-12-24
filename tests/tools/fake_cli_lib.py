@@ -1,4 +1,4 @@
-"""Shared script for the fake provider CLIs (tests/tools/fake-claude, fake-opencode, fake-agy).
+"""Shared script for the fake provider CLIs (tests/tools/fake-claude).
 
 Deterministic: the same message gives the same answer, thinking and tool step. Directives in the user's message choose
 the script (several may be combined):
@@ -8,7 +8,7 @@ the script (several may be combined):
   [[error]]     the turn fails with "fake failure"
 Every answer: "<Label> reply <n>: <the message without directives>", n = the turn number in that chat (1, 2, ...).
 Thinking (where the CLI has it): "Thinking about: <message>".
-State lives under the CLI's own home (CLAUDE_CONFIG_DIR, OPENCODE_CONFIG_DIR) or $HOME/.vo-fakes: never a
+State lives under the CLI's own home (CLAUDE_CONFIG_DIR) or $HOME/.vo-fakes: never a
 real account. Every call is appended to <state>/calls.log (argv, one JSON line) so a test can see what the office ran.
 """
 from __future__ import annotations

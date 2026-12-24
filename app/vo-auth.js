@@ -154,7 +154,7 @@
 
       var form = el('form', { className: 'vo-auth-form', novalidate: 'novalidate' });
       var current = null;
-      if (st.protected && !st.viaLoopback) current = field(form, 'Current passcode', 'current-password');
+      if (st.protected) current = field(form, 'Current passcode', 'current-password');
       var next = field(form, st.protected ? 'New passcode' : 'Passcode', 'new-password');
       var again = field(form, 'Type it again', 'new-password');
       var msg = el('div', { className: 'vo-auth-msg', role: 'status', 'aria-live': 'polite' });
@@ -170,7 +170,7 @@
       form.appendChild(msg);
       card.appendChild(form);
       card.appendChild(el('p', { className: 'vo-auth-hint' },
-        'This computer and your agents calling the office locally never need the passcode. ' +
+        'On this computer the office opens without the passcode, for you and for your agents. Only the company and changes to the passcode ask for it here too. ' +
         'Sessions last 30 days per browser. Changing the passcode signs out every other device.'));
 
       function setMsg(text, kind) {

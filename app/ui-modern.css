@@ -118,7 +118,6 @@ textarea:focus,
 }
 
 .sidebar h4,
-.branch-section h4,
 .activity-feed h4,
 .branch-manager-panel h4 {
   font-family: var(--vo-font-ui);
@@ -2156,7 +2155,7 @@ body {
   background: var(--vo-accent-fill);
   color: var(--vo-accent-fill-ink);
 }
-.vo-btn--primary:hover { background: color-mix(in srgb, var(--vo-accent) 86%, var(--vo-text-1)); }
+.vo-btn--primary:hover { background: color-mix(in srgb, var(--vo-accent-fill) 88%, var(--vo-text-1)); }
 .vo-btn--danger, .vo-btn--danger:hover {
   border-color: var(--vo-danger);
   background: var(--vo-danger);
@@ -2611,7 +2610,7 @@ button.vo-row { cursor: pointer; }
 
 /* Legacy widget content rendered by game.js / projects.js / pc-monitor.js / api-usage.js. */
 .vo-sidebar :where(.sidebar-projects-list, .sidebar-mtg-list, .proj-leaderboard, #branch-sections-container) { margin: 0; padding: 0; }
-.vo-sidebar .sidebar-proj-item, .vo-sidebar .sidebar-mtg-item, .vo-sidebar .proj-lb-row, .vo-sidebar .agent-entry {
+.vo-sidebar .sidebar-proj-item, .vo-sidebar .sidebar-mtg-item, .vo-sidebar .proj-lb-row {
   display: flex;
   align-items: center;
   gap: var(--vo-space-2);
@@ -2625,8 +2624,8 @@ button.vo-row { cursor: pointer; }
   font: var(--vo-text-sm)/1.35 var(--vo-font-ui);
   cursor: pointer;
 }
-.vo-sidebar .sidebar-proj-item:hover, .vo-sidebar .sidebar-mtg-item:hover, .vo-sidebar .agent-entry:hover { background: var(--vo-surface-3); color: var(--vo-text-1); }
-.vo-sidebar .sidebar-proj-item .proj-name, .vo-sidebar .proj-lb-name, .vo-sidebar .agent-entry .name {
+.vo-sidebar .sidebar-proj-item:hover, .vo-sidebar .sidebar-mtg-item:hover { background: var(--vo-surface-3); color: var(--vo-text-1); }
+.vo-sidebar .sidebar-proj-item .proj-name, .vo-sidebar .proj-lb-name {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -2635,55 +2634,16 @@ button.vo-row { cursor: pointer; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.vo-sidebar .proj-progress-mini, .vo-sidebar .proj-lb-score, .vo-sidebar .agent-entry .state { color: var(--vo-text-3); font: var(--vo-text-xs)/1.3 var(--vo-font-ui); white-space: nowrap; }
+.vo-sidebar .proj-progress-mini, .vo-sidebar .proj-lb-score { color: var(--vo-text-3); font: var(--vo-text-xs)/1.3 var(--vo-font-ui); white-space: nowrap; }
 .vo-sidebar .proj-lb-rank, .vo-sidebar .proj-lb-emoji, .vo-sidebar .proj-streak { color: var(--vo-text-2); font-size: var(--vo-text-sm); }
 .vo-sidebar .proj-lb-rank { min-width: 1.5em; text-align: center; }
-.vo-sidebar .proj-lb-empty, .vo-sidebar .sidebar-mtg-none, .vo-sidebar .branch-unassigned-note { padding: var(--vo-space-1); color: var(--vo-text-3); font: var(--vo-text-sm)/1.45 var(--vo-font-ui); }
+.vo-sidebar .proj-lb-empty, .vo-sidebar .sidebar-mtg-none { padding: var(--vo-space-1); color: var(--vo-text-3); font: var(--vo-text-sm)/1.45 var(--vo-font-ui); }
 .vo-sidebar .sidebar-mtg-item { flex-direction: column; align-items: flex-start; gap: 2px; }
 .vo-sidebar .sidebar-mtg-item-title { color: var(--vo-text-1); font: var(--vo-weight-medium) var(--vo-text-sm)/1.35 var(--vo-font-ui); }
 .vo-sidebar .sidebar-mtg-item-meta { color: var(--vo-text-3); font: var(--vo-text-xs)/1.35 var(--vo-font-ui); }
 .vo-sidebar .sidebar-mtg-item-dot { background: var(--vo-success); }
 .vo-sidebar .sidebar-mtg-btn { width: auto; margin: var(--vo-space-1) 0 0; }
 
-.vo-sidebar .branch-section {
-  margin: 0 0 var(--vo-space-2);
-  padding: 0 0 0 var(--vo-space-2);
-  border: 0;
-  border-left: 3px solid var(--vo-border-strong);
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-.vo-sidebar .branch-section h4.branch-header-row {
-  display: flex;
-  align-items: center;
-  gap: var(--vo-space-2);
-  min-height: 32px;
-  margin: 0;
-  padding: 0 var(--vo-space-1);
-  color: var(--vo-text-1) !important;
-  font: var(--vo-weight-bold) var(--vo-text-sm)/1.3 var(--vo-font-ui);
-  letter-spacing: 0;
-  cursor: pointer;
-}
-.vo-sidebar .branch-section .section-arrow { color: var(--vo-text-3); font-size: var(--vo-text-xs); }
-.vo-sidebar .branch-actions { display: inline-flex; gap: 2px; margin-left: auto; }
-.vo-sidebar .branch-actions button {
-  min-width: 28px;
-  min-height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--vo-radius-xs);
-  background: transparent;
-  color: var(--vo-text-3);
-  font-size: var(--vo-text-sm);
-}
-.vo-sidebar .branch-actions button:hover { background: var(--vo-surface-3); color: var(--vo-text-1); }
-.vo-sidebar .agent-entry .dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--vo-success); box-shadow: none; }
-.vo-sidebar .agent-entry .dot.working { background: var(--vo-danger); }
-.vo-sidebar .agent-entry .dot.meeting, .vo-sidebar .agent-entry .dot.visiting { background: var(--vo-info); }
-.vo-sidebar .agent-entry .dot.break, .vo-sidebar .agent-entry .dot.lounge { background: var(--vo-warning); }
-.vo-sidebar .branch-manager-actions { margin: 0; padding: 0; }
 
 .vo-sidebar #log-list { margin: 0; padding: 0; list-style: none; max-height: 260px; overflow-y: auto; }
 .vo-sidebar #log-list li {
@@ -3321,6 +3281,8 @@ kbd {
 
   .vo-action:hover { background: transparent; color: var(--vo-text-1); }
   .vo-action .vo-icon { width: 18px; height: 18px; }
+  /* one line in every language */
+  .vo-action > span:not(.vo-badge) { max-width: 100%; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
   /* Every item has a 34 px icon slot so the labels line up with the Chat bubble's. */
   .vo-action > .vo-icon:not(.vo-lock) { margin: 8px 0; }
   .vo-action.is-active, .vo-action[aria-expanded="true"] { color: var(--vo-accent); }
@@ -3506,7 +3468,7 @@ kbd {
   .vo-link { min-height: 40px; }
   .vo-seg button { min-height: 36px; padding: 0 14px; }
   .close-btn, .catalog-close-btn { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
-  .vo-sidebar .sidebar-proj-item, .vo-sidebar .sidebar-mtg-item, .vo-sidebar .agent-entry { min-height: 44px; }
+  .vo-sidebar .sidebar-proj-item, .vo-sidebar .sidebar-mtg-item { min-height: 44px; }
   .sms-close, .chat-close, .browser-close { min-width: 44px; min-height: 44px; }
   /* v0.8 wave 2: every remaining control on phones and tablets gets a 44 px target. */
   .vo-seg button, .theme-segmented button, #ui-theme-suite .theme-segmented button { height: auto; min-height: 44px; }
@@ -3750,7 +3712,7 @@ html.vo-offline .vo-brand-sub [data-vo-online]::before {background:var(--vo-text
 .vo-brand-sub [data-vo-status] {padding:0 4px;min-height:24px;border:0;border-radius:var(--vo-radius-xs);font:inherit;color:var(--vo-text-3);background:none;cursor:pointer}
 .vo-brand-sub [data-vo-status]:is(:hover,[aria-pressed=true]) {color:var(--vo-text-1);background:var(--vo-surface-3);text-decoration:underline}
 .vo-dash-views {display:flex;flex:none;border-bottom:1px solid var(--vo-border-subtle);padding:0 16px}
-.vo-dash-views button {display:flex;align-items:center;justify-content:center;gap:7px;flex:1;min-width:0;height:42px;cursor:pointer;color:var(--vo-text-3);background:none;border:0;border-bottom:2px solid transparent;font:600 13px var(--vo-font-ui)}
+.vo-dash-views button {display:flex;align-items:center;justify-content:center;gap:7px;flex:1;min-width:0;height:42px;cursor:pointer;color:var(--vo-text-3);background:none;border:0;border-bottom:2px solid transparent;font:600 13px var(--vo-font-ui);white-space:nowrap}
 .vo-dash-views button[aria-pressed=true] {color:var(--vo-text-1);border-color:var(--vo-accent)}
 .vo-dash-views button:hover {color:var(--vo-accent)}
 .vo-dash-views .vo-icon {width:16px;height:16px}

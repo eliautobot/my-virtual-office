@@ -640,6 +640,11 @@ class RoutesTest(unittest.TestCase):
             server._discovered_at = 5.0                  # same roster, still within the cache time: no new read
             with mock.patch.object(server, "get_roster", mock.Mock(side_effect=AssertionError("read again"))):
                 self.assertEqual([r["key"] for r in server._life_roster_rows()], ["main", "ops"])
+            with tempfile.TemporaryDirectory() as folder, mock.patch.object(server, "STATUS_DIR", folder):
+                self.assertEqual(server._life_roster_rows()[0]["role"], "")
+                with open(os.path.join(folder, server.OFFICE_CONFIG_FILE_NAME), "w", encoding="utf-8") as handle:
+                    json.dump({"agents": [{"id": "main", "statusKey": "main", "role": "Chief of Staff"}]}, handle)
+                self.assertEqual(server._life_roster_rows()[0]["role"], "Chief of Staff")   # (a role saved a moment ago)
 
 
 class ServerHelpersTest(unittest.TestCase):

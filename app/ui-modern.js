@@ -938,6 +938,7 @@
         { id: 'general', label: 'General', icon: 'office' },
         { id: 'themes', label: 'Themes', icon: 'palette' },
         { id: 'life', label: 'Office life', icon: 'sparkle' },
+        { id: 'organization', label: 'Organization', icon: 'branch' },
         { id: 'voice', label: 'Voice', icon: 'mic' },
         { id: 'sound', label: 'Sound', icon: 'music' },
         { id: 'apps', label: 'Apps', icon: 'grid' },
@@ -1126,6 +1127,7 @@
         if (activeTab && activeTab.scrollIntoView && isPhone()) activeTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         if (category === 'security') mountAccessSettings();
         if (category === 'life') mountLifeSettings();
+        if (category === 'organization' && window.VOOrg) window.VOOrg.mountSettings(document.getElementById('voOrgSettings'));
         if (category === 'voice') mountVoiceSettings();
         if (category === 'apps' && window.VOApps && typeof window.VOApps.mountSettings === 'function') {
             window.VOApps.mountSettings(document.getElementById('voAppsSettings'));
@@ -1261,7 +1263,7 @@
                 for (var node = event.target; node; node = node.parentNode) path.push(node);
             }
             return path.some(function (node) {
-                return node && node.nodeType === 1 && (node.id === 'mm-language' || node.id === 'voAccessSettings' || node.id === 'voLifeSettings' || node.id === 'voVoiceSettings' || node.id === 'voSoundSettings' || node.id === 'voAgentVoice' ||
+                return node && node.nodeType === 1 && (node.id === 'mm-language' || node.id === 'voAccessSettings' || node.id === 'voLifeSettings' || node.id === 'voOrgSettings' || node.id === 'voVoiceSettings' || node.id === 'voSoundSettings' || node.id === 'voAgentVoice' ||
                     (node.classList && node.classList.contains('ui-theme-suite')));
             });
         }
@@ -1625,6 +1627,9 @@
     }
 
     // game.js builds some close buttons with text ("✕ Close"); show the shared pixel icon instead.
+    // What an element says in English, whatever language shows (vo-i18n.js translates the whole sentence it goes into).
+    function sourceText(el) { return !el ? '' : window.VOI18n && el.firstChild ? window.VOI18n.source(el) : el.textContent; }
+
     function iconCloseButton(button, label) {
         button.textContent = '';
         button.appendChild(icon('close'));
@@ -1677,7 +1682,7 @@
                 item.dataset.voDecorated = '1';
                 item.setAttribute('role', 'button');
                 item.setAttribute('tabindex', '0');
-                item.setAttribute('aria-label', 'Place ' + ((item.querySelector('.catalog-label') || {}).textContent || type));
+                item.setAttribute('aria-label', 'Place ' + (sourceText(item.querySelector('.catalog-label')) || type));
                 item.addEventListener('keydown', function (event) {
                     if (event.key === 'Enter' || event.key === ' ') {
                         event.preventDefault();
@@ -1708,7 +1713,7 @@
             favorite.classList.toggle('active', isFavorite);
             favorite.setAttribute('aria-pressed', isFavorite ? 'true' : 'false');
             // I14: the screen reader hears the item's label (Boss Desk), never its internal id (bossDesk).
-            var favName = (furnitureInfo(type) || {}).label || (item.querySelector('.catalog-label') || {}).textContent || type;
+            var favName = (furnitureInfo(type) || {}).label || sourceText(item.querySelector('.catalog-label')) || type;
             favorite.setAttribute('aria-label', (isFavorite ? 'Remove ' : 'Add ') + favName + (isFavorite ? ' from favorites' : ' to favorites'));
         });
     }
@@ -2470,7 +2475,7 @@
         setMeta('meetings', meetings ? meetings + ' now' : 'none now');
         var top = document.querySelector('#sidebar-projects-lb .proj-lb-row:not(.proj-lb-other)');
         setMeta('leaderboard', top ? ((top.querySelector('.proj-lb-name') || {}).textContent || '') + ' ' + ((top.querySelector('.proj-lb-score') || {}).textContent || '') : '');
-        var branches = document.querySelectorAll('#branch-sections-container .branch-section').length;
+        var branches = document.querySelectorAll('#branch-sections-container .vo-bc:not(.is-none)').length;
         setMeta('branches', branches ? String(branches) : '');
         var log = document.getElementById('log-list');
         var activityCard = document.querySelector('.vo-card[data-vo-card="activity"]');

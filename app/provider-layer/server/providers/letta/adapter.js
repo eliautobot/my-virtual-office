@@ -1,7 +1,7 @@
 // My Virtual Office. Copyright (c) 2026 My Virtual Office. Licensed under the GNU AGPL-3.0 (see LICENSE).
 import {remoteAdapter,fail,incompatible} from '../remote.js';
 import {agentId,sessions,history} from './sessions.js';
-import {manage,monitor,models} from './management.js';
+import {manage,monitor,models,removeConversation} from './management.js';
 import {LettaChat} from './chat.js';
 
 const text=(s,n=120)=>typeof s==='string'?s.trim().slice(0,n):'';
@@ -93,5 +93,5 @@ export default remoteAdapter('letta',{
     return {agents:list.map(({id,name})=>({id,name,emoji:'🧠',role:'Letta agent'})),defaultId:list[0]?.id};
   },
   monitor,
-  operations:{menu,models:scoped(models),stop:scoped((l,p)=>l.chat.stop(p)),approve:(l,p)=>l.chat.approve(p),sessions:scoped(sessions),history:scoped(history),run:scoped((l,p)=>l.chat.run(p))},
+  operations:{menu,models:scoped(models),stop:scoped((l,p)=>l.chat.stop(p)),deleteSession:scoped(removeConversation),approve:(l,p)=>l.chat.approve(p),sessions:scoped(sessions),history:scoped(history),run:scoped((l,p)=>l.chat.run(p))},
 });
