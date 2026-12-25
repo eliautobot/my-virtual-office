@@ -63,7 +63,7 @@
     // ---- settings (mirror of office_life/settings.py defaults) ----
     var DEFAULTS = {
         enabled: true, calm: false, timeZone: '',
-        features: { needsYou: true, interns: true, handoffs: true, visitors: true, alarmClock: true, moods: true,
+        features: { needsYou: true, interns: true, handoffs: true, talkLines: true, visitors: true, alarmClock: true, moods: true,
             celebrations: true, standup: true, seasons: true, tournaments: true, newspaper: true, reactions: true },
         standup: { time: '09:30', days: [1, 2, 3, 4, 5] },
         newspaper: { time: '18:00' },
@@ -89,7 +89,7 @@
     // Events that carry state: still applied when they arrive late (> 30 s).
     var STATEFUL = { 'needs.open': 1, 'needs.close': 1, 'interns.set': 1, 'mood': 1, 'cron.done': 1, 'project.done': 1,
         'standup.start': 1, 'standup.end': 1, 'tournament.start': 1, 'tournament.match': 1, 'tournament.end': 1,
-        'paper.ready': 1, 'settings': 1, 'day': 1 };
+        'paper.ready': 1, 'settings': 1, 'day': 1, 'talk': 1 };
     var STALE_MS = 30000;
     var HIDDEN_CLOSE_MS = 60000;
     var RETRY_UNAVAILABLE_MS = 5 * 60000;

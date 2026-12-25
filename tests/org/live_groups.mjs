@@ -456,6 +456,26 @@ try {
     must((await (await fetch(ORG_URL + '/agents-list')).json()).agents.length === before, 'an agent is gone');
   });
 
+  await check('in the office: the lines of a group chat meet at its name, which glows under the pointer and opens that chat', async () => {
+    await usual();
+    await page.key('Escape', 'Escape'); await none('.vo-window', 'Limits for the whole office');
+    await show((await org('groups')).groups.find((g) => g.kind === 'branch' && g.members.length).key);
+    await wait(400); if (!(await page.run(HELP + "return all('.cg-create').length"))) await page.tap('.cw-max');
+    await page.tap('.cg-create'); await has('.vo-bw-row');
+    await page.run(HELP + "const n = all('.vo-bw-look input, .vo-window input').find((e) => e.type === 'text' || !e.type); n.focus(); n.select()"); await page.type('Roof crew');
+    for (const name of ['Astra', 'Clara', 'Main']) await page.tap('.vo-bw-row', name);
+    await page.tap('.vo-bw-foot .vo-btn--primary'); await has('.cw-agent', 'Roof crew');
+    await send('Who is up on the roof?'); await quiet();
+    const key = (await org('groups')).groups.find((g) => g.name === 'Roof crew').key, session = (await org('groups/' + encodeURIComponent(key) + '/sessions')).sessions[0].id;
+    await page.run(HELP + "all('.chatwin .cw-close, .chatwin [aria-label=\"Close\"]').forEach((b) => b.click())"); await none('.chatwin');
+    const tag = () => page.run('const t = VOTalk.feature._debug().talks.find((x) => x.id === ' + S('g:' + session) + '), c = document.querySelector("canvas").getBoundingClientRect(); return t && t.tag && t.alpha === 1 ? { name: t.tag.name, x: c.left + t.tag.x + t.tag.w / 2, y: c.top + t.tag.y + t.tag.h / 2, glow: t.glow } : null');
+    let at = null; for (let i = 0; i < 80 && at?.name !== 'Roof crew'; i++) { at = await tag(); await wait(200); }
+    must(at?.name === 'Roof crew', 'its name is not on the lines: ' + S(at) + ' ' + S(await page.run('return VOTalk.feature._debug()')).slice(0, 700));
+    await page.point(at.x, at.y); await wait(500); at = await tag(); must(at?.glow === 1, 'it does not glow: ' + S(at)); await page.picture(path.join(SHOTS, '8-name.png'));
+    await page.point(at.x, at.y, true); await has('.cg-in'); await has('.cw-agent', 'Roof crew'); await has('.cg-thread .cw-msg.user', 'Who is up on the roof?');
+    await page.point(5, 5);
+  });
+
   await check('on a phone: the group chat fills the screen, its list is a drawer', async () => {
     const phone = await chrome.page(ORG_URL, { width: 390, height: 800, touch: true }), desk = page;
     page = phone;

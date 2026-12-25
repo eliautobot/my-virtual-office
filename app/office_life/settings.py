@@ -17,8 +17,8 @@ except ImportError:  # pragma: no cover
         return {"UTC"}
 
 CONFIG_KEY = "officeLife"
-FEATURES = ("needsYou", "interns", "handoffs", "visitors", "alarmClock", "moods", "celebrations", "standup",
-            "seasons", "tournaments", "newspaper", "reactions")
+FEATURES = ("needsYou", "interns", "handoffs", "talkLines", "visitors", "alarmClock", "moods", "celebrations",
+            "standup", "seasons", "tournaments", "newspaper", "reactions")
 HOLIDAYS = ("newYear", "valentines", "earthDay", "halloween", "yearEndLights")
 ICONS = ("cake", "star", "heart", "balloon", "flag")
 FREQUENCIES = ("daily", "twice", "off")

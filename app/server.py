@@ -74,7 +74,7 @@ except Exception:
     yaml = None
 
 GATEWAY_PROTOCOL_VERSION = 4
-VO_VERSION = "0.23.0"
+VO_VERSION = "0.23.1"
 
 
 def _pl_layer_chat(agent):
@@ -10372,6 +10372,7 @@ def _handle_agent_platform_comm_send(body):
     if not is_human_source:
         _life_hook("a2a_sent", sender=from_ref.get("id"), target=to_ref.get("id"), ref=inbound.get("id"),
                    conversation=conversation_id)
+        _life_hook("talk", phase="say", agent=from_ref.get("id"), to=to_ref.get("id"), ref=inbound.get("id"))
 
     provider_prefixes = {
         "openclaw": "OpenClaw",
@@ -10397,14 +10398,21 @@ def _handle_agent_platform_comm_send(body):
     )
 
     gateway_presence.set_manual_override(to_ref["id"], "working", f"Replying to {sender_label}")
+
+    def talking(phase, ref=None):
+        if not is_human_source and phase:
+            _life_hook("talk", phase=phase, agent=to_ref.get("id"), to=from_ref.get("id"), ref=ref)
+    talking("think")
     try:
-        reply = _wf_call_agent(to_ref["id"], target_prompt, timeout=timeout, project_id="agent-platform-communications", task_id=conversation_id)
+        reply = _wf_call_agent(to_ref["id"], target_prompt, timeout=timeout, project_id="agent-platform-communications", task_id=conversation_id,
+                               **({} if is_human_source else {"on_event": lambda event: talking(provider_layer_turns.phase_of(event))}))
         ok = not str(reply or "").startswith("[ERROR]")
     except Exception as e:
         reply = f"[ERROR] {e}"
         ok = False
     finally:
         gateway_presence.set_manual_override(to_ref["id"], "idle", "")
+        talking("end")
 
     outbound = _append_comm_event({
         "type": "message",
@@ -10418,6 +10426,8 @@ def _handle_agent_platform_comm_send(body):
         "visibleInOffice": True,
         "ok": ok,
     })
+    if ok:
+        talking("say", outbound.get("id"))
 
     return {
         "ok": ok,
@@ -14646,8 +14656,8 @@ def _wf_cleanup_task_sessions(agent_id, project_id, task_id):
         print(f"[WORKFLOW] Session file cleanup error: {e}")
 
 
-def _wf_call_agent(agent_id, message, timeout=600, project_id=None, task_id=None):
-    """Call an agent and return its response text.
+def _wf_call_agent(agent_id, message, timeout=600, project_id=None, task_id=None, on_event=None):
+    """Call an agent and return its response text. ``on_event``: hears the events of its run, where the provider layer has them.
 
     All calls for the same task reuse ONE session key, so the agent keeps
     context across work → review → rework cycles, prompt caching works,
@@ -14666,7 +14676,8 @@ def _wf_call_agent(agent_id, message, timeout=600, project_id=None, task_id=None
     if provider_layer_turns.layer_agent(office_id):
         # OpenClaw and Hermes agents work through the layer: one chat per task keeps its context
         label = f"Task {task_id}" if task_id else "Office task"
-        result = provider_layer_turns.agent_turn(PROVIDER_LAYER, office_id, message, timeout=timeout, label=label)
+        result = provider_layer_turns.agent_turn(PROVIDER_LAYER, office_id, message, timeout=timeout, label=label,
+                                                 **({"on_event": on_event} if on_event else {}))
         _wf_record_provider_activity(office_id, project_id, task_id, result.get("tools") or [])
         if result.get("ok"):
             return result.get("reply", "")

@@ -29,6 +29,16 @@
         root.dataset.uiTheme = mode;
         root.dataset.uiPreset = preset;
     })();
+    /* A calm start: the office stays behind one quiet curtain until it is complete in the chosen look (game.js _bootWait), and a
+       page in another language is shown once its words are there (vo-i18n.js). Neither can stay for ever. */
+    (function () {
+        var root = document.documentElement, lang = null;
+        root.classList.add('vo-office-loading');
+        try { lang = localStorage.getItem('vo-ui-language'); } catch (e) { /* storage unavailable */ }
+        if (!/^en\b/i.test(lang && lang !== 'auto' ? lang : navigator.language || 'en')) root.classList.add('vo-lang-loading');
+        setTimeout(function () { root.classList.remove('vo-lang-loading'); }, 2500);
+        setTimeout(function () { root.classList.remove('vo-office-loading'); }, 60000);
+    })();
     </script>
     <script src="vo-auth.js?v=20261224-v0230"></script>
     <script src="vo-connection.js?v=20261107-ptcore"></script>
@@ -44,7 +54,7 @@
     <link rel="stylesheet" href="ui-tokens.css?v=20261101-v08">
     <link rel="stylesheet" href="style.css?v=20261224-v0230">
     <link rel="stylesheet" href="projects.css?v=20260722-1">
-    <link rel="stylesheet" href="ui-modern.css?v=20261224-v0230">
+    <link rel="stylesheet" href="ui-modern.css?v=20261224-load">
     <link rel="stylesheet" href="vo-apps.css?v=20261208-v0161d">
     <link rel="stylesheet" href="vo-window-frame.css?v=20261208-v0161d">
     <link rel="stylesheet" href="ui-themes.css?v=20261224-v0230">
@@ -53,6 +63,20 @@
     <link rel="stylesheet" href="branch-window.css?v=1">
 </head>
 <body>
+    <!-- These follow the style sheets of the head and anything a script adds there. They stand first in the body so that nothing is
+         painted without them. -->
+    <link rel="stylesheet" href="session-progress.css?v=20261101-v08">
+    <link rel="stylesheet" href="office-task-progress.css?v=20261101-v08">
+    <link rel="stylesheet" href="v08-office.css?v=20261208-v0161">
+    <link rel="x-vo-lazy" data-part="studio" href="v10-studio.css?v=20261207-v0160">
+    <link rel="x-vo-lazy" data-part="editor" href="v10-editor.css?v=20261208-v0160b">
+    <link rel="stylesheet" href="v08-chat.css?v=20261208-v0161">
+    <link rel="stylesheet" href="hp-chat.css?v=20261123-perm1">
+    <link rel="stylesheet" href="v08-panels.css?v=20261101-v08">
+    <link rel="stylesheet" href="office-life/life.css?v=20261102-life-l2">
+    <link rel="stylesheet" href="office-life/paper.css?v=20261102-life-l2">
+    <link rel="stylesheet" href="v10-ui.css?v=20261224-v0230">
+    <link rel="stylesheet" href="org/org.css?v=2">
     <svg xmlns="http://www.w3.org/2000/svg" class="vo-sprite" aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden">
       <symbol id="i-agents" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
       <symbol id="i-edit" viewBox="0 0 24 24"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></symbol>
@@ -139,6 +163,7 @@
             </header>
             <div class="game-wrapper">
                 <canvas id="officeCanvas" width="1000" height="700" role="img" aria-label="Pixel office floor with your agents. Drag to pan, scroll or pinch to zoom, click an agent for actions."></canvas>
+                <div class="vo-curtain" id="vo-curtain"><span class="vo-curtain-bar" aria-hidden="true"><i></i></span><span class="vo-curtain-text" data-i18n>Loading the office...</span></div>
                 <div class="vo-mapctl" role="toolbar" aria-label="Map controls" aria-orientation="vertical">
                     <button type="button" class="vo-btn vo-btn--icon" data-vo-map="zoom-in" aria-label="Zoom in" title="Zoom in (+)"><svg class="vo-icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
                     <button type="button" class="vo-btn vo-btn--icon" data-vo-map="zoom-out" aria-label="Zoom out" title="Zoom out (-)"><svg class="vo-icon" aria-hidden="true"><use href="#i-minus"/></svg></button>
@@ -204,6 +229,19 @@
             <span id="sidebar-edge-arrow" aria-hidden="true"><svg class="vo-icon vo-chev" aria-hidden="true" focusable="false"><use href="#i-chev"/></svg></span>
         </button>
         <aside class="sidebar vo-sidebar" id="sidebar" aria-label="Dashboard">
+            <script>
+            // Open or folded: the one place that says so. At start the dashboard is set as it was left, before it is painted.
+            function voSetDashboard(hidden) {
+                var edge = document.getElementById('sidebar-edge'), label = hidden ? 'Show dashboard' : 'Hide dashboard';
+                document.getElementById('sidebar').classList.toggle('collapsed', hidden);
+                document.body.classList.toggle('vo-dash-hidden', hidden);
+                document.getElementById('sidebar-edge-arrow').classList.toggle('is-collapsed', hidden);
+                edge.setAttribute('aria-expanded', String(!hidden));
+                edge.setAttribute('aria-label', label);
+                edge.title = label;
+            }
+            try { if (localStorage.getItem('vo-dashboard-hidden') === '1' && !window.matchMedia('(max-width: 640px)').matches) voSetDashboard(true); } catch (e) { /* storage unavailable: open */ }
+            </script>
             <button type="button" class="vo-sheet-grab" data-vo-sheet-grab aria-label="Expand dashboard" aria-expanded="false"><span aria-hidden="true"></span></button>
             <div class="vo-sidebar-head">
                 <span class="vo-office-mark" aria-hidden="true"><svg class="vo-icon"><use href="#i-office"/></svg></span>
@@ -331,15 +369,21 @@
                 </section>
             </div>
             <script>
-            // Office name from config (brand, phone top bar, tab title)
-            fetch('/vo-config').then(function (r) { return r.json(); }).then(function (d) {
-                var name = (d.office && d.office.name) || 'My Virtual Office';
-                var el = document.getElementById('brand-title');
-                if (el) el.textContent = name;
-                var top = document.getElementById('vo-topbar-title');
-                if (top) top.textContent = name;
-                document.title = name;
-            }).catch(function () {});
+            // Office name from config (brand, phone top bar, tab title); at first the one this browser saw last
+            (function () {
+                var KEY = 'vo-office-name', last = '';
+                function show(name) {
+                    ['brand-title', 'vo-topbar-title'].forEach(function (id) { var el = document.getElementById(id); if (el && el.textContent !== name) el.textContent = name; });
+                    document.title = name;
+                }
+                try { last = localStorage.getItem(KEY) || ''; } catch (e) { /* storage unavailable */ }
+                if (last) show(last);
+                fetch('/vo-config').then(function (r) { return r.json(); }).then(function (d) {
+                    var name = (d.office && d.office.name) || 'My Virtual Office';
+                    show(name);
+                    try { localStorage.setItem(KEY, name); } catch (e) { /* storage unavailable */ }
+                }).catch(function () {});
+            })();
             </script>
         </aside>
     </div>
@@ -1140,59 +1184,68 @@
         document.querySelectorAll('.sidebar .section-body').forEach(function(el) { el.style.display = 'none'; });
     }
     function toggleSidebar() {
-        const sidebar = document.getElementById('sidebar');
-        const edge = document.getElementById('sidebar-edge');
-        const arrow = document.getElementById('sidebar-edge-arrow');
-        sidebar.classList.toggle('collapsed');
-        const collapsed = sidebar.classList.contains('collapsed');
-        document.body.classList.toggle('vo-dash-hidden', collapsed);
-        arrow.classList.toggle('is-collapsed', collapsed);
-        if (edge) {
-            edge.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-            edge.setAttribute('aria-label', collapsed ? 'Show dashboard' : 'Hide dashboard');
-            edge.title = collapsed ? 'Show dashboard' : 'Hide dashboard';
-        }
+        const collapsed = !document.getElementById('sidebar').classList.contains('collapsed');
+        voSetDashboard(collapsed);
         try { localStorage.setItem('vo-dashboard-hidden', collapsed ? '1' : '0'); } catch (e) {}
         // Single resize after transition finishes (300ms transition)
         setTimeout(resizeCanvas, 320);
     }
     </script>
-    <script src="vo-i18n.js?v=20261224-v0230"></script>
+    <script src="vo-i18n.js?v=20261224-load"></script>
     <script src="pixel-font.js?v=20261103-polish"></script>
     <!-- v0.13 furniture variants (desk / boss desk): read by game.js while it loads -->
     <script src="furniture-variants/desk.js?v=20261113-v13"></script>
     <script src="furniture-variants/boss-desk.js?v=20261113-v13"></script>
     <!-- Graphics setting (Classic 2D, 3D Retro or 3D High): the loader is small and always here;
          it loads the 3D files (stack/*.js, see stack/README.md) only when 3D is used -->
-    <script src="stack/stack-loader.js?v=20261224-v0230"></script>
+    <!-- (named here so that the server gives each its cache token: stack-loader.js reads the addresses) -->
+    <link rel="x-vo-lazy" data-part="stack" href="stack/stack-core.js?v=1">
+    <link rel="x-vo-lazy" data-part="stack" href="stack/stack-gl.js?v=1">
+    <link rel="x-vo-lazy" data-part="stack" href="stack/stack-hi.js?v=1">
+    <link rel="x-vo-lazy" data-part="stack" href="stack/stack-scene.js?v=1">
+    <link rel="x-vo-lazy" data-part="stack" href="stack/stack-overlay.js?v=1">
+    <link rel="x-vo-lazy" data-part="stack" href="stack/stack-legacy.js?v=1">
+    <link rel="x-vo-lazy" data-part="stack" href="stack/stack-walls.js?v=1">
+    <link rel="x-vo-lazy" data-part="stack" href="stack/stack-people.js?v=1">
+    <link rel="x-vo-lazy" data-part="stack" href="stack/models/models-desks.js?v=1">
+    <link rel="x-vo-lazy" data-part="stack" href="stack/models/models-lounge.js?v=1">
+    <link rel="x-vo-lazy" data-part="stack" href="stack/models/models-kitchen.js?v=1">
+    <link rel="x-vo-lazy" data-part="stack" href="stack/models/models-misc.js?v=1">
+    <link rel="x-vo-lazy" data-part="stack" href="stack/models/models-variants.js?v=1">
+    <link rel="x-vo-lazy" data-part="stack" href="stack/models/models-studio.js?v=1">
+    <link rel="x-vo-lazy" data-part="stack" href="stack/models/models-org.js?v=1">
+    <link rel="x-vo-lazy" data-part="stack" href="stack/stack-chars.js?v=2">
+    <link rel="x-vo-lazy" data-part="stack" href="stack/stack-forms.js?v=2">
+    <script src="stack/stack-loader.js?v=20261224-load"></script>
     <script src="office-score.js?v=20261207-v0150"></script>
     <script src="office-sound.js?v=20261208-v0161b"></script>
     <script src="office-sound-world.js?v=20261207-v0160"></script>
     <!-- v0.16 radio: the pure parts (Host-Caster's messages, the beat, the moves) and the Radio Studio's art, read by game.js -->
     <script src="radio/radio-core.js?v=20261208-v0160b"></script>
-    <script src="radio/radio-moves.js?v=20261208-v0160b"></script>
+    <script src="radio/radio-moves.js?v=20261224-states"></script>
     <script src="radio/radio-studio.js?v=20261208-v0160b"></script>
     <script src="branch-window.js?v=20261224-v0230"></script>
-    <script src="game.js?v=20261224-v0230"></script>
+    <script src="game.js?v=20261224-states"></script>
     <!-- Office editor UI (v10-editor.js) and Agent Studio (v10-studio.js + CSS) load on first use (Q-13):
          game.js puts each file where its rel="x-vo-lazy" link is (an unknown rel fetches nothing). -->
     <link rel="x-vo-lazy" data-part="editor" href="v10-editor.js?v=20261103-v10">
     <!-- Office life (v0.9): right after game.js (they use VOLifeHost); life.js boots after DOMContentLoaded. -->
     <script src="office-life/sprites.js?v=20261102-life-l2"></script>
     <script src="office-life/director.js?v=20261102-life-l2"></script>
-    <script src="office-life/life.js?v=20261222-org"></script>
+    <script src="office-life/life.js?v=20261224-talk"></script>
     <script src="office-life/needs.js?v=20261102-life-l2"></script>
     <script src="office-life/crew.js?v=20261102-life-l2"></script>
-    <script src="office-life/moods.js?v=20261102-life-l2"></script>
+    <script src="office-life/moods.js?v=20261224-states"></script>
     <script src="office-life/teamwork.js?v=1"></script>
+    <script src="office-life/talk.js?v=2"></script>
     <script src="office-life/celebrate.js?v=20261102-life-l2"></script>
     <script src="office-life/standup.js?v=20261102-life-l2"></script>
     <script src="office-life/tournament.js?v=20261102-life-l2"></script>
     <script src="office-life/decor.js?v=20261207-v0150"></script>
     <script src="office-life/paper.js?v=20261102-life-l2"></script>
-    <script src="office-life/settings.js?v=20261208-v0160b"></script>
+    <script src="office-life/settings.js?v=20261224-talk"></script>
     <!-- v0.16 radio: Host-Caster's hosts in the office, the dancing, the studio's live parts (uses VOApps.radio) -->
-    <script src="radio/radio-office.js?v=20261214-v0171"></script>
+    <script src="radio/radio-office.js?v=20261224-states"></script>
     <script src="office-layouts.js?v=20261207-v0160"></script>
     <script src="browser-panel.js?v=20261208-v0161"></script>
     <script src="projects.js?v=20260722-ui-perf-1"></script>
@@ -1459,18 +1512,6 @@
     <script src="marked.min.js?v=1"></script>
     <script src="chat-markdown.js?v=20260814-provider-markdown-1"></script>
     <script src="chat-events.js?v=20261109-relhfix"></script>
-    <link rel="stylesheet" href="session-progress.css?v=20261101-v08">
-    <link rel="stylesheet" href="office-task-progress.css?v=20261101-v08">
-    <link rel="stylesheet" href="v08-office.css?v=20261208-v0161">
-    <link rel="x-vo-lazy" data-part="studio" href="v10-studio.css?v=20261207-v0160">
-    <link rel="x-vo-lazy" data-part="editor" href="v10-editor.css?v=20261208-v0160b">
-    <link rel="stylesheet" href="v08-chat.css?v=20261208-v0161">
-    <link rel="stylesheet" href="hp-chat.css?v=20261123-perm1">
-    <link rel="stylesheet" href="v08-panels.css?v=20261101-v08">
-    <link rel="stylesheet" href="office-life/life.css?v=20261102-life-l2">
-    <link rel="stylesheet" href="office-life/paper.css?v=20261102-life-l2">
-    <link rel="stylesheet" href="v10-ui.css?v=20261224-v0230">
-    <link rel="stylesheet" href="org/org.css?v=1">
     <script src="office-chat-references.js?v=20260907-office-r2"></script>
     <script src="session-progress.js?v=20260906-drawer-r3"></script>
     <script src="chat-caps.js?v=20261224-v0230"></script>
@@ -1490,7 +1531,7 @@
     <script src="api-usage.js?v=20260610-native-usage"></script>
     <script src="agent-hub.js?v=20261224-v0230"></script>
     <script src="ui-modern.js?v=20261224-v0230"></script>
-    <script src="org/text.js?v=1"></script>
+    <script src="org/text.js?v=2"></script>
     <script src="org/model.js?v=1"></script>
     <script src="org/dom.js?v=1"></script>
     <script src="org/client.js?v=1"></script>
@@ -1502,7 +1543,7 @@
     <link rel="x-vo-lazy" data-part="org" href="org/jobs.js?v=1">
     <link rel="x-vo-lazy" data-part="org" href="org/inbox.js?v=1">
     <link rel="x-vo-lazy" data-part="org" href="org/company.js?v=1">
-    <link rel="x-vo-lazy" data-part="org" href="org/branches.js?v=1">
+    <link rel="x-vo-lazy" data-part="org" href="org/branches.js?v=2">
     <link rel="x-vo-lazy" data-part="org" href="org/settings.js?v=1">
     <script>
       VOOrg.mountLauncher(document.querySelector('.vo-dock-primary'), 'dock');

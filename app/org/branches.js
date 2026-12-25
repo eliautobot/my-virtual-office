@@ -68,6 +68,8 @@
       return yes ? app.client.post('invites', { agents: keys }, { rid: false }).then(function () { return app.client.refresh(); }) : null;
     });
   };
+  /** The agent as the office has it (Agent Studio opens those), null for one that is not there. */
+  function officeAgent(key) { return (root.agents || []).find(function (a) { return a.statusKey === key || a.id === key; }) || null; }
   function people(app) {
     var node = el('section', 'vo-org-block'), rows = el('ul', 'vo-org-rows'), none = D.empty('agents', 'peopleNone', 'peopleNoneHint', app.client.kind === 'office' && root.VOBranches ? D.button('tabEdit', 'edit', function () { app.go({ tab: 'branches', branch: app.route().branch, part: 'edit' }); }) : null);
     var all = D.button('inviteAll', 'wave', function () { return Org.invite(app, outside().map(function (m) { return m.key; })); }, 'primary'), b = null, open = '';
@@ -75,22 +77,28 @@
     function outside() { return mine().filter(function (m) { return !m.invited; }); }
     add(node, add(el('div', 'vo-org-actions'), all), rows, none);
     function row(m) {
-      var li = el('li', 'vo-org-row vo-org-person'), head = el('button', 'vo-org-row-main'), words = el('span', 'vo-org-row-words'), top = el('span', 'vo-org-row-top'), body = el('div', 'vo-org-person-body');
-      head.type = 'button';
-      head.addEventListener('click', function () { open = open === m.key ? '' : m.key; paint(); });
-      body.id = D.uid('person'); head.setAttribute('aria-controls', body.id);
-      add(top, el('strong'), el('span', 'vo-org-meta', 'leadTag'));
-      add(head, D.face(), add(words, top, el('span', 'vo-org-row-line')), D.chip(M.MEMBER_LOOK.ready));
+      // (one button lies over the whole row and opens it; Agent Studio's own lies on top of that)
+      var li = el('li', 'vo-org-row vo-org-person'), head = el('div', 'vo-org-row-main'), words = el('span', 'vo-org-row-words'), top = el('span', 'vo-org-row-top'), body = el('div', 'vo-org-person-body'), more = add(el('button', 'vo-org-person-open'), el('span'));
+      more.type = 'button';
+      more.addEventListener('click', function () { open = open === m.key ? '' : m.key; paint(); });
+      body.id = D.uid('person'); more.setAttribute('aria-controls', body.id);
+      var studio = D.button('openStudio', 'agents', function () { root.VOAgentHub.open(officeAgent(m.key)); }, 'ghost');
+      studio.classList.add('vo-org-person-studio');
+      add(top, el('strong'), studio, el('span', 'vo-org-meta', 'leadTag'));
+      add(head, D.face(), add(words, top, el('span', 'vo-org-row-line')), D.chip(M.MEMBER_LOOK.ready), more);
       return add(li, head, body);
     }
     function fill(li, m) {
       var head = li.firstChild, words = head.children[1], body = li.lastChild, on = open === m.key;
       D.setFace(head.children[0], app.person(m.key));
-      D.data(words.children[0].children[0], m.name);
-      words.children[0].children[1].hidden = m.key !== b.lead;
+      var top = words.children[0], studio = top.children[1];
+      D.data(top.children[0], m.name); D.data(head.children[3].firstChild, m.name);
+      studio.hidden = !root.VOAgentHub || app.client.kind !== 'office' || !officeAgent(m.key);
+      D.sayAttr(studio, 'aria-label', 'openStudioOf', { name: m.name }); D.sayAttr(studio, 'title', 'openStudioOf', { name: m.name });
+      top.children[2].hidden = m.key !== b.lead;
       D.runsOn(words.children[1], m.key, m.why && m.state === 'needs_attention' ? m.why : [m.role].concat(m.duties).filter(Boolean).join(' · ') || D.t('noRole'));
       D.setChip(head.children[2], M.look(M.MEMBER_LOOK, m.state));
-      head.setAttribute('aria-expanded', String(on));
+      head.children[3].setAttribute('aria-expanded', String(on));
       body.hidden = !on;
       if (on && !body.__panel) { body.__panel = personPanel(app, m.key); body.appendChild(body.__panel.node); }
       if (body.__panel) body.__panel.paint(m, b);

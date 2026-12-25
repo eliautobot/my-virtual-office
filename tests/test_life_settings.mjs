@@ -239,7 +239,7 @@ try {
             nav: !!document.querySelector('#main-menu-panel .settings-nav button[data-category="life"].active'),
             footer: getComputedStyle(document.querySelector('#main-menu-panel .settings-footer')).display };
     });
-    assert.equal(shape.checks, 2 + 12 + 4 + 5, 'master + calm, 12 features (v0.12: click reactions), 4 season parts, 5 holidays');
+    assert.equal(shape.checks, 2 + 13 + 4 + 5, 'master + calm, 13 features (v0.12: click reactions, then the conversation lines), 4 season parts, 5 holidays');
     assert.equal(shape.days, 7);
     assert.deepEqual(shape.pressed, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
     assert.deepEqual(shape.times, ['09:30', '18:00']);

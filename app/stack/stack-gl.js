@@ -342,22 +342,27 @@
             spot = this._fit(page, bw, bh);
             if (!spot) return null;
         }
-        var C = this.cpuC[page], A = this.cpuA[page], slices = [];
-        for (var k = 0; k < n; k++) {
-            var cx = spot.x + (k % cols) * w, cy = spot.y + Math.floor(k / cols) * d;
-            for (var y = 0; y < d; y++) {
-                var src = ((y + d * k) * w) * 4, dst = ((cy + y) * LAYER + cx) * 4;
-                C.set(baked.color.subarray(src, src + w * 4), dst);
-                A.set(baked.aux.subarray(src, src + w * 4), dst);
-            }
-            slices.push(cx, cy);
-        }
-        this._dirtyRect(page, spot.x, spot.y, bw, bh);
+        var slices = [];
+        for (var k = 0; k < n; k++) slices.push(spot.x + (k % cols) * w, spot.y + Math.floor(k / cols) * d);
         var mesh = { layer: page, w: w, d: d, n: n, ox: baked.ox, oy: baked.oy, oz: baked.oz, uv: slices, owner: owner || null, alive: true,
             bx: spot.x, by: spot.y, bw: bw, bh: bh, cols: cols, stamp: this.now };
+        this.write(mesh, baked);
         this.pages[page].blocks.push(mesh);
         this.pages[page].stamp = Math.max(this.pages[page].stamp, this.now);
         return mesh;
+    };
+    // The texels of a mesh, at its place. False when they are not this mesh's (another size).
+    Atlas.prototype.write = function (mesh, baked) {
+        var w = mesh.w, d = mesh.d, C = this.cpuC[mesh.layer], A = this.cpuA[mesh.layer];
+        if (!baked || baked.empty || baked.w !== w || baked.d !== d || baked.slices !== mesh.n) return false;
+        for (var k = 0; k < mesh.n; k++) for (var y = 0; y < d; y++) {
+            var src = ((y + d * k) * w) * 4, dst = ((mesh.uv[2 * k + 1] + y) * LAYER + mesh.uv[2 * k]) * 4;
+            C.set(baked.color.subarray(src, src + w * 4), dst);
+            A.set(baked.aux.subarray(src, src + w * 4), dst);
+        }
+        mesh.light = !!baked.light;
+        this._dirtyRect(mesh.layer, mesh.bx, mesh.by, mesh.bw, mesh.bh);
+        return true;
     };
     // A mesh is "hot" when it was drawn in this frame or the last one (or made in
     // this frame): the frame being built may already hold it, so it is never dropped.
@@ -736,9 +741,9 @@
         return px[0] + px[1] * 256 + px[2] * 65536;
     };
 
-    // Bake + place a model (cached by the caller).
-    R.upload = function (model, pool, owner) {
-        var b = model.bake ? model.bake() : model;
+    // Bake + place a model (cached by the caller). light: see stack-core.js bake.
+    R.upload = function (model, pool, owner, light) {
+        var b = model.bake ? model.bake(light) : model;
         return this.atlas.add(b, pool || 'static', owner);
     };
 })();

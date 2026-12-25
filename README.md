@@ -18,7 +18,11 @@ and Antigravity) and shows what each agent is really doing, live: the command it
 it reads, the file it edits, the approval it waits for. Click an agent to chat with it, open its
 PC, or change its settings.
 
-**New in [0.23.0](docs/RELEASE-NOTES-0.23.0.md):** Agents of different providers work together: they
+**New in [0.23.1](docs/RELEASE-NOTES-0.23.1.md):** Lines show which agents are talking to each other, and
+a group chat's lines meet at its name: click it to open the chat. Characters look and act the same in 2D
+and every 3D style, and the page opens calmly in the style you chose.
+
+**In [0.23.0](docs/RELEASE-NOTES-0.23.0.md):** Agents of different providers work together: they
 ask each other for help, hand work over and keep you in the picture in the **Company** window.
 **Group chats** put several agents in one conversation. **OpenCode** and **Antigravity** connect
 natively in Agent Providers. If you used either one before, read *Before you update* in the notes.
@@ -149,12 +153,12 @@ exactly the source you checked out (for example before its image is published), 
 point Compose at it:
 
 ```bash
-docker build -t my-virtual-office:0.23.0 ./app
-VO_IMAGE=my-virtual-office:0.23.0 docker compose up -d virtual-office
+docker build -t my-virtual-office:0.23.1 ./app
+VO_IMAGE=my-virtual-office:0.23.1 docker compose up -d virtual-office
 ```
 
 Check which version is running at `http://localhost:8090/health` (it answers
-`{"ok": true, "status": "running", "version": "0.23.0"}`).
+`{"ok": true, "status": "running", "version": "0.23.1"}`).
 
 The image includes Node.js 24 and the provider layer dependencies. The compose file uses
 Docker's bridge network, so the office reaches OpenClaw on your computer at
@@ -214,7 +218,7 @@ approval" and the `openclaw devices approve <id>` command to run on the OpenClaw
 ### Images and platforms
 
 - `ghcr.io/eliautobot/my-virtual-office:latest`
-- `ghcr.io/eliautobot/my-virtual-office:<version>` for release tags, such as `0.23.0`
+- `ghcr.io/eliautobot/my-virtual-office:<version>` for release tags, such as `0.23.1`
 - `ghcr.io/eliautobot/my-virtual-office:<commit-sha-prefix>` for exact pins
 
 Images are published for `linux/amd64` and `linux/arm64`, so the office itself runs on x86_64
@@ -1013,8 +1017,8 @@ Or build the source you checked out:
 
 ```bash
 git pull
-docker build -t my-virtual-office:0.23.0 ./app
-VO_IMAGE=my-virtual-office:0.23.0 docker compose up -d virtual-office
+docker build -t my-virtual-office:0.23.1 ./app
+VO_IMAGE=my-virtual-office:0.23.1 docker compose up -d virtual-office
 ```
 
 `docker compose up -d virtual-office` recreates only the office container. The `vo-data` volume,
@@ -1032,6 +1036,7 @@ Checking out an older git tag alone does not change the running image. If the ol
 trouble with data written by the newer one, restore the backup into the volume (stop the
 container first, then extract `vo-data-backup.tgz` into it the same way).
 
+See [0.23.1](docs/RELEASE-NOTES-0.23.1.md) for conversation lines and the same characters in every style.
 See [0.23.0](docs/RELEASE-NOTES-0.23.0.md) for the company, group chats, OpenCode and Antigravity.
 See [0.22.0](docs/RELEASE-NOTES-0.22.0.md) for Agent Studio, per-agent voice and the chat picker.
 See [0.21.3](docs/RELEASE-NOTES-0.21.3.md) for new Hermes chats, edits and approvals.
@@ -1100,7 +1105,7 @@ are missing. Live tests need `VO_TEST_URL` pointing at a disposable office.
 
 ## Documentation
 
-- [Release notes 0.23.0](docs/RELEASE-NOTES-0.23.0.md), [0.22.0](docs/RELEASE-NOTES-0.22.0.md), [0.21.3](docs/RELEASE-NOTES-0.21.3.md), [0.21.2](docs/RELEASE-NOTES-0.21.2.md), [0.21.1](docs/RELEASE-NOTES-0.21.1.md), [0.21.0](docs/RELEASE-NOTES-0.21.0.md), [0.20.0](docs/RELEASE-NOTES-0.20.0.md), [0.19.0](docs/RELEASE-NOTES-0.19.0.md), [0.18.0](docs/RELEASE-NOTES-0.18.0.md), [0.17.1](docs/RELEASE-NOTES-0.17.1.md), [0.17.0](docs/RELEASE-NOTES-0.17.0.md), [0.16.1](docs/RELEASE-NOTES-0.16.1.md), [0.16.0](docs/RELEASE-NOTES-0.16.0.md), [0.15.1](docs/RELEASE-NOTES-0.15.1.md), [0.15.0](docs/RELEASE-NOTES-0.15.0.md), [0.14.0](docs/RELEASE-NOTES-0.14.0.md), [0.13.1](docs/RELEASE-NOTES-0.13.1.md), [0.13.0](docs/RELEASE-NOTES-0.13.0.md), [0.12.0](docs/RELEASE-NOTES-0.12.0.md) (start here coming from 0.7.x), [0.11.0](docs/RELEASE-NOTES-0.11.0.md), [0.10.1](docs/RELEASE-NOTES-0.10.1.md), [0.10.0](docs/RELEASE-NOTES-0.10.0.md), [0.9.0](docs/RELEASE-NOTES-0.9.0.md),
+- [Release notes 0.23.1](docs/RELEASE-NOTES-0.23.1.md), [0.23.0](docs/RELEASE-NOTES-0.23.0.md), [0.22.0](docs/RELEASE-NOTES-0.22.0.md), [0.21.3](docs/RELEASE-NOTES-0.21.3.md), [0.21.2](docs/RELEASE-NOTES-0.21.2.md), [0.21.1](docs/RELEASE-NOTES-0.21.1.md), [0.21.0](docs/RELEASE-NOTES-0.21.0.md), [0.20.0](docs/RELEASE-NOTES-0.20.0.md), [0.19.0](docs/RELEASE-NOTES-0.19.0.md), [0.18.0](docs/RELEASE-NOTES-0.18.0.md), [0.17.1](docs/RELEASE-NOTES-0.17.1.md), [0.17.0](docs/RELEASE-NOTES-0.17.0.md), [0.16.1](docs/RELEASE-NOTES-0.16.1.md), [0.16.0](docs/RELEASE-NOTES-0.16.0.md), [0.15.1](docs/RELEASE-NOTES-0.15.1.md), [0.15.0](docs/RELEASE-NOTES-0.15.0.md), [0.14.0](docs/RELEASE-NOTES-0.14.0.md), [0.13.1](docs/RELEASE-NOTES-0.13.1.md), [0.13.0](docs/RELEASE-NOTES-0.13.0.md), [0.12.0](docs/RELEASE-NOTES-0.12.0.md) (start here coming from 0.7.x), [0.11.0](docs/RELEASE-NOTES-0.11.0.md), [0.10.1](docs/RELEASE-NOTES-0.10.1.md), [0.10.0](docs/RELEASE-NOTES-0.10.0.md), [0.9.0](docs/RELEASE-NOTES-0.9.0.md),
   [0.8.0](docs/RELEASE-NOTES-0.8.0.md),
   [0.7.4](docs/RELEASE-NOTES-0.7.4.md),
   [0.7.3](docs/RELEASE-NOTES-0.7.3.md), [0.7.2](docs/RELEASE-NOTES-0.7.2.md)

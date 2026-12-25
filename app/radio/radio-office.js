@@ -253,35 +253,20 @@
   // ---------------------------------------------------------------- the DJ headphones (on air)
   // Over the hair like the Office life headphones (the highest thing on the head in that view), bigger cups with a red
   // ring, the band moving with the head (agent._drawHeadDy / _drawHeadDx).
-  function phonesTop(ch, view) {
-    var app = typeof ch.getAppearance === 'function' ? ch.getAppearance() : (ch.appearance || {});
-    if (!app || app.costume) return null;
-    var side = view === 'left' || view === 'right';
-    var top = typeof _hairTopY === 'function' ? _hairTopY(app.hairStyle, side ? 'side' : view === 'up' ? 'back' : 'front') : -46;
-    var hw = app.headwear, row = null;
-    (window.HEADWEAR_STYLES || []).forEach(function (h) { if (h.id === hw) row = h; });
-    if (row) {
-      if (row.phones === false) return null;
-      var cut = window.HAIR_HAT_CUT ? window.HAIR_HAT_CUT[hw] : undefined;
-      if (cut !== undefined && top < cut) top = cut;
-      var crown = typeof _headCrownY === 'function' ? _headCrownY(app, view) : null;
-      var ht = typeof _headwearTopY === 'function' ? _headwearTopY(hw, view, crown) : null;
-      if (ht != null && ht < top) top = ht;
-    }
-    return top;
-  }
   function drawDjPhones(g, ch) {
     if (!ch._lifeDecorLayers || !ch._lifeDecorLayers.djphones) return;
-    var view = ch._drawView || 'down', top = phonesTop(ch, view);
-    if (top == null) return;
+    var view = ch._drawView || 'down', 
+        fit = _headphonesFit(typeof ch.getAppearance === 'function' ? ch.getAppearance() : ch.appearance, view);
     var dx = ch._drawHeadDx || 0, dy = ch._drawHeadDy || 0;
-    var y0 = Math.min(top - 2, -38) + dy, cupY = -36 + dy;
+    var y0 = Math.min((fit.top || 0) - 2, -38) + dy, cupY = -36 + dy;
     var cup = '#e53935', cupHi = '#ff8a80', band = '#1c1d22';
     g.save(); g.translate(dx, 0);
     try {
       if (view === 'left' || view === 'right') {
         var dir = view === 'left' ? -1 : 1, f = function (x, y, w, h) { g.fillRect(dir > 0 ? x : -x - w, y, w, h); };
-        g.fillStyle = band; f(-5, y0, 5, 2); if (cupY - y0 - 2 > 0) f(-4, y0 + 2, 3, cupY - y0 - 2);
+        g.fillStyle = band;
+        if (fit.behind) _headphonesBehind(view, cupY + 3, f);
+        else { f(-5, y0, 5, 2); if (cupY - y0 - 2 > 0) f(-4, y0 + 2, 3, cupY - y0 - 2); }
         g.fillStyle = '#1c1d22'; f(-7, cupY - 1, 9, 11);
         g.fillStyle = cup; f(-6, cupY, 7, 9);
         g.fillStyle = cupHi; f(-5, cupY + 1, 1, 7);
@@ -289,8 +274,11 @@
       }
       var post = cupY + 1 - (y0 + 4);
       g.fillStyle = band;
-      g.fillRect(-9, y0, 18, 2); g.fillRect(-12, y0 + 2, 3, 2); g.fillRect(9, y0 + 2, 3, 2);
-      if (post > 0) { g.fillRect(-14, y0 + 4, 2, post); g.fillRect(12, y0 + 4, 2, post); }
+      if (fit.behind) _headphonesBehind(view, cupY + 3, function (x, y, w, h) { g.fillRect(x, y, w, h); });
+      else {
+        g.fillRect(-9, y0, 18, 2); g.fillRect(-12, y0 + 2, 3, 2); g.fillRect(9, y0 + 2, 3, 2);
+        if (post > 0) { g.fillRect(-14, y0 + 4, 2, post); g.fillRect(12, y0 + 4, 2, post); }
+      }
       g.fillStyle = '#1c1d22'; g.fillRect(-17, cupY - 1, 7, 11); g.fillRect(10, cupY - 1, 7, 11);
       g.fillStyle = cup; g.fillRect(-16, cupY, 5, 9); g.fillRect(11, cupY, 5, 9);
       g.fillStyle = cupHi; g.fillRect(-15, cupY + 1, 1, 7); g.fillRect(15, cupY + 1, 1, 7);

@@ -44,6 +44,27 @@ its chat opens on the right approval or question card.
   covers them.
 - If the agent goes offline or its provider disconnects, the sign goes away.
 
+### Conversation lines
+
+A thin line joins the name tags of two agents while they talk to each other. Small arrows built into it
+point from the speaker to the listener and turn round for the answer. While one of them is thinking,
+the line stays and the arrows rest. When both have been quiet for about 25 seconds it fades away.
+
+- **What counts as talking:** messages and answers in the company (direct messages, the conversation
+  of a job, group chats), jobs asked for, accepted, handed over or finished between two agents,
+  messages between agents through the office, and OpenClaw's `sessions_send`. Only who talks to whom
+  is used, never a word of what is said, and nothing of it is written to the history.
+- **Colors:** two agents of the same branch, and a branch's own chat, have the color of the branch.
+  Everybody else gets a line from one name tag's color to the other's, and the arrows have the
+  color of whoever speaks.
+- **Group chats** join everybody to their name, so ten agents are ten lines and not forty-five. The name is a
+  tag like the agents' own: the branch for a branch's chat, or what you called your group. It glows in its
+  color under the pointer, and a click or tap opens the chat that is going on.
+- **Shape:** straight. When a name, a sign or a face is in the way, the line bows round it, unless the
+  detour would be bigger than what it avoids. It always lies under the name tags.
+- With Calm mode or reduced motion nothing moves: three still arrows show the direction.
+- Turn it off in **Settings > Office life > Conversation lines**.
+
 ### Interns and handoffs
 
 **Interns.** When an agent starts helper agents (Hermes subagents and delegations, OpenClaw
@@ -96,21 +117,22 @@ Body language from real run outcomes, worked out on the server so every open tab
 
 | Mood | When | What you see |
 |---|---|---|
-| Focused | one run has been going for 15 minutes or more | headphones, leaning in to type |
+| Focused | one run has been going for 15 minutes or more | headphones on its head, leaning in to type |
 | Stuck | 3 failed runs in a row within an hour (runs you cancel or stop do not count) | hand on head now and then, a small grey cloud |
 | Relieved | an OK run that took 5 minutes or more | a stretch and a "phew" (8 seconds) |
 | Asleep | the agent is offline | the agent in grey at its desk with a pixel "Zzz" |
 | Waiting | a needs-you request is open | an hourglass icon |
 
-The mood icon sits left of the agent's name tag. "Stuck" clears with the next OK run (a "Back on
+The icon of "stuck" and "waiting" sits left of the agent's name tag. "Stuck" clears with the next OK run (a "Back on
 track" celebration) or fades after 4 hours without a new failure. With moods on, the
 stretch-after-a-long-run comes from the real "relieved" mood instead of chance.
 
-The focused headphones rest on whatever is highest on the head, in every view: the hair (an afro, a bun
-or a mohawk lifts the band; a buzz cut lowers it), or a cap, beanie, headband, goggles or tiara (the band
-goes over it). They are not drawn with a hard hat, crown, Santa hat, witch hat, sun hat or headset, nor
-with a full costume; the mood icon by the name tag still shows. The band moves with the head when the
-agent dozes or looks down at a phone.
+The focused headphones are on the character itself, in 2D and in every 3D style; there is no icon for them by the
+name tag. They rest on whatever is highest on the head, in every view: the hair (an afro, a bun or a mohawk
+lifts the band; a buzz cut lowers it), or a cap, beanie, headband, goggles, tiara or bow (the band goes over
+it). With a hard hat, crown, Santa hat, witch hat, sun hat or headset, and with a full costume, the band runs
+behind the head and only the cups show from the front. The band moves with the head when the agent dozes or
+looks down at a phone.
 
 ### Celebrations
 

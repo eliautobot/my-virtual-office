@@ -4,7 +4,7 @@
 (function(S){
 'use strict';
 const C=S.color, tone=C.tone, PI=Math.PI, TAU=2*PI;
-const STEEL='#647383', INK='#26303b', BRASS='#dba564', OAK='#c38b60', DARK='#744436', CREAM='#f1e5d4';
+const STEEL='#647383', INK='#26303b', BRASS='#dba564', BEIGE='#ddd1b6', OAK='#c38b60', DARK='#744436', CREAM='#f1e5d4';
 const LIGHT=1, DISPLAY=2, GLASS=3, METAL=4, SOFT=5, WOOD=6, GLAZE=7;
 const cross=(a,b)=>[a[1]*b[2]-b[1]*a[2],a[2]*b[0]-b[2]*a[0],a[0]*b[1]-b[0]*a[1]];
 function unit(a){let l=Math.hypot(...a)||1;return a.map(v=>v/l)}
@@ -122,15 +122,32 @@ function mug(g,x,y,z,c,side=1){
         g.rod(p(j),p(j+1),.43,c,GLAZE,.43,6);
     }
 }
-function monitor(g,x,y,z,w,h,accent){
-    g.box(x-w*.21,y-4,z,w*.42,8,.9,STEEL,1.7,METAL);
-    g.box(x-1.75,y-2,z+.5,3.5,2.1,h*.62,STEEL,.75,METAL);
-    g.box(x-w/2,y-1.55,z+3,w,3,h,INK,1.3,GLAZE);
-    g.box(x-w/2+1.1,y+1.42,z+4.65,w-2.2,.23,h-2.75,'#283855',.09,DISPLAY);
-    g.box(x-2,y+1.46,z+3.7,4,.11,.29,accent,.04,METAL);
-    g.box(x-w*.32,y-2,z+6,w*.64,.65,h-7,'#343f49',.3);
-    g.box(x-w*.2,y-2.01,z+5,w*.4,.28,.5,accent,.1);
+// A screen: its casing stands on z, the glass looks to +y.
+function screen(g,x,y,z,w,h,accent){
+    g.box(x-w/2,y-1.55,z,w,3,h,INK,1.3,GLAZE);
+    g.box(x-w/2+1.1,y+1.42,z+1.65,w-2.2,.23,h-2.75,'#283855',.09,DISPLAY);
+    g.box(x-2,y+1.47,z+.7,4,.11,.29,accent,.04,METAL);
+    g.box(x-w*.32,y-2.45,z+3,w*.64,1.2,h-7,'#343f49',.5);
+    for(let v=z+5.2;v<z+h-6.5;v+=2.6)g.box(x-w*.23,y-2.65,v,w*.46,.5,.7,INK,.1);
+    g.box(x-w*.2,y-1.85,z+1.6,w*.4,.6,.5,accent,.1);
 }
+// Its foot on a top at z0 with the neck behind the casing, or a pole clamped to the top with a plate on the casing (at: where
+// the pole stands, y).
+function stand(g,x,y,z0,z,w,h,c=STEEL){
+    g.box(x-w*.21,y-4.4,z0-.2,w*.42,8.4,1.1,c,1.7,METAL);
+    g.box(x-1.75,y-4.1,z0+.4,3.5,1.8,z+h*.52-z0,c,.75,METAL);
+}
+function plate(g,x,y,z,h,c,at){
+    const m=z+h*.5;
+    g.box(x-2.8,y-3.1,m-2.8,5.6,1,5.6,c,.5,METAL);
+    g.rod([x,y-2.6,m],[x,at,m],1.1,c,METAL);
+}
+function pole(g,x,y,z0,z,h,c,at){
+    plate(g,x,y,z,h,c,at);
+    g.post(x,at,z0-.2,z+h*.5+2.2-z0,1.35,c,METAL);
+    g.box(x-3.2,at-2,z0-.3,6.4,4.4,1.5,c,.8,METAL);
+}
+function monitor(g,x,y,z,w,h,accent){stand(g,x,y,z,z+3,w,h);screen(g,x,y,z+3,w,h,accent)}
 function desk(g,f,boss){
     let p=f.colors||{},top=p.top||'#be8e71',body=p.body||DARK,leg=p.leg||INK,accent=p.accent||BRASS;
     let w=boss?96:64,d=boss?40:32,y=boss?-6:-18,l=-w/2,z=21;
@@ -155,7 +172,7 @@ function desk(g,f,boss){
     if(boss){monitor(g,-21,-1,z,38,23,accent);monitor(g,21,-1,z,38,23,accent);plant(g,39,17,z,.52,false);mug(g,-36,20,z,CREAM)}
     else monitor(g,0,-10,z,41,24,accent);
     let ky=boss?22:1;
-    g.box(-17,ky-2,z,43,12,.36,'#33414a',1.8,SOFT);
+    g.box(-17,ky-2,z-.2,43,12,.56,'#33414a',1.8,SOFT);
     g.box(-15,ky,z+.36,30,8,.88,'#151e28',1);
     for(let i=0;i<4;i++)for(let j=0;j<12;j++){
         if(i===3&&j>2&&j<9)continue;
@@ -330,14 +347,109 @@ function forelock(g,start,peak,end,depth,width,c){
     }
     g.join(sides,steps);
 }
+// Headwear, by the ids of HEADWEAR_STYLES (game.js). In head space, before fitHead: the face looks along +y, the
+// ears are at x +-10.6, the hair ends between z 45 (bald) and 51 (an afro).
+const COVERING=new Set(['hardhat','cap','beanie','santa','witch','sunhat']);
+const GOLD='#ffca28', FUR='#f5f5f5', JEWEL='#e53935';
+// The top of the hair in its middle: small headwear rests on it.
+function hairTop(style){
+    return style==='bald'?45.3:/buzz|fade/.test(style)?46.2:style==='afro'?50.6:style==='curly'||style==='mohawk'?48.6:47.4;
+}
+function chain(g,points,r,color,mat=SOFT){
+    for(let i=1;i<points.length;i++)g.rod(points[i-1],points[i],r,color,mat,r,8);
+}
+function along(n,f){return Array.from({length:n+1},(_,i)=>f(i/n))}
+function headwear(g,hat,c,style){
+    const dark=tone(c,.78),light=C.mix(C.rgb(c),'#ffffff',.2),rest=hairTop(style);
+    if(hat==='hardhat'){
+        g.ball(0,0,42,13.6,13.25,8.4,c,GLAZE,20);
+        g.post(0,0,40.7,1.1,14.9,c,GLAZE,14.9,24);
+        g.ball(0,8.4,41.2,10.4,9.4,.9,c,GLAZE,18);
+        for(const x of [-4.4,0,4.4])chain(g,along(10,t=>[x,12.9*Math.cos(t*PI)*(x?.93:1),42.3+(x?7.9:8.6)*Math.sin(t*PI)]),.72,light,GLAZE);
+        g.box(-3,12.1,43.2,6,1.5,3.2,'#ffffff',.5);
+    }else if(hat==='cap'){
+        g.ball(0,0,42,13.6,13.25,7.68,c,SOFT,20);
+        g.ball(0,10,41.1,11,8.4,.85,dark);
+        g.ball(0,0,49.7,1.25,1.25,.8,dark);
+    }else if(hat==='beanie'){
+        g.ball(0,0,42,13.3,13,8.4,c,SOFT,20);
+        g.post(0,0,39.3,3.9,13.9,dark,SOFT,13.7,24);
+        g.ball(0,0,51.4,3.1,3.1,3.1,CREAM);
+    }else if(hat==='santa'){
+        g.post(0,0,42,7.4,13,c,SOFT,8.4,20);
+        chain(g,[[0,0,48.5],[1.6,-.6,53]],7.4,c);
+        g.rod([1.6,-.6,53],[7.6,-1.8,57.4],6,c,SOFT,3,14);
+        g.rod([7.6,-1.8,57.4],[13.4,-2.4,53.6],3,c,SOFT,1.6,12);
+        g.ball(13.8,-2.4,52,2.9,2.9,2.9,FUR);
+        hoop(g,0,0,41.6,12.7,12.4,2.2,FUR,SOFT,22);
+    }else if(hat==='witch'){
+        g.post(0,0,40.7,1,18,c,SOFT,17.4,28);
+        g.post(0,0,41.4,8,11.6,c,SOFT,6.6,20);
+        g.rod([0,0,49.2],[.6,-.4,56],6.7,c,SOFT,2.9,14);
+        g.rod([.6,-.4,56],[5.4,-1.4,59.4],2.9,c,SOFT,.5,10);
+        g.post(0,0,41.7,2.4,11.9,tone(c,.5),SOFT,10.5,20);
+        g.box(-2,10.3,41.8,4,1.6,2.6,GOLD,.5,METAL);
+    }else if(hat==='sunhat'){
+        g.post(0,0,40.4,.95,19.4,c,SOFT,18.8,30);
+        g.ball(0,0,41.4,12.4,12.1,7.4,c,SOFT,20);
+        g.post(0,0,41.2,2.5,12.6,tone(c,.6),SOFT,12.1,22);
+        for(const x of [2.2,4.8])g.rod([x,-12.2,42],[x*1.3,-17.6,39],1,tone(c,.6),SOFT,.8,7);
+    }else if(hat==='crown'){
+        const z=rest-3.6,r=9.5;
+        g.post(0,0,z,4.4,r,c,METAL,r+.35,24);
+        g.ball(0,0,z+4.2,8.3,8.3,1.15,tone(c,.62));
+        for(let i=0;i<8;i++){
+            const x=Math.sin(i*TAU/8),y=Math.cos(i*TAU/8),h=i%2?3.4:4.9;
+            g.rod([x*(r-.5),y*(r-.5),z+3.8],[x*(r+.75),y*(r+.75),z+4.4+h],2.1,c,METAL,.55,8);
+            g.ball(x*(r+.8),y*(r+.8),z+4.9+h,.95,.95,.95,light,METAL,8);
+            g.ball(x*(r+.25),y*(r+.25),z+2.3,1.05,1.05,1.2,i%2?'#42a5f5':JEWEL,GLAZE,8);
+        }
+    }else if(hat==='tiara'){
+        const at=(a,h)=>[11*Math.cos(a),1.4+12.4*Math.sin(a),rest-4.9+2.7*Math.sin(a)+h];
+        chain(g,along(16,t=>at(t*PI,0)),.95,c,METAL);
+        for(let i=-3;i<=3;i++){
+            const a=PI/2+i*.29,h=[7,4.8,3.5,2.4][Math.abs(i)];
+            g.rod(at(a,.3),at(a,h),1.35,c,METAL,.55,8);
+            g.ball(...at(a,h),i?.8:1.25,i?.8:1.25,i?.8:1.25,i?light:'#ff6d00',GLAZE,8);
+        }
+    }else if(hat==='headband'){
+        for(const z of [38.7,40.3])hoop(g,0,.3,z,12.35,12.9,1.25,c,SOFT,22);
+        g.ball(0,-13.3,39.5,2,1.3,1.9,dark);
+        for(const s of [-1,1])g.rod([s*.8,-13.6,39],[s*2.6,-15.2,34.6],1.15,c,SOFT,.8,8);
+    }else if(hat==='goggles'){
+        hoop(g,0,.3,41.2,12.2,12.5,1.05,c,SOFT,22);
+        for(const s of [-1,1]){
+            g.rod([s*4.9,11.8,41.4],[s*5.2,15.4,42],4.2,'#37474f',METAL,4.2,18);
+            g.rod([s*5.2,15.3,42],[s*5.24,15.8,42.05],3.35,'#81d4fa',GLAZE,3.35,18);
+            g.ball(s*5.2-1.1,15.8,43.3,.85,.25,.6,'#ffffff',LIGHT,8);
+        }
+        g.rod([-1.4,14.4,42],[1.4,14.4,42],.95,'#37474f',METAL);
+    }else if(hat==='headset'){
+        chain(g,along(14,t=>[12.4*Math.cos(t*PI),-.5,33+(rest+.6-33)*Math.sin(t*PI)]),.95,c);
+        for(const s of [-1,1])g.ball(12.7*s,-.3,32.6,2.1,3.7,4.2,c,GLAZE,12);
+        chain(g,[[-13,1.6,30.6],[-11.8,8.4,27.6],[-6.6,12.2,27.2]],.5,'#546e7a',METAL);
+        g.ball(-6,12.4,27.2,1.5,1.2,1.2,INK,SOFT,8);
+    }else if(hat==='bow'){
+        const z=rest+1.4,y=4.6;
+        for(const s of [-1,1]){
+            g.ball(s*4.5,y,z+.5,4.3,2,3.4,c,SOFT,12,-s*.3);
+            g.ball(s*4.9,y+1.2,z+.5,2.4,1.3,1.8,dark,SOFT,10,-s*.3);
+            g.rod([s*.9,y,z-.4],[s*4,y+2.6,z-3.4],1.35,c,SOFT,.9,8);
+        }
+        g.ball(0,y+.6,z,1.9,2,2,dark);
+    }
+}
 function head(g,f){
     const a=f.app,skin=a.skinTone||'#f1b489',style=a.hairStyle||'short',hair=C.mix(a.hairColor||'#47372c','#ad735b',.14),eyes=a.eyeColor||INK;
-    const courier=f.extras&&f.extras.courier,hat=courier?null:a.headwear;
-    const tucked=courier||(hat&&hat!=='none');
+    const suit=a.costume&&a.costume!=='none'?a.costume:null;
+    const courier=f.extras&&f.extras.courier,hat=courier||suit?null:a.headwear;
+    // hair lies flat under a cap or a hood; small headwear leaves it as it is
+    const tucked=courier||suit||COVERING.has(hat);
     const fringe=a.hairHighlight||tone(hair,1.08),shade=tone(hair,.82);
     const happy=f.expr==='happy',focused=f.expr==='focused',wide=f.expr==='surprised',sad=f.expr==='sad';
     const at=(x,z,lift=.16)=>[x,faceY(x,z)+lift,z];
     g.post(0,0,17,11,3.92,tone(skin,.93),SOFT);
+    if(suit==='ghost'){sheet(g,f);return}
     sculpt(g,skin,happy,a.facialHair,a.facialHairColor||hair);
     for(let sign of [-1,1]){
         const x=4.32*sign;
@@ -345,30 +457,36 @@ function head(g,f){
         g.ball(11.17*sign,1.28,32.4,.77,.37,1.45,tone(skin,.81),SOFT,8,.11*sign);
         if(happy||f.closed||f.expr==='sleepy'){
             const mid=at(x,happy?34.13:33.22);
-            for(let s of [-1,1])g.rod(mid,at(x+s*1.53,happy?33.31:33.57),.38,eyes,SOFT,.24,7);
+            for(let s of [-1,1])g.rod(mid,at(x+s*(happy?1.85:1.6),happy?33.05:33.57),happy?.52:.42,eyes,SOFT,.32,7);
         }else{
-            const h=focused?1.12:wide?1.89:1.58,z=33.77+(f.expr==='stuck'?.44:0);
+            const h=focused?1.12:wide?1.89:1.58,z=33.77+(f.expr==='stuck'?.44:f.expr==='waiting'?.62:0);
             g.ball(x,faceY(x,z)+.08,z,1.19,.54,h,eyes,GLAZE,14,0,-.23*sign);
             g.ball(x+.25,faceY(x,z)+.57,z+h*.4,.34,.19,.36,'#fff',LIGHT,8);
             if(a.lashes)g.rod(at(x+sign*.42,z+h*.73,.32),at(x+sign*1.8,z+h*.97),.28,eyes,SOFT,.09,6);
         }
         const brow=a.eyebrowStyle,weight=brow==='thin'||brow==='arched'?.255:.41;
-        const rise=wide?.8:focused?-.42:f.expr==='stuck'?.48*sign:0;
+        const rise=wide?.8:focused?-.42:f.expr==='stuck'?.48*sign:f.expr==='waiting'?.95:0;
         const slant=(focused||f.expr==='angry')?.74:sad?-.72:brow==='angular'?.5:.16;
         const peak=at(x+sign*.36,36.98+rise+(brow==='arched'?.45:0));
         g.rod(at(x-sign*1.89,36.67+rise-slant),peak,weight,shade,SOFT,weight*.95,8);
         g.rod(peak,at(x+sign*1.94,36.59+rise+slant*.46),weight,shade,SOFT,.12,8);
         if(a.glasses&&a.glasses!=='none'){
             const c=a.glassesColor||INK;
-            const pt=j=>[x+3.48*Math.cos(j*TAU/16),11.15-sign*.83*Math.cos(j*TAU/16),33.79+2.83*Math.sin(j*TAU/16)];
+            const boxy=a.glasses!=='round',bend=v=>boxy?Math.sign(v)*Math.pow(Math.abs(v),.45):v;
+            const pt=j=>{const u=bend(Math.cos(j*TAU/16)),v=bend(Math.sin(j*TAU/16));return [x+3.48*u,11.15-sign*.83*u,33.79+(boxy?2.5:2.83)*v]};
+            if(a.glasses==='sunglasses')for(const dx of [-1.2,0,1.2])g.ball(x+dx,10.95-sign*.24*dx,33.79,2.35,.62,2.45,'#171b21',GLAZE,14,0,-.23*sign);
             for(let j=0;j<16;j++)g.rod(pt(j),pt(j+1),.33,c,METAL,.33,5);
             g.rod([0,11.86,34.1],[sign*1.06,11.94,34.13],.34,c);
             g.rod([sign*7.76,10.3,34.1],[sign*10.78,1,34.41],.35,c,METAL);
         }
     }
     const lip=a.lipColor||'#723f36',mouth=f.mouth;
-    if(mouth==='open'||mouth==='talk'||mouth==='half'||mouth==='laugh'||(!mouth&&wide)){
-        g.ball(0,faceY(0,29.31)+.09,29.31,mouth==='laugh'?2.26:1.19,.38,mouth==='half'?.52:1.12,lip,SOFT,12);
+    if(happy&&!mouth){
+        // an open smile, flat on top
+        g.ball(0,faceY(0,28.8)+.06,28.85,2.35,.4,1.15,lip,SOFT,14);
+        g.rod(at(-2.3,29.55,.3),at(2.3,29.55,.3),.42,'#fff6ee',SOFT,.42,7);
+    }else if(mouth==='open'||mouth==='talk'||mouth==='half'||mouth==='laugh'||(!mouth&&wide)){
+        g.ball(0,faceY(0,29.31)+.09,29.31,mouth==='laugh'?2.26:1.5,.38,mouth==='half'?.62:1.38,lip,SOFT,12);
     }else{
         const flat=focused||mouth==='closed'||mouth==='talkShut',smile=happy||mouth==='smile';
         const slope=flat?0:sad?-.71:smile?.89:.53;
@@ -381,11 +499,11 @@ function head(g,f){
     if(a.facialHair&&a.facialHair!=='none'){
         const c=a.facialHairColor||hair;
         if(a.facialHair!=='stubble')for(let s of [-1,1]){
-            g.rod(at(s*.04,30.62,.32),at(s*1.86,30.55,.23),.49,c,SOFT,.55,9);
-            g.rod(at(s*1.86,30.55,.23),at(s*3.23,30.03,.2),.55,c,SOFT,.23,9);
+            g.rod(at(s*.04,30.72,.42),at(s*2.1,30.6,.33),.74,c,SOFT,.82,9);
+            g.rod(at(s*2.1,30.6,.33),at(s*4.1,29.9,.24),.82,c,SOFT,.3,9);
         }
     }
-    if(style!=='bald'){
+    if(style!=='bald'&&!HOODED.has(suit)){
         const long=/long|wavy|locs|braids/.test(style),close=/buzz|fade/.test(style);
         if(style!=='mohawk'||tucked){
             g.ball(0,-2.42,close?38:37.8,11.93,10.45,tucked?6.6:close?7.53:9.19,hair,SOFT,20);
@@ -424,14 +542,7 @@ function head(g,f){
         if(style==='ponytail')g.ball(0,-13.2,34.9,5.2,5.7,11.62,hair,SOFT,14,.32,PI/2);
         if(style==='pigtails')for(let s of [-1,1])g.ball(12*s,-6,31,4,4.5,8.9,hair,SOFT,12,-s*.29);
     }
-    if(hat&&hat!=='none'){
-        let c=a.headwearColor||'#407095';
-        g.ball(0,0,42,13.6,13.25,7.68,c,SOFT,20);
-        if(hat==='cap')g.ball(0,10,41.1,11,8.4,.85,c);
-        if(/witch|sunhat|hardhat/.test(hat))g.post(0,0,40.7,1.1,16.45,c,SOFT,16.45,24);
-        if(hat==='witch'||hat==='santa')g.post(0,0,44,14,10,c,SOFT,.85);
-        if(hat==='beanie')g.ball(0,0,50,2.8,2.8,2.8,CREAM);
-    }
+    if(hat&&hat!=='none')headwear(g,hat,a.headwearColor||(hat==='headset'?'#37474f':'#888888'),style);
 }
 // A continuous shirt with sloping shoulder seams. The yoke belongs to the
 // torso so seated, walking and dancing arms share the same attachment.
@@ -490,12 +601,46 @@ function torso(g,f){
         const topButton=16.5+z;
         for(let i=0;i<3;i++)g.ball(0,5.54+i*.12,14.6+i*(topButton-14.6)/2,.41,.36,.41,BRASS,METAL,6);
     }
-    if(a.shirtStyle==='hoodie')g.ball(0,-4.5,20.54+z,w-.95,3.72,2.39,f.tc.shade);
-    if(a.neckwear&&a.neckwear!=='none'){
+    const suit=a.costume&&a.costume!=='none'?a.costume:null,accent=f.tc.acc||f.tc.shade;
+    // a band round the body: the shirt's own contour, a little wider
+    const body=[[hem,w-2.06,4.8],[hem+.9,w-1.16,5.44],[16.4,w-1.36,5.56],[17.3+z,w-.74,5.83],[19.85+z,w-.02,5.76]];
+    const around=h=>{let i=1;while(i<body.length-1&&body[i][0]<h)i++;const p=body[i-1],q=body[i],t=Math.max(0,Math.min(1,(h-p[0])/(q[0]-p[0])));return [p[1]+(q[1]-p[1])*t,p[2]+(q[2]-p[2])*t]};
+    const band=(lo,hi,color,grow=.28)=>cloth(g,color,[lo,hi].map(h=>{const [bw,bd]=around(h);return [h,bw+grow,bd+grow]}),20);
+    if(suit==='santa'){
+        band(hem+.2,hem+1.9,FUR,.55);band(15.1,17.3,INK,.42);
+        g.box(-1.9,5.5,14.8,3.8,1,2.8,GOLD,.5,METAL);g.box(-1,6.3,15.5,2,.3,1.4,INK,.2);
+        g.box(-1.2,5.35,17.6,2.4,.85,7.2,FUR,.5);
+    }else if(suit==='astronaut'){
+        band(hem+.3,hem+1.7,'#90a4ae',.5);
+        g.box(-4.4,5.1,15.8,8.8,1.5,5.6,'#cfd8dc',.6);g.box(-3.5,6.45,18.2,4,.3,2.2,'#1565c0',.2,LIGHT);
+        for(const [x,c] of [[1.5,JEWEL],[3.2,'#43a047']])g.ball(x,6.6,19.3,.65,.4,.65,c,LIGHT,8);
+        g.box(-3.5,6.45,16.6,7,.25,.8,'#90a4ae',.1);
+    }else if(suit==='dino'){
+        g.ball(0,2.1,18.4,6.3,4.4,6.4,'#c5e1a5',SOFT,16);
+        for(let i=0;i<3;i++)g.box(-3.6,6.25-Math.abs(i-1)*.45,15.6+i*2.5,7.2,.3,.4,'#9ccc65',.1);
+        g.rod([0,-4,14.4],[0,-10.4,10.4],3.1,f.tc.torso,SOFT,1.5,12);g.rod([0,-10.4,10.4],[2.6,-14,11.8],1.5,f.tc.torso,SOFT,.4,10);
+    }else if(!suit&&a.shirtStyle==='sweater'){
+        band(hem+.05,hem+1.7,accent,.35);band(16,17,accent,.12);band(18.6,19.6,accent,.12);
+        g.post(0,0,21.2+z,1.9,5,accent,SOFT,4.5,18);
+    }else if(!suit&&a.shirtStyle==='hoodie'){
+        g.ball(0,-4.7,21+z,w-.7,4.3,3.1,accent);band(hem+.05,hem+1.5,accent,.3);
+        g.box(-4.4,5.15,13.6,8.8,1,3.7,accent,.6);
+        for(const s of [-1,1]){g.rod([s*1.7,4.9,21+z],[s*1.95,6.2,16.6+z],.36,FUR,SOFT,.36,7);g.ball(s*1.95,6.25,16.4+z,.55,.45,.65,FUR,SOFT,7)}
+    }
+    if(!suit&&a.neckwear&&a.neckwear!=='none'){
         const tie=a.neckwearColor||'#ce5254';
-        g.ball(0,5.15,20.31+z,1.55,1.07,1.56,tie);
-        if(a.neckwear==='bowtie')for(let s of [-1,1])g.ball(2.25*s,5.21,20.31+z,1.84,.95,1.85,tie);
-        else g.rod([0,5.87,19.78+z],[0,5.86,14.4],.81,tie,SOFT,1.38);
+        if(a.neckwear==='necklace'){
+            chain(g,along(12,t=>[5*Math.cos(t*PI),3.2+3*Math.sin(t*PI),21.4+z-4.6*Math.sin(t*PI)]),.4,tie,METAL);
+            g.ball(0,6.5,16.1+z,1.1,.7,1.3,tie,METAL,10);
+        }else if(a.neckwear==='scarf'){
+            const fold=tone(tie,.84);
+            hoop(g,0,.5,21.3+z,5.6,5.1,1.75,tie,SOFT,18);hoop(g,0,.6,19.9+z,6,5.5,1.3,fold,SOFT,18);
+            g.rod([3,5.9,20+z],[3.7,6.7,13.2],1.65,tie,SOFT,1.95,12);g.box(1.9,6.1,12.2,3.7,1.5,1.2,fold,.3);
+        }else{
+            g.ball(0,5.15,20.31+z,1.55,1.07,1.56,tie);
+            if(a.neckwear==='bowtie')for(let s of [-1,1])g.ball(2.4*s,5.4,20.2+z,2.1,1.05,2,tie);
+            else g.rod([0,5.87,19.78+z],[0,5.86,14.4],.81,tie,SOFT,1.38);
+        }
     }
 }
 function arms(g,f,k){
@@ -629,7 +774,7 @@ function lamp(g,x,y,z,off){
 }
 function shelf(g,f){
     const palette=['#538984','#8e4533','#295264','#c0825c','#cf9d48','#683e46','#e0caa6'];
-    g.box(0,58,0,50,2,53,DARK,1,WOOD);
+    g.box(.9,58.8,.7,48.2,1.4,51.6,DARK,.4,WOOD);
     for(let x of [0,47])g.box(x,58,0,3,16,54,OAK,1,WOOD);
     for(let k=0;k<4;k++)g.box(0,57.5,1+17*k,50,17,2,OAK,1,WOOD);
     for(let i=0;i<3;i++)for(let j=0;j<10;j++){
@@ -668,9 +813,12 @@ function fixture(g,f,k){
     case 'interactiveWindow':case 'window':{
         let h=f.type==='window'?40:44;
         g.box(-3,0,-h-3,42,3,h+6,'#eeeeea',1.38);
-        g.box(0,2.82,-h,36,1.1,h,'#ceeaff',.52,GLASS);
-        g.box(17,3.8,-h,2,1.4,h,CREAM,.66);
-        g.box(0,3.8,-h/2,36,1.4,1.64,CREAM,.6);
+        // (glass and bars on both sides: a window is seen from outside as well)
+        for(let [glass,bar] of [[2.82,3.8],[-.9,-1.6]]){
+            g.box(0,glass,-h,36,1.1,h,'#ceeaff',.52,GLASS);
+            g.box(17,bar,-h,2,1.4,h,CREAM,.66);
+            g.box(0,bar+.05,-h/2,36,1.3,1.64,CREAM,.6);
+        }
         g.box(-4,0,-h-4,44,7,2.4,CREAM,1.15);break}
     case 'trashCan':{
         g.post(0,8,0,12,5.9,STEEL,METAL,7.4);
@@ -700,14 +848,14 @@ function fixture(g,f,k){
         break;
     case 'kitchenCounter':
         g.box(1,4,0,70,21,22,'#c8b9aa',.65);
-        g.box(0,4,22,72,25,3,'#eee2d5',1.45,GLAZE);g.box(0,4,25,72,3,6,CREAM,.74);
+        g.box(0,4,22,72,25,3,'#eee2d5',1.45,GLAZE);g.box(0,4.1,24.4,72,3,6.6,CREAM,.74);
         for(let x of [1,24.4,47.8]){
             g.box(x,24,2,22.7,3,19,'#e0cfbd',.82);
             g.box(x+6.3,27,17,10,1.2,1.25,BRASS,.53,METAL);
         }break;
     case 'coffeeMaker':
         g.box(0,-17,0,23,16,2.62,INK,1);
-        g.box(0,-17,1,23,7,21,STEEL,2,METAL);
+        g.box(.9,-16.3,1,21.2,6.2,20,STEEL,2,METAL);
         g.box(0,-17,13,23,16,9,INK,3,GLAZE);
         g.post(10,-6,10,5,2.18,STEEL,METAL);
         for(let x of [5,10,15])g.ball(x,-1.15,18,1,.36,1,x===10?'#64e1ab':BRASS,LIGHT,8);
@@ -783,11 +931,11 @@ function dial(g,f){
         for(let [x,b] of [[-17,46],[17,46],[0,32]])g.rod([x,b,1],[0,38,26],1.2,STEEL,METAL);
         g.post(0,38,24,20,1.8,STEEL,METAL);
         g.box(-17,39,25,34,4,34,DARK,1.65,WOOD);
-        [15,13,11,8,6,3,1.5].forEach((r,i)=>disk(r,i*.34,[INK,'#ac3943',CREAM,INK,CREAM,'#326d59','#b34544'][i]));
+        [15,13,11,8,6,3,1.5].forEach((r,i)=>disk(r,.38+i*.34,[INK,'#ac3943',CREAM,INK,CREAM,'#326d59','#b34544'][i]));
         const marks=[[8,6,'#3b94e7'],[-8,-7,'#e45143'],[-5,5],[6,-3],[0,0]];
         for(let i=0;i<Math.min(5,2+(f.state||0));i++){
             const [x,dz,c='#ffb42c']=marks[i],end=[x+.6,y+7,z+dz+1];
-            g.rod([x,y+.15,z+dz],end,.37,STEEL,METAL,.37,7);
+            g.rod([x,y+.5,z+dz],end,.37,STEEL,METAL,.37,7);
             g.rod(end,[x+.82,y+9,z+dz+1.4],.6,c,SOFT,1.65,6);
         }
     }else{
@@ -839,62 +987,279 @@ function deskItem(g,id){
 }
 // Use the actual editor drawings' plans: screen heights, dimensions, shelf
 // positions and standing keyboard height need to agree with the shared rig.
+// ---- What stands on the workstations. A thing on a top reaches a little into it, and no two faces share a plane: the
+// graphics card could not tell which one is in front, and they would flicker.
+const BOOKS=['#a33f3a','#2f6f9c','#c99a34','#4c8a57','#74509b','#d9cdb8','#b5652f','#37474f'], PAPER='#fbf6ea', GREEN='#5fd07a';
+const GEAR={
+    pole(g,b){g.box(b.x,b.y,b.z,b.w,b.d,b.h,b.metal,.7,METAL)},
+    tower(g,b){
+        g.box(b.x,b.y,.3,b.w,b.d,b.h-.6,INK,1.1,GLAZE);
+        g.box(b.x+1.5,b.y+b.d-.2,2,1,.5,b.h-5,b.trim,.2,LIGHT);
+        for(let i=0;i<4;i++)g.box(b.x+4,b.y+b.d-.2,3+i*2.2,b.w-5.5,.4,.8,STEEL,.1);
+    },
+    duck(g,b){
+        g.ball(b.cx,b.cy,b.z+1.3,2.1,1.6,1.5,'#ffd24a',GLAZE);g.ball(b.cx-.9,b.cy+.5,b.z+3.5,1.25,1.2,1.2,'#ffd24a',GLAZE,10);
+        g.rod([b.cx-1.2,b.cy+1.4,b.z+3.4],[b.cx-1.5,b.cy+2.6,b.z+3.3],.55,'#ef8a2b',SOFT,.3,6);
+    },
+    bull(g,b){
+        for(let i of [-1.4,1.4])for(let j of [-.8,.8])g.post(b.cx+i,b.cy+j,b.z-.2,2.2,.45,b.trim,METAL,.6,6);
+        g.ball(b.cx,b.cy,b.z+3,2.7,1.7,1.6,b.trim,METAL);g.ball(b.cx-2.6,b.cy,b.z+3.7,1.3,1.1,1.1,b.trim,METAL,8);
+        for(let j of [-1,1])g.rod([b.cx-2.7,b.cy+j*.7,b.z+4.4],[b.cx-3.4,b.cy+j*1.9,b.z+5.4],.35,CREAM,GLAZE,.1,5);
+    },
+    phone(g,b){
+        g.box(b.x,b.y,b.z-.2,b.w,b.d,2.4,INK,.9,GLAZE);g.box(b.x+.6,b.y+.7,b.z+1.9,2.6,b.d-1.4,2,'#3a444d',.9);
+        g.box(b.x+4.2,b.y+.9,b.z+2.1,5.6,2.2,.35,b.trim,.1,LIGHT);
+        for(let i=0;i<9;i++)g.box(b.x+4.3+(i%3)*1.9,b.y+3.7+Math.floor(i/3)*1.3,b.z+2.1,1.3,.8,.4,'#aeb9c0',.1);
+    },
+    pens(g,b){
+        g.post(b.cx,b.cy,b.z-.2,6.2,2.2,INK,GLAZE,2.4);
+        ['#e2554a','#3b86c6','#f0b63a'].forEach((c,i)=>g.rod([b.cx,b.cy,b.z+3],[b.cx-1.5+i*1.5,b.cy-.6+i%2,b.z+10],.5,c,GLAZE,.3,6));
+    },
+    ring(g,b){
+        const r=b.w*.42,c=b.z+b.h-r-1;
+        g.post(b.cx,b.cy,b.z-.2,1.2,3.2,INK,METAL);g.post(b.cx,b.cy,b.z,c-r-b.z,.62,INK,METAL);
+        for(let i=0;i<24;i++){const at=k=>[b.cx+r*Math.sin(k*TAU/24),b.cy,c+r*Math.cos(k*TAU/24)];g.rod(at(i),at(i+1),1,'#fff4df',LIGHT,1,6)}
+    },
+    cam(g,b){g.box(b.x,b.y,b.z-.3,b.w,b.d,3.4,INK,1);g.rod([b.cx,b.y+b.d-.2,b.z+1.5],[b.cx,b.y+b.d+.8,b.z+1.5],1.1,'#4c6a86',GLAZE)},
+    micpost(g,b){g.post(b.cx,b.cy,b.z-.2,1.2,2.4,INK,METAL);g.post(b.cx,b.cy,b.z,b.h,.75,INK,METAL)},
+    mic(g,b){
+        const x=b.x+3,top=b.z+b.h;
+        g.rod([b.x+b.w-1,b.cy,top],[x,b.cy,top-3.4],.7,INK,METAL);g.post(x,b.cy,b.z+1.2,b.h-4.4,1.75,'#2c343c',METAL);
+        g.ball(x,b.cy,b.z+1.4,1.9,1.9,1.7,'#59646d',METAL,10);g.post(x,b.cy,b.z+4.6,.9,1.95,b.trim,LIGHT);
+    },
+    deck(g,b){
+        g.box(b.x,b.y,b.z-.2,b.w,b.d,b.h,INK,.9);
+        for(let i=0;i<8;i++)g.box(b.x+1.1+(i%4)*2.55,b.y+1.2+Math.floor(i/4)*3,b.z+b.h-.4,2,2.3,.6,['#ff5d8f','#42c6ff','#ffd24a',GREEN][(i*3+(i>>2))%4],.2,LIGHT);
+    },
+    crt(g,b){
+        g.box(b.x+4,b.y,b.z-.2,b.w-8,b.d+2,3,BEIGE,1);
+        g.box(b.x+1.5,b.y,b.z+3,b.w-3,b.d,b.h-5,BEIGE,2);
+        g.box(b.x+4.4,b.y+b.d-.3,b.z+6.8,b.w-8.8,.7,b.h-12,'#37413f',.4);
+        g.box(b.x+5.4,b.y+b.d+.2,b.z+7.8,b.w-10.8,.45,b.h-14,'#283855',.3,DISPLAY);
+        g.box(b.x+b.w-6.5,b.y+b.d-.2,b.z+4.3,2,.5,.7,GREEN,.1,LIGHT);
+    },
+    crtBack(g,b){g.box(b.x+1,b.y,b.z,b.w-2,b.d+1,b.h-2,BEIGE,2.2);for(let i=0;i<4;i++)g.box(b.x+4,b.y-.2,b.z+5+i*2.6,b.w-8,.5,.8,'#a89c80',.1)},
+    printer(g,b){g.box(b.x,b.y,b.z-.2,b.w,b.d,b.h,BEIGE,1);g.box(b.x+2,b.y+b.d-.2,b.z+1.6,b.w-4,.4,1.5,'#57514a',.1)},
+    paper(g,b){g.rod([b.x,b.cy,b.z+.2],[b.x+b.w,b.cy,b.z+.2],.8,INK,0,.8,8);g.box(b.x+.6,b.cy-.3,b.z,b.w-1.2,.35,b.h-1,PAPER,.1)},
+    floppies(g,b){['#3a4d74','#8b3f3c','#3f6d4f'].forEach((c,i)=>g.box(b.x+i*.4,b.y+(i%2)*.5,b.z-.1+i,b.w-1,b.d-1,.85,c,.2))},
+    cube(g,b){
+        g.box(b.x,b.y,b.z-.1,4,4,4.1,INK,.3);
+        for(let i=0;i<4;i++){
+            const u=.35+(i%2)*1.75,v=.35+(i>>1)*1.75,c=['#e2554a','#ffd24a','#3b86c6',GREEN];
+            g.box(b.x+u,b.y+v,b.z+3.9,1.5,1.5,.25,c[i],.1);g.box(b.x+u,b.y+3.9,b.z+v,1.5,.25,1.5,c[(i+1)%4],.1);g.box(b.x-.15,b.y+u,b.z+v,.25,1.5,1.5,c[(i+2)%4],.1);
+        }
+    },
+    pegboard(g,b){
+        g.box(b.x,b.y,b.z-.2,b.w,b.d-1,b.h,'#d2a873',.6,WOOD);
+        const f=b.y+b.d-1.2,t=(x,z,w,h,c,m)=>g.box(b.x+x,f,b.z+z,w,1.1,h,c,.3,m);
+        t(3,20,1.4,9,'#b5652f');t(1.4,28,4.6,2.6,STEEL,METAL);t(8.6,18,1.3,11,'#d8443c');t(12,20,1.3,9,'#3b86c6');t(15.4,19,1.3,10,'#f0b63a');
+        t(18.8,17,2.4,6,STEEL,METAL);t(18.2,22.6,3.6,5.4,STEEL,METAL);t(2,13.6,20,1,'#8a6440',WOOD);
+        ['#d8443c','#f0b63a','#3b86c6',GREEN,CREAM].forEach((c,i)=>t(2.6+i*3.9,14.5,2.8,2.8,c));
+    },
+    station(g,b){g.box(b.x,b.y,b.z-.2,b.w,b.d,b.h,INK,.8);g.box(b.x+1.4,b.y+b.d-.2,b.z+1.3,4.6,.4,1.6,'#ff6a5a',.1,LIGHT)},
+    iron(g,b){g.post(b.cx,b.cy,b.z-.3,1.4,1.3,STEEL,METAL);g.rod([b.cx,b.cy,b.z+.4],[b.cx+1.2,b.cy-1.4,b.z+4.6],.62,'#2f80c2',SOFT,.8,7);g.rod([b.cx+1.2,b.cy-1.4,b.z+4.4],[b.cx+2,b.cy-2.4,b.z+7.4],.3,BRASS,METAL,.12,6)},
+    hands(g,b){
+        g.box(b.x,b.y,b.z-.2,b.w,b.d,1.2,INK,.5);
+        for(let s of [-1,1]){g.rod([b.cx,b.cy,b.z+.8],[b.cx+s*2.8,b.cy,b.z+5.4],.4,STEEL,METAL,.4,6);g.ball(b.cx+s*2.8,b.cy,b.z+5.6,.8,.8,.8,BRASS,METAL,7)}
+        g.rod([b.cx,b.cy,b.z+.8],[b.cx,b.cy,b.z+6.4],.35,STEEL,METAL,.35,6);g.rod([b.cx,b.cy-.3,b.z+7.8],[b.cx,b.cy+.3,b.z+7.8],1.8,'#cfeaf0',GLAZE,1.8,14);
+    },
+    drawers(g,b){
+        g.box(b.x,b.y,b.z-.2,b.w,b.d,b.h,'#efbb38',.7);
+        for(let i=0;i<12;i++){const x=b.x+.9+(i%3)*3.85,z=b.z+.9+Math.floor(i/3)*3.2;g.box(x,b.y+b.d-.3,z,3.4,.7,2.7,i%4===1?'#e2554a':PAPER,.2);g.box(x+1.2,b.y+b.d+.3,z+1.1,1,.4,.5,STEEL,.1)}
+    },
+    bin(g,b,c){g.box(b.x,b.y,b.z,b.w,b.d,b.h-.4,c,.9);g.box(b.x+1.2,b.y+1.2,b.z+b.h-.8,b.w-2.4,b.d-2.4,.7,tone(c,.55),.3);g.box(b.cx-2,b.y+b.d-.2,b.z+3.2,4,.6,1.2,PAPER,.2)},
+    binL(g,b){GEAR.bin(g,b,'#efbb38')}, binR(g,b){GEAR.bin(g,b,'#3b86c6')},
+    catbed(g,b){g.box(b.x,b.y,b.z-.2,b.w,b.d,2.6,'#b49ad6',2.6,SOFT);g.box(b.x+1.7,b.y+1.7,b.z+1.4,b.w-3.4,b.d-3.4,1.4,'#e7dcf5',2,SOFT)},
+    cat(g,b){
+        const c='#e8994a',d='#c97a30',z=b.z-.4;
+        g.ball(b.cx+1,b.cy,z+1.7,4.4,3,2.4,c,SOFT,14);g.ball(b.cx-3.5,b.cy+1.3,z+2.4,2.2,2.1,1.9,c,SOFT,12);
+        for(let s of [-1,1])g.post(b.cx-3.5+s*1.2,b.cy+1.2,z+3.6,1.7,.85,d,SOFT,.08,6);
+        g.rod([b.cx+5,b.cy+.6,z+1],[b.cx+3,b.cy+3.4,z+.9],.75,d,SOFT,.75,7);g.rod([b.cx+3,b.cy+3.4,z+.9],[b.cx-.8,b.cy+3.7,z+.9],.75,c,SOFT,.5,7);
+        for(let i=0;i<3;i++)g.ball(b.cx-.6+i*1.7,b.cy,z+3.7-i*.12,.4,1.7,.55,d,SOFT,7);
+    },
+    pad(g,b){
+        g.box(b.x,b.y,.2,b.w,b.d,b.h+.6,INK,1.4);g.box(b.x+3.4,b.y+1.6,1.6,b.w-6.8,b.d-3.2,b.h-.2,'#2d363f',.7);
+        for(let i=0;i<8;i++)g.box(b.x+4.4,b.y+3.6+i*4,b.h+1.2,b.w-8.8,.5,.3,'#46525d',.1);
+        for(let x of [b.x+1.1,b.x+b.w-2.3])g.box(x,b.y+2,b.h+.6,1.2,b.d-4,.5,b.trim,.2,LIGHT);
+    },
+    cabinet(g,b){
+        g.box(b.x,b.y,0,b.w,b.d,b.h+.4,b.body,1,WOOD);
+        for(let row=0;row<2;row++){
+            const z=2+row*11.6;g.box(b.x+2,b.y-.25,z,b.w-4,.5,10.6,tone(b.body,.55),.2,WOOD);g.box(b.x+1.4,b.y-1.1,z-.8,b.w-2.8,1.4,1,b.light,.2,WOOD);
+            for(let i=0,x=b.x+2.8;x<b.x+b.w-5;i++){const w=2+(i*7+row*3)%3*.7;g.box(x,b.y-.95,z+.3,w-.25,1.1,6.6+(i*5+row)%4*.8,BOOKS[(i*3+row*2)%8],.2);x+=w}
+        }
+    },
+    rail(g,b){g.rod([b.x,b.cy,b.z+4],[b.x+b.w,b.cy,b.z+4],1,BRASS,METAL);for(let x of [b.x+3,b.x+b.w-3])g.post(x,b.cy,0,4,.8,BRASS,METAL)},
+    globe(g,b){
+        const c=b.z+10,r=5.2;
+        g.post(b.cx,b.cy,b.z-.2,1.2,3.4,BRASS,METAL,3);g.post(b.cx,b.cy,b.z+.8,c-r-b.z,.8,BRASS,METAL);g.ball(b.cx,b.cy,c,r,r,r,'#3d7f93',GLAZE,20);
+        [[.6,.7,.35],[-.7,.55,.45],[-.2,.8,-.55],[.8,-.5,.2],[-.75,-.6,-.1],[.1,-.85,.5]].forEach((v,i)=>{const n=unit(v),k=r-1.25;g.ball(b.cx+n[0]*k,b.cy+n[1]*k,c+n[2]*k,1.95,1.95,1.6+i%2*.3,i%2?'#d9b56a':'#6fa35b',GLAZE,9)});
+        for(let i=0;i<14;i++){const at=k=>[b.cx+(r+.9)*Math.sin(k*PI/14),b.cy,c-(r+.9)*Math.cos(k*PI/14)];g.rod(at(i),at(i+1),.42,BRASS,METAL,.42,6)}
+    },
+    decanter(g,b){
+        g.box(b.cx-6,b.cy-3,b.z-.2,12,7,.7,BRASS,1.6,METAL);
+        g.post(b.cx-2,b.cy,b.z+.3,5.2,2.5,'#b9671d',GLAZE,2.1);g.post(b.cx-2,b.cy,b.z+5.3,3,1,'#eadcc0',GLAZE);g.ball(b.cx-2,b.cy,b.z+9.2,1.3,1.3,1.4,'#eadcc0',GLAZE,9);
+        for(let [x,y] of [[2.4,2],[3.6,-1]]){g.post(b.cx+x,b.cy+y,b.z+.3,1.5,1.2,'#c98235',GLAZE);g.post(b.cx+x,b.cy+y,b.z+1.7,1.9,1.25,'#e6eff0',GLAZE,1.35)}
+    },
+    orchid(g,b){
+        g.post(b.cx,b.cy,b.z-.2,6,2.5,PAPER,GLAZE,3.1);for(let s of [-1,1])g.ball(b.cx+s*2.8,b.cy,b.z+6.6,3.4,1.2,.7,'#4a8a4d',SOFT,8,s*.35);
+        const at=t=>[b.cx+5.5*t*t,b.cy+1.2*t,b.z+6+13*Math.sin(t*1.9)];for(let i=0;i<8;i++)g.rod(at(i/8),at((i+1)/8),.34,'#5c8f4c',SOFT,.3,5);
+        for(let i=0;i<4;i++){const p=at(.58+i*.14);g.ball(p[0],p[1]+.9,p[2],1.7,.7,1.5,i%2?'#f3d6e6':'#fff7fb',SOFT,8);g.ball(p[0],p[1]+1.6,p[2],.5,.4,.5,'#d2589a',SOFT,6)}
+    },
+    bonsai(g,b){
+        g.box(b.cx-5,b.cy-3,b.z-.2,10,6.4,2.6,'#5d6f78',1,GLAZE);g.box(b.cx-4.2,b.cy-2.2,b.z+2,8.4,4.8,.8,'#4b382b',.5);
+        g.rod([b.cx,b.cy,b.z+2],[b.cx+1.6,b.cy,b.z+8],1.25,'#7a5236',WOOD,.9,8);g.rod([b.cx+1.6,b.cy,b.z+8],[b.cx-1.4,b.cy,b.z+13],.9,'#7a5236',WOOD,.6,8);g.rod([b.cx+1.4,b.cy,b.z+8],[b.cx+5,b.cy+.6,b.z+10.5],.6,'#7a5236',WOOD,.4,7);
+        for(let [x,y,z,r] of [[-2,0,15,4.8],[5.4,.6,11.8,3.3],[-4.6,.8,11,2.9],[1.2,-.4,17.6,3.3]])g.ball(b.cx+x,b.cy+y,b.z+z,r,r*.85,r*.6,z>14?'#5c9d4c':'#4a8a45',SOFT,12);
+    },
+    sculpture(g,b){[[3.6,2.5,2.3],[2.7,2,6.4],[1.8,1.5,9.7]].forEach(([r,h,z],i)=>g.ball(b.cx+(i===1?.5:0),b.cy,b.z+z,r,r*.8,h,['#8d979d','#b4bcc0','#d5dadd'][i],GLAZE,14))},
+    teapot(g,b){
+        const c='#5a4636';g.ball(b.cx,b.cy,b.z+2.7,3.3,3,2.8,c,GLAZE,16);g.post(b.cx,b.cy,b.z+5,.8,1.5,tone(c,1.2),GLAZE,1.2);g.ball(b.cx,b.cy,b.z+6.3,.6,.6,.6,BRASS,METAL,7);
+        g.rod([b.cx+2.4,b.cy,b.z+2.6],[b.cx+5,b.cy,b.z+4.8],.85,c,GLAZE,.45,8);
+        for(let i=0;i<6;i++){const at=k=>[b.cx-2.6-2*Math.sin(k*PI/6),b.cy,b.z+3+1.9*Math.cos(k*PI/6)];g.rod(at(i),at(i+1),.4,c,GLAZE,.4,6)}
+        g.post(b.cx+7,b.cy+4,b.z-.2,2.3,1.2,PAPER,GLAZE,1.6);
+    },
+    tray(g,b){
+        g.box(b.x,b.y,b.z-.2,b.w,b.d,b.h-.4,'#8a6440',.8,WOOD);g.box(b.x+1.4,b.y+1.4,b.z+.6,b.w-2.8,b.d-2.8,b.h-.8,'#f0e5cd',.4);
+        for(let i=0;i<5;i++)g.box(b.x+3,b.y+3+i*2.7,b.z+b.h-.4,b.w-6,.5,.35,'#cdbd98',.1);
+        for(let [x,y,r] of [[8,6,2.3],[12,9,1.5],[22,11,1.8]])g.ball(b.x+x,b.y+y,b.z+b.h+.2,r,r*.8,r*.7,'#83888a',SOFT,10);
+    },
+    incense(g,b){g.post(b.cx,b.cy,b.z+1.2,1.6,1.3,'#5d6f78',GLAZE,1);g.rod([b.cx,b.cy,b.z+2],[b.cx+1.4,b.cy,b.z+b.h-.5],.25,'#7a5236',0,.25,5);g.ball(b.cx+1.4,b.cy,b.z+b.h-.4,.42,.42,.5,'#ff8a4a',LIGHT,6)},
+    bridge(g,b){
+        const n=16,s=b.w/n;
+        g.box(b.x,b.y,b.z-.2,b.w,b.d,b.h,INK,1);g.box(b.x,b.y+b.d-1,b.z-.2,b.w,17,2.6,'#1d232a',1);
+        for(let i=0;i<n;i++){
+            const x=b.x+s*(i+.5),f=b.y+b.d;
+            for(let k=0;k<5;k++)g.box(x-1.1,f-.2,b.z+2.8+k*1.15,2.2,.4,.8,k<1+(i*7)%5?(k>3?'#ff6a5a':k>2?'#ffc24a':GREEN):'#2c353d',.1,k<1+(i*7)%5?LIGHT:0);
+            g.post(x,f+2,b.z+2.2,1.1,.85,['#e2554a','#3b86c6','#f0b63a',CREAM][i%4],GLAZE,.7,8);
+            g.box(x-.3,f+4.4,b.z+2.3,.6,9.6,.25,'#05080b',.1);g.box(x-1.1,f+5+(i*5)%7,b.z+2.4,2.2,1.8,1.1,i%5===2?'#e2554a':PAPER,.3);
+        }
+    },
+    board(g,b){
+        const x=b.x+2,y=b.y+5.4,z=b.z+b.h-.2,w=b.w-4,d=b.d-7.4,l=(u,v,a,c)=>g.box(x+u,y+v,z+.2,a,c,.25,'#e8f2ff',.05);
+        g.box(b.x,b.y,b.z-.2,b.w,b.d,b.h,PAPER,.9);g.box(x,y,z,w,d,.4,'#2f6fc4',.1);
+        l(2,2,w-4,.5);l(2,d-2.5,w-4,.5);l(2,2,.5,d-4);l(w-2.5,2,.5,d-4);l(13,2,.5,6);l(13,7.6,8,.5);l(24,5.4,.5,d-8);
+    },
+    riser(g,b){g.box(b.x,b.y,b.z-.2,b.w,b.d,b.h+.1,b.variant==='architect'?PAPER:INK,.8);if(b.variant!=='architect')g.box(b.x+1,b.y+b.d-.2,b.z+.7,b.w-2,.4,.6,b.trim,.1,LIGHT)},
+    model(g,b){
+        g.box(b.cx-6,b.cy-4,b.z-.2,12,8,1.1,OAK,.4,WOOD);
+        for(let [x,y,w,h] of [[-4.6,-2.4,4,9.4],[.4,-2.6,4.2,6],[-1,1.4,5.6,3.2]]){g.box(b.cx+x,b.cy+y,b.z+.7,w,w>5?2.4:3.6,h,PAPER,.3);for(let k=1;k<h/2-.4;k++)g.box(b.cx+x+.5,b.cy+y+(w>5?2.3:3.5),b.z+k*2,w-1,.25,.8,'#8fb7d8',.05,GLAZE)}
+    },
+    rolls(g,b){g.post(b.cx,b.cy,b.z-.2,7,2.6,'#7a8a94',GLAZE,2.9);[[-.9,0,14],[.9,.6,12.4],[.1,-1.1,15]].forEach(([x,y,h],i)=>g.rod([b.cx+x,b.cy+y,b.z+2],[b.cx+x*2,b.cy+y*2,b.z+h],1,i===1?'#7fa9dc':PAPER,SOFT,1,9))},
+    scope(g,b){
+        if(b.variant==='maker'){
+            g.box(b.x,b.y,b.z-.2,b.w,b.d,b.h,'#dfe3df',1.1);g.box(b.x+1.2,b.y+b.d-.2,b.z+2.2,8.4,.5,5.8,'#12351f',.3);
+            for(let i=0;i<7;i++)g.box(b.x+1.9+i,b.y+b.d+.2,b.z+4.7+1.7*Math.sin(i*1.05),1.05,.25,.7,'#6bf09a',.1,LIGHT);
+            for(let i=0;i<4;i++)g.rod([b.x+11.4+(i%2)*2.6,b.y+b.d-.2,b.z+3.4+(i>>1)*3],[b.x+11.4+(i%2)*2.6,b.y+b.d+.7,b.z+3.4+(i>>1)*3],.85,i?STEEL:'#e2554a',METAL,.7,9);
+        }else{
+            for(let i=0;i<3;i++)g.rod([b.cx+4*Math.sin(i*TAU/3+.4),b.cy+3*Math.cos(i*TAU/3+.4),b.z-.2],[b.cx,b.cy,b.z+9.6],.5,'#7a5236',WOOD,.5,6);
+            g.rod([b.cx+6,b.cy-1.4,b.z+7.4],[b.cx-1,b.cy+.2,b.z+11],1.15,BRASS,METAL,1.4,12);g.rod([b.cx-1,b.cy+.2,b.z+11],[b.cx-7,b.cy+1.6,b.z+14],1.7,BRASS,METAL,1.9,12);
+            g.rod([b.cx-6.9,b.cy+1.58,b.z+13.95],[b.cx-7.6,b.cy+1.74,b.z+14.3],1.6,'#9fd0e6',GLAZE,1.5,12);
+        }
+    },
+    clock(g,b){
+        const r=b.h*.38,c=b.z+b.h-r,y=b.cy;
+        g.box(b.cx-r*.8,y-1.4,b.z-.2,r*1.6,3,1.5,BRASS,.5,METAL);g.post(b.cx,y,b.z+1,c-r-b.z,.9,BRASS,METAL);
+        g.rod([b.cx,y-1,c],[b.cx,y+1,c],r,BRASS,METAL,r,24);g.rod([b.cx,y+.8,c],[b.cx,y+1.3,c],r*.8,PAPER,GLAZE,r*.8,24);
+        for(let [a,l] of [[.9,.42],[-.7,.62]])g.rod([b.cx,y+1.5,c],[b.cx+Math.sin(a)*r*l,y+1.5,c+Math.cos(a)*r*l],.28,INK,0,.2,5);
+    },
+    headset(g,b){
+        const c=b.z+10.4;
+        g.post(b.cx,b.cy,b.z-.2,1,3.4,INK,METAL);g.post(b.cx,b.cy,b.z,c+3.4-b.z,.75,INK,METAL);g.post(b.cx,b.cy,b.z+.6,.5,2.4,b.trim,LIGHT);
+        for(let i=0;i<10;i++){const at=k=>[b.cx-4.6*Math.cos(k*PI/10),b.cy,c+4.4*Math.sin(k*PI/10)];g.rod(at(i),at(i+1),.8,'#e9edf0',SOFT,.8,7)}
+        for(let s of [-1,1]){g.ball(b.cx+s*4.4,b.cy,c-1.2,1.5,2.4,2.8,'#e9edf0',SOFT,10);g.ball(b.cx+s*5.5,b.cy,c-1.2,.8,1.4,1.7,b.trim,LIGHT,8)}
+    },
+    bottle(g,b){
+        if(b.variant!=='captain'){g.post(b.cx,b.cy,b.z-.2,b.h-3,1.8,'#53b4e6',GLAZE,1.9);g.post(b.cx,b.cy,b.z+b.h-3.4,1,1.5,PAPER,GLAZE,1.1);g.post(b.cx,b.cy,b.z+b.h-2.5,1.8,1.05,'#2c6f9c',GLAZE);return}
+        for(let x of [-2.6,2.6])g.box(b.cx+x-.6,b.cy-1.8,b.z-.2,1.2,4,1.9,'#7a5236',.3,WOOD);
+        g.rod([b.cx-4.6,b.cy,b.z+3.6],[b.cx+4,b.cy,b.z+3.6],2.3,'#bfe4dc',GLAZE,2.3,14);g.rod([b.cx+3.9,b.cy,b.z+3.6],[b.cx+7,b.cy,b.z+3.6],1.1,'#bfe4dc',GLAZE,.9,10);g.rod([b.cx+6.8,b.cy,b.z+3.6],[b.cx+8,b.cy,b.z+3.6],.75,'#b98555',0,.75,8);
+    },
+    rack(g,b){
+        g.box(b.x,b.y,0,b.w,b.d,b.h,INK,1.2,GLAZE);
+        for(let i=0;i<8;i++){
+            const z=3+i*6.6,f=b.y+b.d;g.box(b.x+1.4,f-.4,z,b.w-2.8,1,5.6,'#2a333c',.4,METAL);
+            for(let k=0;k<4;k++)g.box(b.x+3+k*2,f+.4,z+2.3,1.1,.4,1.1,k<1+(i*5)%4?[GREEN,b.trim,'#ffc24a',GREEN][(i+k)%4]:'#111820',.1,k<1+(i*5)%4?LIGHT:0);
+            for(let k=0;k<3;k++)g.box(b.x+12.4,f+.4,z+1.1+k*1.4,6.6,.35,.6,'#111820',.1);
+        }
+    },
+    beacon(g,b){g.post(b.cx,b.cy,b.z-.3,1.2,2,INK,METAL);[GREEN,'#ffc24a','#ff5a4f'].forEach((c,i)=>g.post(b.cx,b.cy,b.z+.8+i*2.5,2.3,1.6-i*.04,c,LIGHT))},
+    plinth(g,b){
+        g.box(b.x,b.y,0,b.w,b.d,b.h+.4,INK,1.4,GLAZE);
+        for(let i=0;i<9;i++)for(let y of [b.y-.2,b.y+b.d-.2])g.box(b.x+4+i*7.8,y,4+(i%2)*3,1,.4,b.h-10-(i%2)*4,b.trim,.2,LIGHT);
+    }
+};
+// The mat under the keyboard of some desks: [colour, edge] (edge 0: lit in the desk's accent).
+const MATS={executive:['#7b2b2b',BRASS],'exec-standing':['#7b2b2b',BRASS],gamer:['#171b21',0],gaming:['#171b21',0],dataops:['#131920',0],streamer:['#171b21',0],maker:['#2d9384','#a5e6da']};
+// The lit map in the top of the War Table.
+function battleMap(g,x,y,w,d,z,c){
+    for(let u=6;u<w-4;u+=12)g.box(x+u,y+2.4,z-.1,.4,d-4.8,.25,c,0,LIGHT);
+    for(let v=5;v<d-3;v+=10)g.box(x+2.4,y+v,z-.1,w-4.8,.4,.25,c,0,LIGHT);
+    for(let [u,v,a,b] of [[9,8,20,9],[60,6,22,8],[40,24,26,10]])g.box(x+u,y+v,z-.1,a,b,.36,'#14606f',1.4);
+    hoop(g,x+76,y+26,z+.3,8,8,.35,c,LIGHT,28);hoop(g,x+76,y+26,z+.3,4,4,.3,c,LIGHT,20);
+    for(let [u,v,k] of [[16,12,'#ff5a4f'],[24,30,PAPER],[52,28,'#ff5a4f'],[70,10,PAPER],[78,24,'#ffc24a']])g.post(x+u,y+v,z,1.9,1.1,k,LIGHT,.3,8);
+}
 function workstation(g,f){
     const def=(window.VO_FURNITURE_VARIANTS||[]).find(d=>d.type===f.type&&d.id===f.variant);
     if(!def||!def.manifest.projection)return;
     const parts=def.manifest.projection.parts,p=f.colors||{},top=parts.find(b=>b.name==='top');
-    const body=p.body||DARK,light=p.top||OAK,trim=p.accent||BRASS,metal=p.metalDk||STEEL;
-    let z0=top.z+top.h;
+    const body=p.body||DARK,light=p.top||OAK,trim=p.accent||BRASS,metal=p.metalDk||STEEL,tube=C.rgb(metal).reduce((a,b)=>a+b)>495?metal:STEEL;
+    const z0=top.z+top.h;
     for(let part of parts){
-        let [x,y,w,d]=part.plan,z=part.z,h=part.h,cx=x+w/2,cy=y+d/2,r=Math.min(w,d)*.39;
+        let [x,y,w,d]=part.plan,z=part.z,h=part.h,cx=x+w/2,cy=y+d/2;
+        const make=GEAR[part.name];
+        if(make){make(g,{x,y,z,w,d,h,cx,cy,trim,metal,body,light,variant:f.variant});continue}
         switch(part.name){
         case 'top':
             g.box(x,y,z,w,d,h-.82,body,2,WOOD);
-            g.box(x-.2,y-.2,z+h-1.8,w+.4,d+.4,1.8,light,2.3,f.variant==='glass'?GLAZE:WOOD);
+            g.box(x-.2,y-.2,z+h-1.8,w+.4,d+.4,1.8,f.variant==='glass'?'#cdebf1':light,2.3,f.variant==='glass'?GLAZE:WOOD);
             g.box(x+1,y+d-.26,z+.72,w-2,.38,.53,trim,.15,/gaming|gamer|streamer|trader|command/.test(f.variant)?LIGHT:METAL);
+            if(f.variant==='war-table')battleMap(g,x,y,w,d,z0,trim);
             break;
         case 'front':case 'legs':
             for(let side of [x+3,x+w-3]){
-                if(part.name==='front')g.box(side-2,y,0,4,d,h,body,1,WOOD);
+                if(part.name==='front')g.box(side-2,y,0,4,d,h+.4,body,1,WOOD);
                 else if(def.seat!=='sit'){
-                    g.box(side-2.5,y,0,5,d,2,metal,.79,METAL);g.post(side,cy,0,h,2.4,metal,METAL);
-                }else for(let j of [y+2,y+d-2])g.post(side,j,0,h,1.54,metal,METAL,2.1,8);
+                    g.box(side-2.5,y,0,5,d,2,metal,.79,METAL);g.post(side,cy,0,h+.4,2.4,metal,METAL);
+                }else for(let j of [y+2.4,y+d-2.4])g.post(side,j,0,h+.6,1.54,metal,METAL,2.1,8);
             }break;
-        case 'cols':case 'keyboard':case 'chair':case 'crt':case 'hood':break;
+        case 'cols':case 'keyboard':case 'chair':case 'hood':break;
         case 'lamp':
-            g.post(cx,cy,z,1,4,metal);g.post(cx,cy,z,h-4,.66,BRASS,METAL);
+            g.post(cx,cy,z-.2,1.2,4,metal);g.post(cx,cy,z,h-4,.66,BRASS,METAL);
             g.post(cx,cy,z+h-7,7,5.36,'#ffcf85',LIGHT,3.1);break;
-        case 'plant':case 'orchid':case 'bonsai':plant(g,cx,cy,z,Math.min(1,h/25),false);break;
+        case 'plant':plant(g,cx,cy,z-.2,Math.min(1,h/25),false);break;
         case 'spkL':case 'spkR':case 'speakerL':case 'speakerR':
-            g.box(x,y,z,w,d,h,INK,1.35);
+            g.box(x,y,z-.2,w,d,h+.2,INK,1.35);
             for(let b of [.28,.73])g.rod([cx,y+d-.1,z+h*b],[cx,y+d+.4,z+h*b],w*.32,metal,METAL);
             break;
-        case 'ring':case 'headset':
-            for(let j=0;j<22;j++){
-                let at=i=>[cx+w*.45*Math.sin(i*TAU/22),cy,z+h/2+.45*h*Math.cos(i*TAU/22)];
-                g.rod(at(j),at(j+1),.82,CREAM,part.name==='ring'?LIGHT:SOFT,.82,6);
-            }break;
-        case 'bottle':case 'decanter':case 'pens':case 'micpost':case 'mic':case 'beacon':
-            g.post(cx,cy,z,h,r,trim,GLAZE);break;
-        case 'globe':case 'sculpture':case 'teapot':case 'bull':case 'cat':case 'duck':
-            g.ball(cx,cy,z+h*.49,Math.max(w*.52,h*.34),Math.max(d*.52,h*.34),h*.5,part.name==='globe'?'#588891':trim,GLAZE);break;
         default:
-            g.box(x,y,z,w,d,h,z>=z0?metal:body,1,z>=z0?GLAZE:WOOD);
-            if(/ped|cabinet|rack/.test(part.name))for(let i=0;i<3;i++){
-                g.box(x+.32,y+d-.6,z+i*h/3,w-.64,1,h/3-.31,p.face||body,.47,WOOD);
-                g.box(cx-w*.15,y+d+.4,z+i*h/3+h/6,w*.3,.52,.78,trim,.23,METAL);
+            g.box(x,y,z>=z0?z-.2:z,w,d,z<z0&&z+h>=top.z?h+.4:h,z>=z0?metal:body,1,z>=z0?GLAZE:WOOD);
+            if(/ped/.test(part.name))for(let i=0;i<3;i++){
+                g.box(x+.32,y+d-.6,z+.3+i*h/3,w-.64,1,h/3-.4,p.face||body,.47,WOOD);
+                g.box(cx-w*.15,y+d+.3,z+i*h/3+h/6,w*.3,.6,.78,trim,.23,METAL);
             }
         }
     }
-    for(let sc of def.screens||[]){
-        let [x,y,w]=sc.plan;
-        if(sc.z-z0>4)g.post(x+w/2,y-1.7,z0,sc.z-z0,1.48,metal,METAL);
-        monitor(g,x+w/2,y,sc.z-3,w,sc.h,trim);
+    // The screens: on their foot where a top is right below, else on an arm; a desk with a pole in the middle carries them on
+    // two bars.
+    const spine=parts.find(b=>b.name==='pole'),bars={};
+    if(f.variant!=='retro')for(let sc of def.screens||[]){
+        let [x,y,w]=sc.plan,cx=x+w/2,on=z0;
+        for(let b of parts)if(b.z>=z0&&b.z+b.h<=sc.z&&b.name!=='pole'&&cx>=b.plan[0]&&cx<=b.plan[0]+b.plan[2]&&y>=b.plan[1]&&y<=b.plan[1]+b.plan[3])on=Math.max(on,b.z+b.h);
+        screen(g,cx,y,sc.z,w,sc.h,trim);
+        if(spine){
+            const at=spine.plan[1]+spine.plan[3]+.4,m=sc.z+sc.h/2,b=bars[m]||(bars[m]={a:cx,b:cx,y:at});
+            b.a=Math.min(b.a,cx);b.b=Math.max(b.b,cx);plate(g,cx,y,sc.z,sc.h,tube,at);
+        }else if(sc.z-on<=4)stand(g,cx,y,on,sc.z,w,sc.h,tube);
+        else pole(g,cx,y,z0,sc.z,sc.h,tube,Math.max(y-5.4,top.plan[1]-1));
     }
-    let key=parts.find(p=>p.name==='keyboard'),[x,y,w,d]=key?key.plan:[-14,22,28,8];
-    g.box(x,y,z0,w,d,1.08,INK,.94);
-    for(let i=0;i<4;i++)for(let j=0;j<10;j++)g.box(x+.32+j*w/10,y+.24+i*d/4,z0+1.08,w/10-.5,d/4-.43,.42,!j?trim:STEEL,.13);
-    g.ball(x+w+4,y+4,z0+1,2.43,3.5,1.36,metal,GLAZE);
+    for(let m in bars)g.box(bars[m].a-3,bars[m].y-.9,m-1.1,bars[m].b-bars[m].a+6,1.8,2.2,tube,.6,METAL);
+    let key=parts.find(p=>p.name==='keyboard'),[x,y,w,d]=key?key.plan:[-14,22,28,8],k0=z0;
+    const mat=MATS[f.variant];
+    if(mat){
+        g.box(x-3,y-1.6,z0-.2,w+15,d+3.2,.5,mat[1]||trim,1.4,mat[1]?SOFT:LIGHT);g.box(x-2.3,y-.9,z0-.1,w+13.6,d+1.8,.55,mat[0],1.1,SOFT);k0=z0+.4;
+    }
+    g.box(x,y,k0-.1,w,d,1.18,INK,.94);
+    for(let i=0;i<4;i++)for(let j=0;j<10;j++)g.box(x+.32+j*w/10,y+.24+i*d/4,k0+1.02,w/10-.5,d/4-.43,.48,!j?trim:STEEL,.13);
+    g.ball(x+w+4,y+4,k0+1,2.43,3.5,1.36,metal,GLAZE);
 }
 function pet(g,f,k){
     const [,sp,pose,frame,blink]=k,p=f.palette,asleep=pose==='sleep',stride=pose==='walk'?Math.sin(frame*PI/2)*2:0;
@@ -964,29 +1329,79 @@ function carry(g,props,[a,b],poses){
             if(t==='water')x-=3.1*side;
             else if(t==='food'||t==='snack')x-=2.7*side;
         }else y+=2.15;
-        if(t==='mug'||t==='coffee')mug(g,x,y,z-2,CREAM);
-        else if(t==='water')g.post(x,y,z-2,6,2.1,'#70b4e2',GLAZE,2.4);
-        else if(t==='phone'||t==='remote'||t==='tablet'){
-            let w=t==='tablet'?8:3.6;
-            g.box(x-w/2,y,z-2,w,1,6.6,INK,.47);g.box(x-w/2+.3,y-.2,z-1,w-.6,.26,5.2,'#689cce',LIGHT);
-        }else if(t==='paddleR'||t==='paddleB'){
-            g.post(x,y,z,6,.78,DARK);g.rod([x,y,z+7],[x,y+1,z+7],4,t==='paddleR'?'#cf4141':INK,0,4,18);
-        }else if(t==='balloon'){
-            g.post(x,y,z,16,.24,CREAM);g.ball(x,y,z+18,4.33,4.33,5.33,'#da4146',GLAZE);
-        }else if(t==='flag'||t==='placard'||t==='sign'){
-            g.post(x,y,z-1,12,.6,DARK);g.box(x-5,y,z+6,10,.85,6,t==='flag'?'#5e9a69':CREAM,.33);
-        }else if(['dart','pen','testTube','hammer','wrench'].includes(t)){
-            g.post(x,y,z-2,8,.83,t==='pen'?'#3263af':STEEL,METAL);
-            if(t==='hammer'||t==='wrench')g.box(x-2.4,y-1,z+4,5,2,2,INK,.8);
-        }else if(['food','cake','cakeSlice','donut','snack'].includes(t)){
-            g.post(x,y,z-1,2.4,3.3,OAK);g.post(x,y,z+1,1,3.42,t==='food'?'#689d50':'#f38d8c');
-        }else if(t==='trophy'){
-            g.post(x,y,z,4,.72,BRASS,METAL);g.post(x,y,z+4,4,1,BRASS,METAL,3.34);
-        }else{
-            let parcel=/box|package/i.test(t);
-            g.box(x-4,y,z-2,8,parcel?6:1.37,6,parcel?OAK:t==='folder'?BRASS:CREAM,.58);
-            g.box(x-3,y+(parcel?6:1.37),z+1.71,6,.21,.63,STEEL,.1);
-        }
+        const lines=(rows,color)=>rows.forEach(([l,w,h,tall=.7])=>g.box(x+l,y+1.25,z+h,w,.25,tall,color,.08));
+        switch(t){
+        case 'mug': case 'coffee': mug(g,x,y,z-2,CREAM);break;
+        case 'water': g.post(x,y,z-2,6.4,2,'#cfe8f8',GLAZE,2.5);g.post(x,y,z-1.8,4.4,2.12,'#4aa3e0',GLAZE,2.4);break;
+        case 'phone': case 'remote':
+            // the screen looks at the one who holds it
+            g.box(x-1.8,y,z-2,3.6,1,6.6,INK,.47);g.box(x-1.5,y-.2,z-1,3,.26,5.2,t==='phone'?'#4fc3f7':'#546e7a',t==='phone'?LIGHT:SOFT);
+            if(t==='remote')g.ball(x,y-.3,z+3.4,.7,.4,.7,JEWEL,LIGHT,8);
+            break;
+        case 'tablet': g.box(x-4,y,z-2.4,8,1,10.6,INK,.6);g.box(x-3.3,y+.9,z-1.5,6.6,.25,8.8,'#4fc3f7',LIGHT);lines([[-2.3,4.6,4.9],[-2.3,3.4,3.2],[-2.3,4,1.5]],'#e1f5fe');break;
+        case 'paddleR': case 'paddleB': g.post(x,y,z,6,.78,DARK);g.rod([x,y,z+7],[x,y+1,z+7],4,t==='paddleR'?'#e53935':'#1e88e5',0,4,18);break;
+        case 'balloon': g.post(x,y,z,16,.24,CREAM);g.ball(x,y,z+18.4,4.6,4.6,5.6,JEWEL,GLAZE);g.rod([x,y,z+12.2],[x,y,z+13.2],.95,JEWEL,GLAZE,.3,8);break;
+        case 'flag':
+            g.post(x,y,z-2,16,.6,DARK);g.ball(x,y,z+14.2,.95,.95,.95,GOLD,METAL,8);
+            for(let i=0;i<4;i++)g.box(x+.4+i*2.6,y-.2+[0,.5,.7,.3][i],z+7.2,2.8,.7,6,i%2?'#388e3c':'#43a047',.2);
+            break;
+        case 'sign': case 'placard':
+            // the board of the classic: yellow, a dark edge, an exclamation mark
+            z+=6;g.post(x,y,z-7.5,16,.75,'#8d6e63');g.box(x-6.6,y-.2,z+7,13.2,1.1,10.6,INK,.9);g.box(x-5.9,y+.35,z+7.7,11.8,.8,9.2,'#ffb300',.7);
+            g.box(x-1.05,y+1.05,z+11.2,2.1,.3,4.6,INK,.4);g.box(x-1.05,y+1.05,z+8.7,2.1,.3,1.7,INK,.4);
+            break;
+        case 'dart': g.rod([x,y-2,z+1.4],[x,y+3.6,z+1.6],.62,'#cfd8dc',METAL,.2,8);for(const s of [-1,1])g.box(x-1.7*(s>0)-.2,y-3.6,z+.4,1.9,2.2,2.2,JEWEL,.2);break;
+        case 'pen': g.post(x,y,z-2.2,1,.3,INK,SOFT,.85,10);g.post(x,y,z-1.2,7.2,.95,'#1e66c8',GLAZE,.95,12);g.post(x,y,z+4.6,1.2,1.05,'#cfd8dc',METAL,1.05,12);break;
+        case 'testTube': g.post(x,y,z-2,9.4,1.5,'#e1f5fe',GLAZE,1.5,14);g.post(x,y,z-1.8,5.6,1.62,'#5ccf6a',LIGHT,1.62,14);g.ball(x,y,z-2,1.6,1.6,1.4,'#5ccf6a',LIGHT,12);g.post(x,y,z+7,.9,1.95,'#b0bec5',METAL,1.95,14);break;
+        case 'hammer': g.post(x,y,z-2.4,11.4,.95,'#a1887f',WOOD,.85,12);g.box(x-4.4,y-1.5,z+8,8.8,3,3.1,'#78909c',.7,METAL);g.box(x+2.4,y-1.75,z+7.7,2.4,3.5,3.7,'#546e7a',.5,METAL);break;
+        case 'wrench':
+            g.post(x,y,z-2.4,10,1,'#a7b4bb',METAL,1,12);g.ball(x,y,z+8.2,2.3,1.1,1.9,'#a7b4bb',METAL,12);
+            for(const s of [-1,1])g.rod([x+s*1.7,y,z+8.6],[x+s*2.1,y,z+12],1.05,'#a7b4bb',METAL,.75,9);
+            break;
+        case 'food': case 'sandwich': case 'pizza': case 'popcorn':
+            g.box(x-3.3,y-1.6,z-1.4,6.6,5,1.5,'#d9a45c',.7);g.box(x-3.6,y-1.8,z,7.2,5.4,.8,'#7cb342',.35);g.box(x-3.2,y-1.5,z+.7,6.4,4.8,.8,'#e53935',.3);g.box(x-3.3,y-1.6,z+1.4,6.6,5,1.8,'#e8c27a',.9);break;
+        case 'snack':
+            g.box(x-2.4,y-.7,z-2,4.8,2.2,7.2,'#ffb300',.8,GLAZE);g.box(x-2.45,y+1.3,z+.2,4.9,.35,2.6,JEWEL,.15);for(const h of [-2.2,4.7])g.box(x-2.5,y-.1,z+h,5,1,.8,'#ffd54f',.2);break;
+        case 'donut':
+            for(const [dz,c,r] of [[.2,'#d7a86e',1.6],[1.1,'#f48fb1',1.45]])hoop(g,x,y+.6,z+dz,2.5,2.5,r,c,GLAZE,14);
+            for(let i=0;i<7;i++)g.ball(x+2.5*Math.cos(i*.9+.3),y+.6+2.5*Math.sin(i*.9+.3),z+2.55,.34,.34,.26,['#fff59d','#4fc3f7','#ffffff'][i%3],SOFT,6);
+            break;
+        case 'cake':
+            g.post(x,y+1,z-1.6,.8,6,'#eceff1',GLAZE,6,20);g.post(x,y+1,z-.8,2.7,4.7,'#f8bbd0',SOFT,4.7,20);g.post(x,y+1,z+.5,.7,4.85,'#fff3e0',SOFT,4.85,20);g.post(x,y+1,z+1.8,.9,4.9,'#ffffff',SOFT,4.7,20);
+            for(let i=0;i<3;i++){const cx=x+[-2,0,2][i],cy=y+1+[.8,-1.2,.8][i];g.post(cx,cy,z+2.6,2.7,.42,['#4fc3f7','#ffd54f','#81c784'][i],SOFT,.42,8);g.ball(cx,cy,z+5.9,.5,.5,.85,'#ff9800',LIGHT,8)}
+            break;
+        case 'cakeSlice':
+            g.post(x,y+.8,z-1.6,.7,4.3,'#eceff1',GLAZE,4.3,18);g.box(x-2.2,y-1.2,z-.9,4.4,4,1.5,'#f8bbd0',.4);g.box(x-2.25,y-1.25,z+.5,4.5,4.1,.6,'#fff3e0',.2);g.box(x-2.2,y-1.2,z+1.1,4.4,4,1.3,'#f8bbd0',.4);g.box(x-2.3,y-1.3,z+2.3,4.6,4.2,.8,'#ffffff',.35);g.ball(x,y+.8,z+3.7,.95,.95,.95,JEWEL,GLAZE,9);break;
+        case 'donutBox':
+            g.box(x-6,y-1,z-2,12,8,3,'#f06292',.5);g.box(x-5.4,y-.4,z+.8,10.8,6.8,.5,'#fce4ec',.2);
+            for(let i=0;i<6;i++)hoop(g,x-3.5+3.5*(i%3),y+1.2+3.3*(i>2),z+1.7,.95,.95,.7,['#8d6e63','#f8bbd0','#ffcc80'][i%3],GLAZE,10);
+            break;
+        case 'newspaper':
+            g.box(x-5,y,z-2.6,10,1.15,8.6,'#eceff1',.3);lines([[-4,8,4,1.3]],INK);g.box(x-4,y+1.1,z-.2,3.6,.25,3.4,'#90a4ae',.1);lines([[.4,3.6,2.4,.5],[.4,3.6,1.2,.5],[.4,3.6,0,.5],[-4,8,-1.4,.5]],'#78909c');break;
+        case 'clipboard': case 'folder': case 'envelope': case 'book':{
+            const cover={clipboard:'#795548',folder:'#f6c453',envelope:'#fafafa',book:'#1565c0'}[t];
+            if(t==='envelope'){
+                g.box(x-4.6,y,z-1.6,9.2,1.1,6.4,cover,.3);
+                for(const s of [-1,1])g.rod([x+s*4.3,y+1.15,z+4.4],[x,y+1.25,z+1.2],.28,'#90a4ae',SOFT,.28,6);
+                g.ball(x,y+1.2,z+1.4,.95,.4,.95,JEWEL,GLAZE,9);
+            }else if(t==='book'){
+                // open, the pages toward the reader
+                for(const s of [-1,1]){g.box(x+(s>0?.1:-5.6),y+.5,z-2,5.5,.9,7.4,cover,.3);g.box(x+(s>0?.3:-5.1),y-.4,z-1.5,4.8,1,6.5,'#fafafa',.3)}
+            }else{
+                g.box(x-4,y,z-2.4,8,1.1,9,cover,.5);
+                if(t==='clipboard'){g.box(x-3.3,y+1,z-1.7,6.6,.35,7,'#fafafa',.2);g.box(x-1.6,y+.9,z+5.3,3.2,.9,1.7,'#b0bec5',.4,METAL);lines([[-2.4,4.8,3.3,.55],[-2.4,3.8,1.8,.55],[-2.4,4.4,.3,.55]],'#90a4ae')}
+                else{g.box(x-4,y,z+6,3.8,1.1,1.5,'#e0a92e',.4);g.box(x-3.2,y+.35,z+5.6,6.6,.35,1.5,'#fafafa',.1);g.box(x+.4,y+1,z+3.2,2.8,.3,1.5,'#fff8e1',.2)}
+            }
+            break;}
+        case 'trophy':
+            g.box(x-2.6,y-1.6,z-2,5.2,3.6,2.2,'#5d4037',.4);g.post(x,y,z+.1,2.4,.8,GOLD,METAL,.8,12);g.post(x,y,z+2.4,4.8,1.4,GOLD,METAL,3.4,18);
+            for(const s of [-1,1])chain(g,along(6,q=>[x+s*(2.7+1.9*Math.sin(q*PI)),y,z+3.6+3*q]),.42,GOLD,METAL);
+            break;
+        default:{
+            const parcel=/box|package/i.test(t);
+            g.box(x-4,y,z-2,8,parcel?6:1.37,6,parcel?'#c8a165':prop.color||'#90a4ae',.58);
+            if(parcel)g.box(x-.8,y-.1,z-2.05,1.6,6.2,6.2,'#efe0b8',.1);
+        }}
     }
 }
 // Build the active office accessories in the same space as the hair, before
@@ -994,14 +1409,19 @@ function carry(g,props,[a,b],poses){
 function headExtras(g,f){
     const {phones,party,courier}=f.extras;
     if(phones){
-        const style=f.app.hairStyle;
-        const high=style==='afro'||style==='curly'||style==='spiky';
-        const top=f.app.headwear&&f.app.headwear!=='none'?50:high?49.7:style==='bald'?44.8:style==='buzz'||style==='fade'?46.3:47.75;
-        const arch=i=>[12.62*Math.cos(i*PI/12),-.5,34.15+(top-34.15)*Math.sin(i*PI/12)];
-        for(let i=0;i<12;i++)g.rod(arch(i-.046),arch(i+1.046),.94,INK,SOFT,.94,7);
+        const {hairStyle:style,headwear:hat,costume}=f.app,suit=costume&&costume!=='none';
+        // cups clear a helmet, a hood or a sheet
+        const wide=costume==='astronaut'?16.2:costume==='ghost'?13.6:HOODED.has(costume)?14.8:suit?13.3:hat==='headset'?13.6:12.62;
+        if(f.extras.behind){
+            const deep=/long|wavy|locs|braids|medium|bob|curtains/.test(style||'')||suit?16.2:13.7;
+            chain(g,along(14,t=>[wide*Math.cos(t*PI),-.5-deep*Math.sin(t*PI),34.4]),.94,INK);
+        }else{
+            const top={beanie:51.2,cap:50.4}[hat]||hairTop(style||'short')+(hat==='headband'||!hat||hat==='none'?.75:1.4);
+            chain(g,along(14,t=>[wide*Math.cos(t*PI),hat==='bow'||hat==='tiara'||hat==='beanie'?-3.6:-.5,34.15+(top-34.15)*Math.sin(t*PI)]),.94,INK);
+        }
         for(let side of [-1,1]){
-            g.ball(12.27*side,-.5,33.42,2.32,4.15,4.93,INK,SOFT,10);
-            g.ball(13.63*side,-.5,33.42,1.57,3.43,4.1,phones,GLAZE,10);
+            g.ball((wide-.35)*side,-.5,33.42,2.32,4.15,4.93,INK,SOFT,10);
+            g.ball((wide+1.01)*side,-.5,33.42,1.57,3.43,4.1,phones,GLAZE,10);
         }
     }
     if(courier){
@@ -1015,27 +1435,62 @@ function headExtras(g,f){
         for(let s of [-1,1])g.ball(s*1.7,3.05,49.85+s,.61,.61,.61,CREAM,SOFT,6);
     }
 }
+// Full costumes (COSTUME ids of game.js): what goes over the head. A ghost's sheet replaces the face (sheet()).
+const HOODED=new Set(['ghost','astronaut','dino','lobster','chicken']);
+function sheet(g,f){
+    const white='#f1f4f7',closed=f.closed||f.expr==='sleepy',open=/open|talk|half|laugh/.test(f.mouth||'')&&f.mouth!=='talkShut';
+    g.ball(0,0,35.4,13,12.7,12.4,white,SOFT,24);
+    g.post(0,0,22.4,13,13.2,white,SOFT,12.9,24);
+    for(const s of [-1,1])g.ball(s*4.6,11.7,35.6,2.1,1.5,closed?.55:2.7,INK,GLAZE,12,0,-.3*s);
+    g.ball(0,12.6,29.3,open?2:1.5,.9,open?2.2:1.2,INK,SOFT,12);
+}
 function accessories(g,f){
-    const a=f.app,c=a.costume;
+    const c=f.app.costume;
+    if(!c||c==='none'||c==='ghost')return;
     if(c==='santa'){
-        g.post(0,0,41,13,13,'#c63135',SOFT,1);
-        g.ball(0,0,41,13.55,13.55,3.3,CREAM);
-        g.ball(0,0,54,3,3,3,CREAM);
-        g.ball(0,6,27,9,4.8,6,CREAM);
-    }else if(c==='astronaut'||c==='ghost'){
-        g.ball(0,-3,36,14,12.6,13,CREAM);
-        if(c==='astronaut')for(let x of [-13,13])g.ball(x,0,34,2.35,6,6,STEEL,METAL);
-    }else if(c&&c!=='none'){
-        let color=c==='dino'?'#529f56':c==='lobster'?'#dc5139':CREAM;
-        g.ball(0,-1,41,13.95,13.5,8.82,color);
-        for(let x of [-5,5]){
-            g.ball(x,7,47,2.77,2.63,2.9,CREAM);
-            g.ball(x,9.36,47,1.32,1.3,1.47,INK);
+        headwear(g,'santa','#d32f2f','short');
+        g.ball(0,6.1,25.9,9.4,5.9,5.5,FUR);
+        g.ball(0,8.4,23.2,6,4,4.4,FUR);
+        for(const s of [-1,1]){
+            g.ball(s*8.6,4,29.4,2.5,3.6,4,FUR);
+            g.rod([s*.3,11.3,30.5],[s*4.1,10.6,29.3],1.25,FUR,SOFT,.6,9);
         }
-        if(c==='chicken')g.ball(0,11.52,42,4,3,1.7,BRASS);
-        if(c==='dino')for(let j=0;j<3;j++)g.post(0,-10+j*5,46,5,2,'#e3a65b',SOFT,.18);
+        g.ball(0,10.9,28.7,1.7,.5,.6,'#8d4a43');
+    }else if(c==='astronaut'){
+        const white='#eef1f4';
+        // a helmet open at the front: a shell round the back, a rim round the face
+        g.ball(0,-4.6,35,14.6,11.8,14,white,GLAZE,24);
+        const rim=(k,r,color,y)=>chain(g,along(26,t=>[13.3*k*Math.cos(t*TAU),y-Math.abs(Math.cos(t*TAU))*2.2,34.6+12.7*k*Math.sin(t*TAU)]),r,color,GLAZE);
+        rim(1,2.1,white,5.6);rim(.93,.85,'#90a4ae',7.7);
+        g.post(0,0,21.4,2.9,11.6,'#b0bec5',METAL,12.2,22);
+        for(const s of [-1,1])g.ball(14.1*s,-1,34,1.9,4.8,4.8,'#90a4ae',METAL);
+        g.rod([9.4,-3,45.4],[10.8,-3,52],.55,'#90a4ae',METAL);g.ball(10.9,-3,52.8,1.6,1.6,1.6,JEWEL,GLAZE,10);
+    }else{
+        const color=c==='dino'?'#43a047':c==='lobster'?'#e53935':c==='chicken'?'#fdd835':'#90a4ae',shade=tone(color,.8);
+        g.ball(0,-1,41,13.95,13.5,8.82,color,SOFT,22);
+        // the hood comes down over the hair at the sides and the back, not over the face
+        g.ball(0,-5.6,35.2,13.3,9.2,11.4,color,SOFT,20);
+        if(c==='dino')g.ball(0,9.6,42.6,8.2,5.6,3.4,color,SOFT,16);
+        for(const s of [-1,1]){
+            g.ball(s*5,7,48,2.9,2.7,3,FUR);
+            g.ball(s*5,9.4,48.2,1.35,1.2,1.6,INK,GLAZE);
+            if(c==='dino')g.ball(s*2.6,15,43.5,.7,.4,.6,shade,SOFT,8);
+            if(c==='lobster'){
+                // claws up at both sides, feelers in front
+                g.rod([s*9.4,0,45.4],[s*12.8,.6,50.4],2.1,shade,SOFT,1.8,10);
+                g.ball(s*13.6,.8,54.2,3.1,2.3,4.5,color,SOFT,12,-s*.2);
+                g.ball(s*10.4,.8,54.4,1.35,1.6,3.1,color,SOFT,10,s*.28);
+                chain(g,[[s*2.4,8.6,48.4],[s*4,12.2,54],[s*7.4,13,57.4]],.5,shade);
+            }
+            if(c==='chicken')g.ball(s*13.6,-2.6,39.4,1.7,4.6,3.7,shade,SOFT,12);
+        }
+        if(c==='chicken'){
+            g.rod([0,11.6,43.4],[0,17.2,42],2.7,'#fb8c00',SOFT,.5,12);
+            for(let i=0;i<3;i++)g.ball(0,5-i*4.4,50.6+(i===1?1.3:.2),1.5,2.5,2.9,JEWEL);
+            g.ball(0,13.3,39.6,1.2,1.1,1.9,JEWEL);
+        }
+        if(c==='dino')for(let j=0;j<4;j++)g.rod([0,3-j*4.9,[49.2,49.6,47.4,42.6][j]],[0,2-j*6.1,[54,54.2,51.2,44.4][j]],2.5,'#ffb300',SOFT,.35,9);
     }
-
 }
 function moduleModel(g,f){
     if(f.type==='breakArea'){

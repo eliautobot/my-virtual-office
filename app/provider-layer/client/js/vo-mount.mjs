@@ -35,6 +35,7 @@ const PLACE_KEY = 'mvw.chat.place';   // (chat-window.js GEO_KEY)
 const STYLES = ['/pl/css/chat.css', '/pl/css/agent-providers.css', '/pl/css/pl-office.css', '/pl/css/pl-voice.css', '/pl/css/oc-office.css', '/pl/css/oc-settings.css', '/pl/css/group-chat.css'];   // (pl-voice: uV-voice)
 const office = { rows: [], byNeedle: new Map() };   // the office roster (/agents-list): who sits at which desk
 let mounted = null;
+let naming = null, nameAgain = 0;   // (api.group: the list of the group chats is being asked for; not again before)
 
 /** Loads the copied window's styles after the office's own (so the office layer in pl-office.css wins). */
 function styles() {
@@ -501,6 +502,16 @@ export async function mount({ page = 'office' } = {}) {
       },
       windows: () => app.chat?.windows?.() || 0,
       /** A group chat: branch:<id> or group:<id> (opts.session: that chat of it; opts.newWindow). */
+      /** What a group chat is called: { name, color }, or null while it is not known (or not for this person); changed() when
+       *  the list has come. Asked for again now and then, for a new name. */
+      group(key, changed = null) {
+        const g = groups.find(key);
+        if (!naming && groups.on() && Date.now() > nameAgain) {
+          nameAgain = Date.now() + (g ? 300000 : 20000);
+          naming = groups.watch(ch => { if (ch.type !== 'groups' || !naming) return; const stop = naming; naming = null; stop(); changed?.(); });
+        }
+        return g ? { name: g.name, color: g.color } : null;
+      },
       openGroup: (key, opts = {}) => app.chat.openGroup(key, { session: opts.session ?? null, newWindow: !!opts.newWindow }),
       /** (v0.12, the office's Chat button when every agent it lists is one of the layer's) the copied windows back, or
        *  the most recent chat (or the first agent) when none is open; toggleChats puts shown ones away instead. */

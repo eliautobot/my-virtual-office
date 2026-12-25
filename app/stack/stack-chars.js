@@ -255,7 +255,8 @@
         return {
             phones: (layers.moods || layers.djphones) ? front.at(13, -31) : null,
             party: layers.decorHat ? front.at(0, -51) : null,
-            courier: a._lifeCourier ? front.at(0, -39) : null
+            courier: a._lifeCourier ? front.at(0, -39) : null,
+            behind: !!(gf('_headphonesFit') && G._headphonesFit(lookOf(a), 'down').behind)
         };
     }
 
@@ -445,6 +446,16 @@
             var c = y >= 0 ? front && front.at(x, -21) : back && back.at(-x - 1, -21);
             if (c) m.set(x, y, z, c, MAT.SOFT);
         }
+        // From above the chin hides the collar: a bow tie and a necklace stand out from the chest a little lower
+        if (!cos && (app.neckwear === 'bowtie' || app.neckwear === 'necklace')) {
+            var nc = safeHex(app.neckwearColor, app.neckwear === 'necklace' ? '#ffca28' : '#c62828'), nd = tone(nc, 0.78);
+            if (app.neckwear === 'bowtie') {
+                m.box(-5, 6, 17, 4, 2, 4, nc, MAT.SOFT); m.box(1, 6, 17, 4, 2, 4, nc, MAT.SOFT); m.box(-1, 6, 18, 2, 2, 2, nd, MAT.SOFT);
+            } else {
+                for (var n = 0; n < 5; n++) { m.box(-6 + n, 6, 22 - n, 1, 1, 2, nc, MAT.SHINY); m.box(5 - n, 6, 22 - n, 1, 1, 2, nc, MAT.SHINY); }
+                m.box(-1, 6, 15, 2, 2, 3, nc, MAT.SHINY);
+            }
+        }
         return m;
     }
 
@@ -550,10 +561,12 @@
         highfive:  { L: [[2, 4, 4], [2, 8, 12]] },
         give:      { L: [[0, 5, -5], [-2, 13, -4]] },
         scratch:   { L: [[3, 2, 3], [-4, 1, 13]] },
-        sign:      { L: [[1, 4, 2], [-4, 8, 10]] },
+        sign:      { L: [[2, 3, 2], [5, 5, 10]] },       // beside the head, the face stays free
         chin:      { L: [[0, 5, -6], [-8, 8, 2]] },
         armrest:   { L: [[1, -1, -6], [1, 4, -7]] },
-        pen:       { L: [[0, 3, -7], [-4, 11, -6]] }
+        pen:       { L: [[0, 3, -7], [-4, 11, -6]] },
+        papers:    { L: [[1, 4, -7], [3, 13, -5]] },     // the hand out to the papers, or to the mouse on the other side
+        papersHigh:{ L: [[1, 4, -3], [3, 13, 8]] }
     };
     // the arm on each side for a pose name: 'name' (both), 'name/other' (left/right)
     function armPose(name, frame) {
@@ -571,7 +584,7 @@
         return { L: L, R: R };
     }
     function buildArms(ac, isF, pose, frame, props) {
-        var m = S.model(-22, -15, 22, 22, 52, 2);
+        var m = S.model(-22, -15, 22, 22, 62, 2);
         var sx = isF ? 10 : 12, rr = isF ? 1.5 : 2, hs = isF ? 3 : 4;
         var P = armPose(pose, frame), sides = [[1, P.L], [-1, P.R]];
         m.form = {arms: [], props: props, pose: pose};
@@ -660,14 +673,22 @@
                 m.box(x - 1, y, z - 2, 3, 3, 5, '#5ccf6a', MAT.EMIT);
                 break;
             case 'sign':
-                m.box(x - 1, y + 1, z, 2, 2, 8, '#8d6e63');
-                m.box(x - 9, y + 1, z + 7, 18, 2, 11, '#fafafa');
-                m.paint(x - 9, y + 2, z + 7, 18, 1, 11, function (xx, yy, zz) { return zz === z + 7 || zz === z + 17 || xx === x - 9 || xx === x + 8 ? '#ffb300' : (zz === z + 12 && xx > x - 7 && xx < x + 6) ? '#455a64' : '#fafafa'; });
+                m.box(x - 1, y + 1, z, 2, 2, 14, '#8d6e63');   // held up over the head
+                m.box(x - 8, y + 1, z + 13, 16, 2, 12, '#ffb300');            // the classic's board: yellow, a dark edge, "!"
+                m.paint(x - 8, y + 2, z + 13, 16, 1, 12, function (xx, yy, zz) {
+                    if (zz === z + 13 || zz === z + 24 || xx === x - 8 || xx === x + 7) return '#263238';
+                    return (xx === x - 1 || xx === x) && ((zz >= z + 18 && zz <= z + 22) || zz === z + 15 || zz === z + 16) ? '#263238' : '#ffb300';
+                });
                 break;
             case 'folder': m.box(x - 4, y + 1, z - 2, 8, 2, 7, '#f6c453'); m.paint(x - 4, y + 2, z + 4, 4, 1, 1, '#e0a92e'); break;
             case 'envelope': m.box(x - 4, y + 1, z - 1, 8, 1, 6, '#fafafa'); m.paint(x - 4, y + 1, z + 2, 8, 1, 1, '#cfd8dc'); break;
             case 'box': case 'package': m.box(x - 4, y + 1, z - 2, 8, 6, 6, '#c8a165'); m.paint(x - 4, y + 1, z + 3, 8, 6, 1, '#b08850'); break;
-            case 'cakeSlice': case 'cake':
+            case 'cake':
+                m.cyl(x, y + 5, z - 2, 5, 4.5, 1, '#eceff1');
+                m.cyl(x, y + 5, z - 1, 4, 3.6, 4, '#f8bbd0'); m.cyl(x, y + 5, z, 4, 3.6, 1, '#fff3e0'); m.cyl(x, y + 5, z + 3, 4, 3.6, 1, '#ffffff');
+                [[-3, 4, '#4fc3f7'], [0, 6, '#ffd54f'], [2, 3, '#81c784']].forEach(function (k) { m.box(x + k[0], y + k[1], z + 4, 1, 1, 2, k[2]); m.box(x + k[0], y + k[1], z + 6, 1, 1, 1, '#ff9800', MAT.EMIT); });
+                break;
+            case 'cakeSlice':
                 m.box(x - 3, y + 1, z - 2, 6, 5, 1, '#eceff1');
                 m.box(x - 2, y + 2, z - 1, 4, 3, 3, '#f8bbd0'); m.paint(x - 2, y + 2, z, 4, 3, 1, '#fff3e0'); m.box(x - 1, y + 3, z + 2, 2, 1, 1, '#e53935');
                 break;
@@ -1182,6 +1203,7 @@
         var typing = typeof g._typingNow === 'function' ? g._typingNow(a) : (a.state === 'working' && a.isSitting);
         var atDesk = R.sit || R.standDesk, dif = atDesk ? a._dif : null, wk = atDesk ? a._wkLast : null;
         var sleepy = (offline || snooze) && !moving;
+        if (rw) R.waveSign = !!(rw.big || rw.kind === 'icon' || (rw.still && rw.kind !== 'stir'));
         if (rw && (rw.kind === 'wave' || rw.kind === 'walk' || rw.kind === 'turn')) {
             var env = rw.still ? 1 : Math.min(1, rw.p / 0.12, (1 - rw.p) / 0.12);
             var sw = rw.still ? 0 : Math.round(Math.sin(rw.p * PI * (rw.big ? 8 : 6)) * (rw.big ? 3 : 2));
@@ -1230,11 +1252,16 @@
                 if (anim === 'ponder') { R.arms = 'headBehind'; R.up = [0, -1, 0]; R.head = [0, 0, 1]; }
                 else if (anim === 'scan') { R.arms = 'chin/type'; R.head = [wk ? wk.hx : 0, 0, 0]; }
                 else if (anim === 'talk') { R.arms = 'talk2/type'; R.af = 0; }
-                else {
+                else if (anim === 'papers' || anim === 'scroll') {
+                    // one hand at the papers beside the keyboard, or on the mouse (its other side)
+                    var hi = R.standDesk ? 'High' : '';
+                    R.arms = anim === 'papers' ? 'papers' + hi + '/type' + hi : 'type' + hi + '/papers' + hi;
+                    if (anim === 'papers') { R.papers = wk && wk.flip ? 2 : 1; if (wk && wk.look) R.head = [1, 1, -1]; }
+                    else R.up = [0, 1, 0];
+                } else {
                     R.arms = R.standDesk ? 'typeHigh' : 'type';
                     R.af = typing ? 1 + (Math.floor(tick / (fast || anim === 'burst' ? 5 : 9)) % 2) : 0;
-                    if (anim === 'papers' && wk && wk.look) R.head = [0, 1, -1];
-                    if (anim === 'burst' || anim === 'scroll' || fast) R.up = [0, 1, 0];
+                    if (anim === 'burst' || fast) R.up = [0, 1, 0];
                 }
             } else R.arms = R.standDesk ? (R.desk && R.view === R.desk.view ? 'typeHigh' : 'hang') : R.desk && R.view === R.desk.view ? 'type' : 'lap';
         } else if (R.sit) {
@@ -1256,6 +1283,8 @@
             else if (act === 'get_snack' || act === 'make_coffee' || act === 'get_water' || act === 'make_food') {
                 R.arms = 'reach/hang';
                 if (act === 'get_water' && a.interactTimer > 40) R.props.push({ name: 'water', hand: 0 });
+                if (act === 'get_snack' && a.interactTimer > 80) R.props.push({ name: 'snack', hand: 0 });
+                if (act === 'make_food' && a.interactTimer > 50) R.props.push({ name: 'food', hand: 0 });
                 if (act === 'make_coffee' && a.interactTimer > 60) R.props.push({ name: 'mug', hand: 0 });
             } else if (act === 'darts') {
                 var thr = (a.tick % 120) < 14;
@@ -1296,6 +1325,18 @@
                 R.dance = dn; R.expr = dn.rig.face || 'happy';
                 if (a._danceFace && !R.sit) R.turn = U.faceTurn(a._danceFace.x - a.x, a._danceFace.y - a.y);   // a dance circle: facing its middle
                 else if (dn.view && !R.sit) { R.view = dn.view; R.turn = U.VIEW_TURN[dn.view]; }
+            }
+        }
+        // a signature move (a win, or tried out in Agent Studio): the classic's frame as a rig (_sigRig); the clock of the
+        // move lives in _sigNow, which also ends it
+        var sg = null;
+        try { sg = !g._sigNow || !g._sigRig ? null : g._sigNow(a, moving); } catch (e) { sg = null; }
+        if (sg) {
+            var sit = R.sit || R.standDesk, sf = g._sigFrame(sg.id, sg.p, R.sit, sg.still), sr = g._sigRig(sf, R.sit, P.fem(a));
+            if (sr) {
+                R.dance = { id: sg.id, sig: true, rig: sr, seated: R.sit, view: null }; R.zs = false;
+                if (R.sit) R.turn = (R.turn || 0) + (sf.turn || 0) * 2 * PI;      // the chair turns with a seated spin
+                else if (!sit) R.faceCam = true;
             }
         }
         return R;
@@ -1353,9 +1394,11 @@
     }
     // Zs drifting up from a sleeper (voxel letters), and a mug on the desk.
     function zMesh(big) {
-        return mesh('pz|' + (big ? 1 : 0), function () {
+        var hi = !!(S.hiOn && S.hiOn());
+        return mesh('pz|' + (big ? 1 : 0) + (hi ? 'h' : ''), function () {
             var m = S.model(-6, -2, 8, 3, 14, 0), s = big ? 2 : 1;
-            m.text('Z', 0, 0, 0, 'south', '#eceff1', { scale: s, depth: 2 });
+            // (on the light floor of the High looks a pale letter is lost: they have no outline as Retro has)
+            m.text('Z', 0, 0, 0, 'south', hi ? '#5c7fd6' : '#eceff1', { scale: s, depth: 2 });
             return m;
         });
     }
@@ -1548,6 +1591,18 @@
                 if (mm && mm.alive) out.push({ mesh: mm, x: dk.x + spot[0], y: dk.y + spot[1] + topZ, z: topZ, turn: 0, id: id });
             }
         }
+        // the papers it reads at work (the classic's _drawWorkPapers), beside the keyboard; a page turns
+        if (R.papers && R.desk) {
+            var pp = mesh('pwp|' + R.papers, function () {
+                var m = S.model(-7, -7, 7, 7, 8, 0);
+                m.box(-5, -5, 0, 10, 10, 1, '#f6a821'); m.box(-4, -4, 1, 8, 8, 1, '#fafafa');
+                [2, 0, -2].forEach(function (l, i) { m.paint(-3, l, 1, i === 1 ? 4 : 6, 1, 1, '#90a4ae'); });
+                if (R.papers === 2) { m.box(-1, -4, 2, 1, 8, 4, '#ffffff'); m.box(-2, -4, 5, 1, 8, 1, '#eceff1'); }
+                return m;
+            });
+            var po = U.rot2(17, 16, t);
+            if (pp && pp.alive) out.push({ mesh: pp, x: R.x + po[0], y: R.y + po[1], z: R.standDesk ? 30 : 21, turn: t, id: id });
+        }
         // the desk item on the agent's own desk (wherever the agent is)
         if (kind === 'agent' && typeof a._myDeskItem === 'function') {
             var di = null;
@@ -1562,6 +1617,17 @@
                     out.push({ mesh: dm, x: di.x + sp2[0], y: di.y + sp2[1] + tz, z: tz, turn: rot2 * Math.PI / 180, id: id });
                 }
             }
+        }
+        // the menu's Wave: the classic's hand sign over the head (_drawWaveIcon), turned to you
+        if (R.waveSign) {
+            var wm = mesh('pwave', function () {
+                var f = G()._drawWaveIcon, art = typeof f === 'function' && CH._capture(function (cg) { CH._withCtx(cg, function () { f(-40); }); });
+                if (!art || !art.any) return null;
+                var mm = S.model(-9, -1, 9, 3, 16, 0);
+                for (var row = -44; row < -28; row++) for (var x = -8; x < 8; x++) { var c = art.at(x, row); if (c) mm.box(x, 0, -30 - row, 1, 2, 1, c); }
+                return mm;
+            });
+            if (wm && wm.alive) out.push({ mesh: wm, x: R.x, y: R.y, z: top + 3, turn: camTurn(), id: id, shadow: false });
         }
         // Zs
         if (R.zs) {

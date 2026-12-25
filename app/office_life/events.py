@@ -15,6 +15,8 @@ PROVIDERS = frozenset({"openclaw", "hermes", "hermes-legacy", "mausbot", "nanobo
                        "antigravity", "builtin", "office"})
 NEEDS = frozenset({"approval", "question", "input"})
 NEED_OUTCOMES = frozenset({"answered", "expired", "cancelled", "gone"})
+# A conversation between agents ("talk"): something was said; the agent is on its answer; it is writing it; it is through.
+TALK_PHASES = frozenset({"say", "think", "write", "end"})
 HANDOFF_VIA = frozenset({"spawn", "send", "a2a", "task"})
 STATES = frozenset({"working", "finishing", "idle", "meeting", "offline"})
 MOODS = frozenset({"focused", "stuck", "relieved", "clear"})
@@ -137,6 +139,9 @@ TYPES = {
     "needs.close": {"outcome": _enum(NEED_OUTCOMES), "need": _enum(NEEDS)},
     "interns.set": {"count": _int(0, 99), "shown": _int(0, 48)},
     "handoff": {"to": _str(AGENT_MAX), "via": _enum(HANDOFF_VIA)},
+    # ``agent`` speaks to one coworker (``to``) or in a group chat (``chat``, the session, and ``agents``, who is in it; without
+    # ``agent`` a person spoke). ``branch``: it is that branch's own chat. Never a word of what is said.
+    "talk": {"phase": _enum(TALK_PHASES), "to": _str(AGENT_MAX), "chat": _str(JOB_MAX), "agents": _KEYS, "branch": _str(BRANCH_MAX), "room": _str(JOB_MAX)},
     "visitor": {"channel": ("channel",)},
     "cron.fire": {"name": _str(NAME_MAX), "runAt": _int(), "ok": _BOOL},
     "cron.done": {"name": _str(NAME_MAX), "runAt": _int(), "ok": _BOOL},
@@ -184,6 +189,8 @@ JOURNAL_ONLY = frozenset({"run", "state"})
 # Job events: streamed, never journaled. The organization layer keeps its own permanent record, and a
 # busy company would use up the journal's daily cap.
 WORK = frozenset(kind for kind in TYPES if kind.startswith(("work.", "huddle."))) | {"branch.health"}
+# Streamed, never journaled: job events, and who talks to whom (a busy office would fill the journal with it).
+STREAM_ONLY = WORK | {"talk"}
 # Those that leave something standing (the bus keeps it for /state).
 WORK_STATE = frozenset({"work.wait", "work.wait.end", "work.review", "work.blocked", "branch.health",
                         "huddle.start", "huddle.end"})
@@ -323,7 +330,9 @@ def clean(event, now_ms=None):
         value = _field(field_spec, event.get(name))
         if value is not None:
             out[name] = value
-    if kind not in OFFICE_WIDE and not out.get("agent") and not (kind == "work.request" and out.get("to")):
+    if kind == "talk" and not _clean_talk(out):
+        return None
+    if kind not in OFFICE_WIDE and not out.get("agent") and not (kind == "work.request" and out.get("to")) and kind != "talk":
         return None
     if kind in WORK and not _clean_work(kind, out):
         return None
@@ -334,6 +343,21 @@ def clean(event, now_ms=None):
     if kind == "handoff" and (not out.get("to") or out.get("to") == out.get("agent")):
         return None
     return out
+
+
+def _clean_talk(out):
+    """Two different agents, or an agent (or a person, who can only say something) in a group of at least two."""
+    agent = out.get("agent")
+    if not out.get("phase"):
+        return False
+    if out.get("chat"):
+        out.pop("to", None)
+        if len(out.get("agents") or ()) < 2:
+            return False
+        return agent in out["agents"] if agent else out["phase"] == "say"
+    out.pop("agents", None)
+    out.pop("room", None)
+    return bool(agent and out.get("to") and out["to"] != agent)
 
 
 def _clean_work(kind, out):
@@ -397,6 +421,9 @@ def dedupe_key(ev, day_of=None):
         return f"needs-x:{agent}:{need_slot(ev)}", 600
     if kind == "handoff":
         return f"ho:{agent}:{ev.get('to')}:{ref or _minute(ev)}", 60
+    if kind == "talk":
+        # (one message may be told twice; a phase is compared with the one before it by the bus)
+        return (f"talk:{agent}:{ev.get('chat') or ev.get('to')}:{ref}", 60) if ref and ev.get("phase") == "say" else (None, 0)
     if kind == "visitor":
         return f"vis:{agent}:{ev.get('channel')}", 60
     if kind in ("cron.fire", "cron.done"):

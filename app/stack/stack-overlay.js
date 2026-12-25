@@ -274,6 +274,7 @@
         var furn = (typeof officeConfig !== 'undefined' && officeConfig.furniture) || [];
         for (var i = 0; i < decorList.length; i++) {
             var e = decorList[i].e, p = decorList[i].p;
+            if (S.backCut && S.backCut()) continue;              // (the wall it hangs on is cut down in this view)
             var mesh = S.mesh('decor|' + e.key + '|' + (e.item && e.item.variant || ''), (function (e, p) { return function () { return decorModel(e, p.ax, p.ay); }; })(e, p));
             if (!mesh || !mesh.alive) continue;
             var fi = e.item ? furn.indexOf(e.item) : -1;

@@ -2252,6 +2252,42 @@ html[data-ui-preset="retro"] .vo-dot, html[data-ui-preset="gameboy"] .vo-dot { b
 
 .left-column { position: relative; background: var(--vo-surface-0); }
 .game-wrapper { background: var(--vo-surface-0); }
+
+/* ---------- the start: one quiet curtain before the office, lifted when it is complete (game.js _bootWait) ---------- */
+/* Its colour is the canvas's own surround (OFFICE_SURROUND), the same in every theme, so the office fades in out of it.
+   Everything that moves here runs on the compositor: it stays smooth while the page works. */
+.vo-curtain {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: #0c121d;
+  color: #8e9ab3;
+  font: 500 var(--vo-text-sm)/1.4 var(--vo-font-ui);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity .45s ease, visibility 0s .45s;
+}
+html.vo-office-loading .vo-curtain { opacity: 1; visibility: visible; transition: none; }
+/* (a quick start shows no sign of loading at all; a slow one shows it until the office is there, not over it) */
+.vo-curtain > * { opacity: 0; }
+html.vo-office-loading .vo-curtain > * { animation: vo-curtain-in .4s ease .7s forwards; }
+.vo-curtain-bar { position: relative; width: 132px; height: 3px; overflow: hidden; border-radius: 2px; background: rgba(255, 255, 255, .09); }
+.vo-curtain-bar i { position: absolute; inset: 0 auto 0 0; width: 44px; border-radius: 2px; background: #f4c542; animation: vo-curtain-run 1.25s cubic-bezier(.45, .1, .55, .9) infinite; }
+@keyframes vo-curtain-in { to { opacity: 1; } }
+@keyframes vo-curtain-run { from { transform: translateX(-48px); } to { transform: translateX(136px); } }
+.vo-mapctl, .vo-life-layer { transition: opacity .45s ease; }
+html.vo-office-loading :is(.vo-mapctl, .vo-life-layer) { opacity: 0; pointer-events: none; }
+html.vo-lang-loading body { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) {
+  .vo-curtain, .vo-mapctl, .vo-life-layer { transition: none; }
+  .vo-curtain-bar i { width: 100%; opacity: .45; animation: none; }
+}
 .vo-topbar, .vo-actionbar, .vo-sheet-grab, .vo-peek-stats { display: none; }
 
 /* ---------- map controls on the canvas ---------- */

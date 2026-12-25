@@ -1451,12 +1451,14 @@ class Service(Groups):
         if actor.is_person:
             self._person_spoke(tx, thread)
         if group:
+            self._talk(tx, actor, message, chat=self._chat_of(group, thread))
             return {**message, **self._tell_group(tx, office, actor, group, thread, message, original, named, repeated)}
         woke, not_woken = [], []
         spoken_to = {*named, original["author"] if original and original["author_kind"] == AGENT else None}
         # (before a person said yes to a job, their words on it wake only whom they are addressed to)
         waits_ok = thread["kind"] == "job" and actor.is_person and self._awaits_ok(tx, thread["job"])
         for agent, reason in self._listeners(tx, actor, thread, original, named, question):
+            self._talk(tx, actor, message, to=agent)
             why = self._may_hear(tx, office, actor, thread, agent, reason, original) or ("repeated" if repeated else "")
             why = why or ("needs_ok" if waits_ok and agent not in spoken_to else "")
             why = why or self._wake(tx, office, agent, reason, actor, thread["id"], about, message["id"],
@@ -1468,6 +1470,32 @@ class Service(Groups):
         if about:
             self._answers_wait(tx, office, actor, about, message["id"])
         return {**message, "woke": woke, "not_woken": not_woken}
+
+    @staticmethod
+    def _chat_of(group, thread):
+        """The group chat of a talk event: which session, who is in it, and the branch when it is the branch's own, else the
+        room (its id only: who may see it asks what it is called)."""
+        return {"chat": thread["id"], "agents": group["members"], "branch" if group["kind"] == groups.BRANCH else "room": group["id"]}
+
+    @staticmethod
+    def _talk(tx, actor, message, to=None, chat=None):
+        """Office life: an agent said something to a coworker or in a group chat, or a person in a group chat."""
+        if (actor.is_agent and to != actor.id) or (actor.is_person and chat):
+            tx.life.append({"type": "talk", "phase": "say", "at": tx.now, "ref": message["id"], **({"agent": actor.id} if actor.is_agent else {}), **(chat or {"to": to})})
+
+    def talks(self, agent, rows, thread=None):
+        """Whom an agent is answering with a turn, for talk events: its group chat (``thread``) or the coworkers behind these
+        deliveries."""
+        if thread is not None:
+            with self._view() as (tx, office):
+                row = tx.row("thread", thread)
+                group = self._group_of(tx, office, row)
+                return [self._chat_of(group, row)] if group else []
+        return [{"to": other} for other in dict.fromkeys(row["cause"] for row in rows if row["cause_kind"] == AGENT and row["cause"] != agent)]
+
+    def tell_talks(self, agent, talks, phase):
+        """Tell office life that an agent is on its answer (think, write) or through with it (end)."""
+        self._tell_life([{"type": "talk", "phase": phase, "agent": agent, **talk} for talk in talks])
 
     def _tell_group(self, tx, office, actor, group, thread, message, original, named, repeated):
         woke, not_woken = [], []

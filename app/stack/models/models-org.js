@@ -244,7 +244,7 @@
     // The model of a look; kept on the look, so a thing that stands asks for its key once and not every frame.
     function meshOf(kind, k) {
         var m = k.mesh, R = S.state && S.state.renderer;
-        if (m && m.alive && k.meshKind === kind && R) { R.atlas.touch(m, R.stamp); return m; }
+        if (m && m.alive && k.meshKind === kind && R && (!m.light || S.hiOn())) { R.atlas.touch(m, R.stamp); return m; }
         var form = { org: kind }, key = 'org|' + kind;
         FIELDS.forEach(function (f) { if (k[f] != null) { form[f] = k[f]; key += '|' + f + k[f]; } });
         m = S.mesh(key, function () { var b = BUILD[kind](k); b.form = form; return b; }, 'dynamic');

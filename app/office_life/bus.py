@@ -6,9 +6,9 @@ key, so the page stream reuses ``provider_hub.serve_sse`` unchanged (ring of 200
 
 ``publish(ev)``: clean -> enabled -> visible-roster filter -> dedupe (TTL map, bounded) and open
 state (needs until close, interns/moods per agent compare, open stand-up and tournament, and of the
-organization layer: waiting, blocked and in-review jobs, branch health and huddles) -> journal
-append -> fan-out. ``run`` and ``state`` events are journal only (never streamed); job events are
-stream only (the organization layer keeps its own record).
+organization layer: waiting, blocked and in-review jobs, branch health and huddles; who is on an
+answer to whom) -> journal append -> fan-out. ``run`` and ``state`` events are journal only (never
+streamed); job events (the organization layer keeps its own record) and ``talk`` are stream only.
 """
 
 import collections
@@ -25,6 +25,8 @@ TTL_MAX = 5000
 JOBS_MAX = 500          # waiting, blocked and in-review jobs remembered, each
 BRANCHES_MAX = 200
 HUDDLES_MAX = 100
+TALKS_MAX = 200
+TALK_MAX_MS = 2 * 3600 * 1000     # no turn of the office is longer: what is older lost its end
 _HEALTH_FIELDS = ("level", "open", "waiting", "blocked", "needs", "done")
 
 
@@ -51,6 +53,7 @@ class LifeBus(provider_hub.ChatHub):
         self._reviews = collections.OrderedDict()   # job -> work.review event
         self._health = collections.OrderedDict()    # branch -> branch.health event
         self._huddles = collections.OrderedDict()   # job -> huddle.start event
+        self._talks = collections.OrderedDict()     # (agent, coworker or group chat) -> its talk event while it is on an answer
 
     def configure(self, journal=None, roster=None, enabled=None):
         with self._lock:
@@ -84,10 +87,19 @@ class LifeBus(provider_hub.ChatHub):
         if visible is None:
             return ev
         kind = ev["type"]
+        if kind == "talk" and ev["phase"] == "end":
+            return ev                    # (over is over, also for an agent that left meanwhile)
         if ev.get("agent") and ev["agent"] not in visible:
             return None
         if kind == "handoff" and ev.get("to") not in visible:
             return None
+        if kind == "talk":
+            if ev.get("to") and ev["to"] not in visible:
+                return None
+            if "agents" in ev:
+                ev["agents"] = [key for key in ev["agents"] if key in visible]
+                if len(ev["agents"]) < 2:
+                    return None
         if kind in events.WORK:
             if ev.get("to") and ev["to"] not in visible:
                 if kind in ("work.request", "work.handoff"):
@@ -222,6 +234,15 @@ class LifeBus(provider_hub.ChatHub):
             else:
                 self._moods[agent] = mood
             return True
+        if kind == "talk" and ev["phase"] != "say":
+            slot = (agent, ev.get("chat") or ev.get("to"))
+            if ev["phase"] == "end":
+                return self._talks.pop(slot, None) is not None
+            held = self._talks.get(slot)
+            if held and held["phase"] == ev["phase"]:
+                return False
+            self._keep(self._talks, slot, ev, TALKS_MAX)
+            return True
         if kind == "tournament.cheer":
             tour = self._tournament
             return bool(tour and tour["start"].get("id") == ev.get("id"))
@@ -254,7 +275,7 @@ class LifeBus(provider_hub.ChatHub):
         if ev is None:
             return None
         enabled = ev["type"] == "settings" or self.enabled()
-        if not enabled and ev["type"] not in events.WORK_STATE:
+        if not enabled and ev["type"] not in events.WORK_STATE and ev["type"] != "talk":
             return None
         ev = self._roster_filter(ev, self.visible())
         if ev is None:
@@ -268,7 +289,7 @@ class LifeBus(provider_hub.ChatHub):
         with self._lock:
             if not self._admit(ev, now):
                 return None
-            if self.journal is not None and ev["type"] != "settings" and ev["type"] not in events.WORK:
+            if self.journal is not None and ev["type"] != "settings" and ev["type"] not in events.STREAM_ONLY:
                 self.journal.append(ev)
             if ev["type"] not in events.JOURNAL_ONLY:
                 self._seq += 1
@@ -345,6 +366,9 @@ class LifeBus(provider_hub.ChatHub):
             work["health"] = {branch: copy.deepcopy(ev) for branch, ev in self._health.items()}
             work["huddles"] = [copy.deepcopy(ev) for ev in self._huddles.values()
                                if sum(1 for key in ev["agents"] if shown(key)) >= 2]
+            since = int(self._clock() * 1000) - TALK_MAX_MS
+            work["talks"] = [copy.deepcopy(ev) for ev in self._talks.values() if shown(ev["agent"]) and (ev.get("at") or 0) >= since
+                             and (shown(ev["to"]) if ev.get("to") else sum(1 for key in ev["agents"] if shown(key)) >= 2)]
             standup = copy.deepcopy(self._standup)
             tournament = None
             if self._tournament:
@@ -359,8 +383,9 @@ class LifeBus(provider_hub.ChatHub):
         for ev in work["reviews"]:
             if not shown(ev.get("to")):
                 ev.pop("to", None)
-        for ev in work["huddles"]:
-            ev["agents"] = [key for key in ev["agents"] if shown(key)]
+        for ev in work["huddles"] + work["talks"]:
+            if "agents" in ev:
+                ev["agents"] = [key for key in ev["agents"] if shown(key)]
         out = {"needs": needs, "interns": interns, "moods": moods}
         out.update({name: value for name, value in work.items() if value})
         if standup:

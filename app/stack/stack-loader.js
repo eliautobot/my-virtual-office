@@ -13,7 +13,7 @@
 // game.js reads window.VOStack.on() (stack-scene.js), which follows VOGraphics.resolved().
 (function () {
     'use strict';
-    var VERSION = '0.23.0';
+    var VERSION = '0.23.1';
     var FORMS = 'stack/stack-forms.js';
     var FILES = [
         'stack/stack-core.js', 'stack/stack-gl.js', 'stack/stack-hi.js', 'stack/stack-scene.js', 'stack/stack-overlay.js',
@@ -110,7 +110,9 @@
     function loaded() { return state === 'done' && !(forms === 'loading' && highModel() === 'smooth'); }
     function script(src, done, fail) {
         var s = document.createElement('script');
-        s.src = src + '?v=' + VERSION;
+        // (index.html names the file with the server's cache token: then the browser need not ask for it again)
+        var link = document.querySelector('link[data-part="stack"][href^="' + src + '?"]');
+        s.src = link ? link.getAttribute('href') : src + '?v=' + VERSION;
         s.async = false;  // execute in insertion order, including the optional shapes after core
         s.onload = done;
         s.onerror = fail;
@@ -194,6 +196,6 @@
     window.VOGraphics = { pref: pref, set: set, normalize: normalize, resolved: resolved, style: style, highModel: highModel, dof: dof, setDof: setDof, capability: capability, apply: apply,
         status: status, describe: describe, loaded: loaded, markFailed: markFailed, files: FILES.concat(FORMS) };
 
-    // At start: the 3D files load now when 3D will be used (the classic look draws until they are in).
+    // At start: the 3D files load now when 3D will be used (the office waits for them behind its curtain: game.js _bootWait).
     if (resolved() === '3d') load();
 })();

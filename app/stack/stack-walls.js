@@ -50,6 +50,39 @@
         else m.paint(0, -th / 2, h - 1, T, th, 1, C.tone(main, 1.2));
         return m;
     }
+    // Where two partitions meet: a post a little thicker and higher than both. It closes the notch between their ends, and no
+    // two tops of different colours lie in one plane.
+    function postModel(main, trim, trim2) {
+        var h = PART_H + 1, m = S.model(-6, -6, 6, 6, h, 0), body = S.tex.speckle(main, 0.03);
+        m.box(-6, -6, 0, 12, 12, h, function (x, y, z) {
+            if (z < 4) return trim2;
+            if (z < 8) return trim;
+            return z >= h - 1 ? C.tone(main, 1.2) : z >= h - 2 ? C.tone(main, 1.12) : body(x, y, z);
+        });
+        return m;
+    }
+    // [{x, y, wall, idx}] in tiles, kept until the walls change. The post has the colour of the wall that goes on through it, else
+    // of the one that runs up and down.
+    var joints = { key: null, list: [] };
+    function jointsOf(interior) {
+        var key = JSON.stringify(interior.map(function (w) { return [w.x1, w.y1, w.x2, w.y2]; }));
+        if (joints.key === key) return joints.list;
+        var seen = {}, list = [];
+        interior.forEach(function (v, vi) {
+            if (v.x1 !== v.x2 || v.y1 === v.y2) return;
+            var y0 = Math.min(v.y1, v.y2), y1 = Math.max(v.y1, v.y2);
+            interior.forEach(function (h, hi) {
+                if (h.x1 === h.x2) return;
+                var x0 = Math.min(h.x1, h.x2), x1 = Math.max(h.x1, h.x2), at = v.x1 + ',' + h.y1;
+                if (v.x1 < x0 || v.x1 > x1 || h.y1 < y0 || h.y1 > y1 || seen[at]) return;
+                seen[at] = true;
+                var through = v.x1 > x0 && v.x1 < x1 && (h.y1 === y0 || h.y1 === y1);
+                list.push({ x: v.x1, y: h.y1, idx: through ? hi : vi });
+            });
+        });
+        joints = { key: key, list: list };
+        return list;
+    }
     // Where a partition meets the back wall: a post up the wall's face in the partition's colours.
     function pillarModel(h, main, trim, trim2) {
         var m = S.model(-6, 0, 6, 3, h, 0), body = S.tex.speckle(main, 0.03);
@@ -80,22 +113,25 @@
         return { x: sn, y: cs };
     }
 
+    // Seen from behind, the back wall is cut down to this height (null: it stands whole). What hangs on it is not drawn then:
+    // it would float in the air with its back to the viewer (stack-scene.js collect, stack-overlay.js decorItems).
+    S.backCut = function () { return !S.isFlat() && camToward().y < -0.15 ? 22 : null; };
+
     S.wallItems = function (out, idFor) {
         var wh = S.wallFace ? S.wallFace() : ((officeConfig.walls && officeConfig.walls.height) || 90);
         var tw = topWallCfg(), main = dispColor(tw.color, '#37474f'), accent = dispColor(tw.accentColor, '#263238'), trim = dispColor(tw.trimColor, '#ffffff');
-        var cam = camToward();
         var flat = S.isFlat();
         // back wall: its room face points south (+y); seen from behind -> cut down
-        var backCut = !flat && cam.y < -0.15 ? 22 : null;
-        for (var x = 0, n = 0; x < W; x += T, n++) {
+        var backCut = S.backCut();
+        // (one id for all tiles of a wall: Retro draws its outline round the wall, not round every tile)
+        for (var x = 0; x < W; x += T) {
             var w = Math.min(T, W - x);
             var mesh = S.mesh('wall|back|' + w + '|' + wh + '|' + main + accent + trim, (function (w2) { return function () { return backWallModel(w2, wh, main, accent, trim); }; })(w));
-            out.push({ mesh: mesh, x: x, y: wh, z: 0, turn: 0, id: idFor('wall', n, { back: true }), maxZ: backCut });
+            out.push({ mesh: mesh, x: x, y: wh, z: 0, turn: 0, id: idFor('wall', 0, { back: true }), maxZ: backCut });
         }
         // partitions
         var interior = (officeConfig.walls && officeConfig.walls.interior) || [];
         var sel = typeof selectedWallIdx !== 'undefined' && typeof editMode !== 'undefined' && editMode ? selectedWallIdx : null;
-        var k = 0;
         for (var i = 0; i < interior.length; i++) {
             var wl = interior[i];
             var c1 = dispColor(wl.color, '#546e7a'), c2 = dispColor(wl.trimColor, '#ffffff'), c3 = dispColor(wl.trim2Color, '#37474f');
@@ -108,29 +144,36 @@
             if (vert && a0 * T < wh) {
                 var pk = 'wall|pillar|' + wh + '|' + c1 + c2 + c3;
                 var pil = S.mesh(pk, (function (a, b, c) { return function () { return pillarModel(wh, a, b, c); }; })(c1, c2, c3));
-                var ps = { mesh: pil, x: wl.x1 * T, y: wh, z: 0, turn: 0, id: idFor('wall', 1000 + (k++), { wall: wl, idx: i }), shadow: false };
+                var ps = { mesh: pil, x: wl.x1 * T, y: wh + 0.06, z: 0, turn: 0, id: idFor('wall', 1000 + i, { wall: wl, idx: i }), shadow: false };
                 if (sel === i) { ps.tint = [255, 214, 0]; ps.tintAmt = 0.45; }
                 out.push(ps);
             }
             for (var t = a0; t < a1; t++) {
                 if (vert && (t + 1) * T <= wh) continue;
-                var spec = { mesh: pm, x: vert ? wl.x1 * T : t * T, y: vert ? t * T : wl.y1 * T, z: 0, turn: 0, id: idFor('wall', 1000 + (k++), { wall: wl, idx: i }) };
+                var spec = { mesh: pm, x: vert ? wl.x1 * T : t * T, y: vert ? t * T : wl.y1 * T, z: 0, turn: 0, id: idFor('wall', 1000 + i, { wall: wl, idx: i }) };
                 if (sel === i) { spec.tint = [255, 214, 0]; spec.tintAmt = 0.45; }
                 out.push(spec);
             }
         }
+        jointsOf(interior).forEach(function (q) {
+            if (q.y * T <= wh) return;
+            var w = interior[q.idx], a = dispColor(w.color, '#546e7a'), b = dispColor(w.trimColor, '#ffffff'), c = dispColor(w.trim2Color, '#37474f');
+            var mesh = S.mesh('wall|post|' + a + b + c, function () { return postModel(a, b, c); });
+            var spec = { mesh: mesh, x: q.x * T, y: q.y * T, z: 0, turn: 0, id: idFor('wall', 1000 + q.idx, { wall: w, idx: q.idx }) };
+            if (sel === q.idx) { spec.tint = [255, 214, 0]; spec.tintAmt = 0.45; }
+            out.push(spec);
+        });
         // the slab: the front and the two sides of the floor, under it
         if (!flat) {
             var sl = S.mesh('slab|h', function () { return slabModel(T, false); }), sv = S.mesh('slab|v', function () { return slabModel(T, true); });
-            var j = 0;
             for (x = 0; x < W; x += T) {
-                out.push({ mesh: sl, x: x, y: H, z: 0, turn: 0, id: idFor('slab', j++, null), shadow: false });
-                out.push({ mesh: sl, x: x, y: wh - BACK_T - 4, z: 0, turn: 0, id: idFor('slab', j++, null), shadow: false });
+                out.push({ mesh: sl, x: x, y: H, z: 0, turn: 0, id: idFor('slab', 0, null), shadow: false });
+                out.push({ mesh: sl, x: x, y: wh - BACK_T - 4, z: 0, turn: 0, id: idFor('slab', 0, null), shadow: false });
             }
             for (var y = wh - BACK_T - 4; y < H; y += T) {
                 var len = Math.min(T, H - y);
-                out.push({ mesh: sv, x: 0, y: y, z: 0, turn: 0, id: idFor('slab', j++, null), shadow: false, maxZ: 0 });
-                out.push({ mesh: sv, x: W + 4, y: y, z: 0, turn: 0, id: idFor('slab', j++, null), shadow: false });
+                out.push({ mesh: sv, x: 0, y: y, z: 0, turn: 0, id: idFor('slab', 0, null), shadow: false, maxZ: 0 });
+                out.push({ mesh: sv, x: W + 4, y: y, z: 0, turn: 0, id: idFor('slab', 0, null), shadow: false });
                 void len;
             }
         }

@@ -3,7 +3,8 @@
 // draws on a focused agent) against every hair style and every headwear, in front, back and both profiles, standing
 // and dozing (the head droops 2 px). Each case is drawn through Agent.draw twice, without and with the headphones,
 // and the difference is the headphones:
-//   - with a full costume or a headwear whose HEADWEAR_STYLES row says phones: false: nothing is drawn;
+//   - with a full costume or a headwear whose HEADWEAR_STYLES row says phones: false the band runs behind the head:
+//     the cups are on the ears, and nothing is drawn over the hat;
 //   - otherwise the band rests on the highest thing on the head: no hair or hat pixel above the band's top two rows
 //     in the band's own columns (nothing pokes through it), and the head's highest pixel is the row right under the
 //     band (no gap), standing and dozing alike (the band moves with the head).
@@ -42,8 +43,8 @@ try {
           const i = (y * 80 + x) * 4;
           if (A[i] !== B[i] || A[i + 1] !== B[i + 1] || A[i + 2] !== B[i + 2] || A[i + 3] !== B[i + 3]) { if (y < yb) { yb = y; cols.clear(); } if (y === yb) cols.add(x); }
         }
-        if (hidden) { seen.hidden++; if (yb !== 999) bad.push(label + ': drawn although hidden'); return; }
         if (yb === 999) { bad.push(label + ': not drawn'); return; }
+        if (hidden) { seen.hidden++; if (yb < CY - 36) bad.push(label + ': a band over the hat (' + (yb - CY) + ')'); return; }
         seen.drawn++;
         let above = 999, headTop = 999;
         cols.forEach(x => { for (let y = 0; y < 100; y++) if (op(A, x, y)) { above = Math.min(above, y); break; } });
@@ -62,7 +63,7 @@ try {
       return { seen, costumes: costumes.length, bad: show.slice(0, 10), nBad: bad.length, nStand: bad.filter(b => !/dozing/.test(b)).length };
     });
     assert.ok(!r.missing, 'VOLifeMoods.headphones (the art) is not exported');
-    console.log(`  ${r.seen.cases} cases: ${r.seen.drawn} with headphones, ${r.seen.hidden} hidden (hats with phones: false, ${r.costumes} costumes)`);
+    console.log(`  ${r.seen.cases} cases: ${r.seen.drawn} with the band on top, ${r.seen.hidden} with the band behind the head (hats with phones: false, ${r.costumes} costumes)`);
     assert.equal(r.nBad, 0, r.nBad + ' bad (' + r.nStand + ' standing), e.g. ' + r.bad.join(' | '));
   });
   await T.check('no page errors', async () => assert.deepEqual(o.errors, []));

@@ -33,6 +33,7 @@ Server write sites (tasks, XP, projects, A2A, assignments) go through hooks.py.
 import collections
 import json
 import os
+import re
 import threading
 import time
 
@@ -45,6 +46,8 @@ SMS_EVERY_S = 15.0
 SMS_READ_MAX = 256 * 1024
 RECONCILE_EVERY_S = 30.0
 GONE_GRACE_S = 60.0          # a run/approval presence no longer holds is closed after this long
+SEND_HOLD_S = 0.5            # a sessions_send that OpenClaw refuses fails at once: only what lasts longer, or worked, was sent
+TALK_PAIR_S = 3.0            # one message is often reported twice (the tool that sends it, the session it arrives in)
 HANDOFF_PAIR_S = 20.0        # one handoff per sender -> receiver pair in this window (two signals, one walk)
 CRON_GAP_S = 90.0            # one alarm per agent in this window (subscription + task signal)
 CHILD_STALE_S = 6 * 3600     # an OpenClaw subagent session never reported idle again
@@ -60,11 +63,12 @@ DEFERRED_WRAPPERS = frozenset({"tool_call", "dispatch_action"})
 DOWN_STATES = frozenset({"offline", "down", "error", "disconnected", "unreachable", "closed", "failed"})
 START_PHASES = frozenset({"start", "started", "call", "begin"})
 HANDOFF_TOOLS = {"sessions_send": "send", "sessions_spawn": "spawn"}
+_REPLY_RE = re.compile(r'"reply"\s*:\s*"[^"]')          # (the result of a sessions_send that waited for its answer)
 PROVIDER_ALIASES = {"claude": "claude-code", "claude_code": "claude-code", "claudecode": "claude-code",
                     "gemini": "antigravity", "built-in": "builtin", "built_in": "builtin", "local": "builtin"}
 LAYER_KINDS = frozenset({"provider.status", "provider.disconnected", "run.start", "run.end", "approval.requested",
                          "approval.resolved", "question.requested", "question.resolved", "tool.start", "tool.update",
-                         "agent.activity",
+                         "tool.end", "agent.activity",
                          "agent.need", "agent.helpers", "session.task"})
 LAYER_FIELDS = ("type", "kind", "connectionId", "agentKey", "sessionKey", "runId", "approvalId", "questionId", "approved",
                 "decision", "status", "state", "expiresAt", "active", "children", "change", "taskId", "needId", "need",
@@ -217,6 +221,9 @@ class Sources:
         self.agent_cid = {}
         self.children = {}                           # parent -> {child session key: last seen}
         self.pairs = {}                              # (from, to) -> last handoff time
+        self.said = {}                               # (from, to) -> last message told as talk
+        self._sends = collections.OrderedDict()      # "run:tool" of a sessions_send under way in the layer (seen by the tap)
+        self.waits = collections.OrderedDict()       # "run:tool" -> {pair, due, told} while it waits for the answer
         self.cron_last = {}                          # agent -> last cron.fire time
         self.cron_done_last = {}                     # (agent, ref) -> last cron.done time
         self.sms = {}                                # path -> [inode, offset]
@@ -594,6 +601,7 @@ class Sources:
             run["tools"][events.tool_kind(name)] += 1
         if target and name in HANDOFF_TOOLS:
             self._handoff(agent, self.status_key(target), HANDOFF_TOOLS[name], run_id or None, "openclaw", at)
+            self._talk(agent, self.status_key(target), at=at)
 
     def _handoff(self, sender, receiver, via, ref, provider, at=None):
         if not sender or not receiver or sender == receiver:
@@ -609,6 +617,44 @@ class Sources:
                 for pair in [p for p, t in self.pairs.items() if now - t >= HANDOFF_PAIR_S]:
                     self.pairs.pop(pair, None)
         return frame
+
+    def _talk(self, sender, receiver, phase="say", at=None):
+        """One agent says something to another, or is on its answer (events.TALK_PHASES)."""
+        if not sender or not receiver or sender == receiver:
+            return
+        if phase == "say":
+            now = self.now()
+            if now - self.said.get((sender, receiver), -1e9) < TALK_PAIR_S:
+                return
+            self.said[(sender, receiver)] = now
+            if len(self.said) > 500:
+                self.said = {pair: t for pair, t in self.said.items() if now - t < TALK_PAIR_S}
+        self.emit("talk", sender, phase=phase, to=receiver, at=at)
+
+    def _sent(self, wait, at=None):
+        """A sessions_send is really on its way: its words, and whoever got them is on the answer."""
+        if not wait["told"]:
+            wait["told"] = True
+            sender, receiver = wait["pair"]
+            self._talk(sender, receiver, at=at)
+            self._talk(receiver, sender, "think", at)
+
+    def _flush_sends(self):
+        now = self.now()
+        for wait in list(self.waits.values()):
+            if wait["due"] <= now:
+                self._sent(wait)
+
+    def _answered(self, call, ok, replied, at):
+        """A sessions_send is over: whoever it was for is through, and has answered when its result says so."""
+        wait = self.waits.pop(call, None)
+        if wait is None or not (ok or wait["told"]):
+            return                       # (refused: nobody was told anything)
+        self._sent(wait, at)
+        sender, receiver = wait["pair"]
+        self._talk(receiver, sender, "end", at)
+        if replied:
+            self._talk(receiver, sender, "say", at)
 
     def _first_call(self, run_id, call):
         """False when this OpenClaw tool call was already counted: agent ``tool`` stream frames and
@@ -683,6 +729,7 @@ class Sources:
                 sender = self.status_key(info.get("from"))
                 if sender and sender != agent:
                     self._handoff(sender, agent, "send", None, "openclaw", at)
+                    self._talk(sender, agent, at=at)
             elif info.get("channel"):
                 self.emit("visitor", agent, "visitors", provider="openclaw", channel=info["channel"],
                           session=info["key"], at=at)
@@ -728,6 +775,11 @@ class Sources:
                 data["task"] = {name: task.get(name) for name in ("id", "taskId", "status", "runtime", "kind",
                                                                   "sourceId", "runId") if name in task}
             call = f"{event.get('runId')}:{event.get('toolId')}"
+            if kind == "tool.end":
+                if self._sends.pop(call, None) is None:
+                    return
+                data["ok"] = event.get("ok") is not False
+                data["replied"] = data["ok"] and bool(_REPLY_RE.search(str(event.get("text") or "")))
             if kind == "tool.update":
                 # (a wrapped tool's arguments may come after its start: OpenClaw's deferred tools via tool_call)
                 if call not in self._layer_tools or not event.get("raw"):
@@ -746,6 +798,8 @@ class Sources:
                     _remember(self._layer_tools, call, limit=200)
                     self._layer_tools[call] = data["name"]
                     return
+                if data.get("name") == "sessions_send":
+                    _remember(self._sends, call, limit=200)
         except Exception:
             return
         self._put(self._layer_event, data, self.now_ms())
@@ -781,6 +835,8 @@ class Sources:
             return
         if kind == "run.end":
             self.layer_runs.pop(run, None)
+            for call in [call for call in self.waits if call.startswith(f"{run}:")]:
+                self._answered(call, False, False, at)
             if run:
                 self._close_where(lambda n: n.get("run") == run and n.get("src") == "hub", "gone", at)
             return
@@ -819,7 +875,16 @@ class Sources:
             if name in HANDOFF_TOOLS and target:
                 other = self.layer_office_id(cid, target)
                 if other:
-                    self._handoff(agent, self.status_key(other), HANDOFF_TOOLS[name], run or None, provider, at)
+                    receiver, call = self.status_key(other), f"{run}:{data.get('toolId')}"
+                    self._handoff(agent, receiver, HANDOFF_TOOLS[name], run or None, provider, at)
+                    if name != "sessions_send":
+                        self._talk(agent, receiver, at=at)
+                    elif receiver and receiver != agent and call not in self.waits:
+                        self.waits[call] = {"pair": (agent, receiver), "due": self.now() + SEND_HOLD_S, "told": False}
+                        while len(self.waits) > 200:
+                            self._answered(next(iter(self.waits)), False, False, at)
+        elif kind == "tool.end":
+            self._answered(f"{run}:{data.get('toolId')}", bool(data.get("ok")), bool(data.get("replied")), at)
         elif kind == "agent.helpers":
             self._set_helpers(agent, "layer-children", int(data.get("children") or 0))
         elif kind == "session.task":
@@ -1005,6 +1070,7 @@ class Sources:
     def tick(self):
         now = self.now()
         self._flush_interns()
+        self._flush_sends()
         if now >= self._next_sms:
             self._next_sms = now + SMS_EVERY_S
             try:
@@ -1019,7 +1085,7 @@ class Sources:
                 pass
 
     def _timeout(self):
-        due = [self._next_sms, self._next_reconcile] + list(self.intern_due.values())
+        due = [self._next_sms, self._next_reconcile, *self.intern_due.values(), *(wait["due"] for wait in self.waits.values() if not wait["told"])]
         return max(0.05, min(due) - self.now()) if due else 1.0
 
     def _run(self):

@@ -5522,6 +5522,7 @@ function _spawnStandSpots(count, people) {
 
 // Fetch roster from server
 var _rosterLoaded = false;
+var _rosterAnswered = false;  // the server has said who is here, even if that was nobody yet
 var _rosterRequest = 0;
 function _fetchRoster() {
     if (document.hidden && _rosterLoaded) return;
@@ -5529,6 +5530,7 @@ function _fetchRoster() {
     fetch('/api/agents').then(function(r) { return r.json(); }).then(function(data) {
         // A delayed poll must not undo a newer provider update. An empty, valid list retires the last desk.
         if (request !== _rosterRequest) return;
+        if (Array.isArray(data.agents)) _rosterAnswered = true;
         if (Array.isArray(data.agents) && (_rosterLoaded || data.agents.length > 0)) {
             AGENT_DEFS = _buildAgentDefs(data.agents);
             _autoAssignDesks(AGENT_DEFS);
@@ -6414,6 +6416,27 @@ function _drawFacialHair(ctx, app, view, f) {
 // The one list of headwear ids: Agent Studio reads it (label = tile name).
 // covers: the hat sits over the top of the head, so hair must not show above
 // it (read by the hair drawing). An unknown id draws nothing.
+// How headphones (Office life: focused; the radio's hosts) sit on a look, in a view: { behind: true } = the band goes
+// round the back of the head, else top = the row it rests on (the highest thing on the head: hair or a soft hat).
+function _headphonesFit(app, view) {
+    app = app || {};
+    var row = _headwearRow(app.headwear), side = view === 'left' || view === 'right';
+    if (_lookCostume(app) || (row && row.phones === false)) return { behind: true, top: null };
+    var top = _hairTopY(app.hairStyle, side ? 'side' : view === 'up' ? 'back' : 'front');
+    if (row) {
+        var cut = HAIR_HAT_CUT[app.headwear]; // hair under a covering hat stops at this line
+        if (cut !== undefined && top < cut) top = cut;
+        var ht = _headwearTopY(app.headwear, view, _headCrownY(app, view)); // small hats rest on the crown
+        if (ht != null && ht < top) top = ht;
+    }
+    return { behind: false, top: top };
+}
+// The band behind the head, at the cups' height: hidden from the front, across the back, and from the ear backwards in
+// profile. fill(x, y, w, h) mirrors a left profile.
+function _headphonesBehind(view, y, fill) {
+    if (view === 'up') fill(-13, y, 26, 2);
+    else if (view === 'left' || view === 'right') { fill(-12, y, 8, 2); fill(-13, y - 1, 2, 2); }
+}
 var HEADWEAR_STYLES = [
     { id: 'hardhat', label: 'Hard hat', covers: true, phones: false }, { id: 'cap', label: 'Cap', covers: true },
     { id: 'crown', label: 'Crown', covers: false, phones: false }, { id: 'tiara', label: 'Tiara', covers: false },
@@ -6422,8 +6445,8 @@ var HEADWEAR_STYLES = [
     { id: 'santa', label: 'Santa hat', covers: true, phones: false }, { id: 'witch', label: 'Witch hat', covers: true, phones: false },
     { id: 'sunhat', label: 'Sun hat', covers: true, phones: false }, { id: 'bow', label: 'Hair bow', covers: false }
 ];
-// phones: false = the Office life headphones are not drawn with it (a hard or tall hat, a crown, or a headset that
-// already is one); with the others the band sits on top of the hat (docs/OFFICE-LIFE.md).
+// phones: false = no headphone band over it (a hard or tall hat, a crown, a headset): the band runs behind the head;
+// with the others it sits on top of the hat (_headphonesFit, docs/OFFICE-LIFE.md).
 // view: 'down' (front, default) | 'up' (back) | 'left' | 'right'. Profile art is
 // drawn facing right and mirrored for left, like _drawHeadSide.
 // crown (optional, v0.12 polish): the top row of the head or hair in its middle columns (_headCrownY); a headwear
@@ -8409,7 +8432,7 @@ class Agent {
             // Near side of the table: upper arm down, forearm resting on the lap
             ctx.fillStyle = _sleeve; ctx.fillRect(-2, -21, 4, 11);
             _armOut(_vdir > 0 ? -1 : 1, -11, 9, 3, _vdir);
-        } else if (_side && isMoving && this.carryItem) {
+        } else if (_side && this.carryItem && (isMoving || !this.isSitting)) {
             // Carrying a drink or snack in profile: forearm forward to the cup
             ctx.fillStyle = _sleeve; ctx.fillRect(-2, -21, 4, 8);
             _armOut(_vdir > 0 ? 1 : -1, -14, 8, 3, _vdir);
@@ -8551,7 +8574,7 @@ class Agent {
         // --- CARRIED ITEM (while walking) ---
         // Follows the walk view (Z-16): in the front hand from the side,
         // hidden in front of the body from behind.
-        if (this.carryItem && isMoving && _view !== 'up') {
+        if (this.carryItem && (isMoving || (!this.isSitting && !this.idleAction && !this._lifePose && !this._lifeCarry && !_sg)) && _view !== 'up') {
             const itemX = _side ? (_vdir > 0 ? 8 : -16) : this.faceDir > 0 ? 12 : -19;
             if (this.carryItem === 'coffee') {
                 ctx.fillStyle = '#fff'; ctx.fillRect(itemX, -18, 8, 10);
@@ -9980,7 +10003,7 @@ function _sigFrame(id, p, seated, still) {
         var u = Math.round(pulse(3) * 7);
         f.R = [15, -34 - u]; f.Re = [16, -25]; f.P = [12, -36 - (u >> 1)]; f.Pe = [8, -26]; f.fist = true; // profile: up ahead of the face
     } else if (id === 'spin') {        // one turn, arms out (seated: the chair turns, _sigSpinK)
-        f.spin = still ? 0 : Math.floor(Math.min(0.999, p) * 4) % 4; f.L = [-16, -15]; f.R = [16, -15]; f.P = [8, -15];
+        f.spin = still ? 0 : Math.floor(Math.min(0.999, p) * 4) % 4; f.turn = still ? 0 : p * p * (3 - 2 * p); f.L = [-16, -15]; f.R = [16, -15]; f.P = [8, -15];
     } else if (id === 'dance') {       // arms up and down on the beat, a sway and a bob
         var odd = Math.floor(p * 8) % 2;
         f.L = odd ? [-15, -12] : [-15, -35]; f.Le = odd ? null : [-16, -27]; f.R = odd ? [15, -35] : [15, -12]; f.Re = odd ? [16, -27] : null;
@@ -10006,6 +10029,28 @@ function _sigFrame(id, p, seated, still) {
         f.P = [6 + (apart ? 0 : 3), -16]; f.Pe = [2, -13]; f.F = [10 - (apart ? 2 : 0), -17];
     }
     return f;
+}
+// The same frame as a rig for the 3D office (radio-moves solve3d: x = image right when it faces you, y = forward, z up),
+// so a move has one definition for every look. Sizes: classic shoulder row -20, head -38; 3D shoulder 24, head 45.
+function _sigRig(f, seated, fem) {
+    var M = window.VORadioMoves;
+    if (!M || !f) return null;
+    var r = M.base(), hang = { l: r.l, r: r.r };
+    var up = function(y) { var d = -20 - y; return d > 0 ? d * 1.25 : d / 0.9; };
+    [['l', f.L, f.Le, f.F || f.P], ['r', f.R, f.Re, f.P]].forEach(function(k) {
+        if (!k[1]) { r[k[0]] = hang[k[0]]; return; }
+        var h = [Math.abs(k[1][0]) - 11, Math.max(0.5, k[3] ? k[3][0] * (k[1][1] < -30 ? 0.35 : 1) : 0.5), up(k[1][1])];
+        var pole = k[2] ? [Math.abs(k[2][0]) - 11 - h[0] / 2 + 1.5, -h[1] / 2, up(k[2][1]) - h[2] / 2] : [0.8, -0.6, -0.8];
+        if (f.after) { h = [Math.abs(k[1][0]) - 10, 10.5, h[2]]; pole = [1, 0.2, -0.3]; } // at the brow, in front of the face
+        r[k[0]] = { h: h, pole: pole, hand: f.fist ? 'fist' : f.after ? 'flat' : 'open', behind: false, near: f.after };
+    });
+    if (seated) { r.fl = r.fr = null; r.chest = [f.ux * 1.4, 0, -f.uy * 1.2]; }
+    else {
+        r.root = [0, 0, -f.jy * 1.2]; r.turn = f.turn || 0; r.chest = [f.ux * 1.4, f.hx, -f.uy];
+        if (f.jy < -1) { r.fl.f = [-M.LIMBS.HIP_X, -1.5, 1]; r.fr.f = [M.LIMBS.HIP_X, -1.5, 1]; r.fl.toe = r.fr.toe = -1; } // legs bent in the air
+    }
+    r.head = [0, f.hx * 1.3, -f.hy * 1.1];
+    return M.solve3d(r, fem ? 10 : 12);
 }
 // Arms of a move frame before the head (body space). view = the drawn view; the hand in front of the face (salute)
 // waits for _drawSigAfterHead in the front view and in profile.
@@ -10993,6 +11038,7 @@ function drawAgentActivityChips() {
     // the neighbours' controls (and of each other) when agents stand close.
     var fixed = [], shown = [];
     order.forEach(function(agent) {
+        agent._chipWas = agent._chipRect; // (where it was last: the lines between agents who talk keep clear of it)
         agent._chipRect = null; // screen rect of the chip drawn this frame (tests, hit checks)
         agent._ctl = null;
         if (agent._tagFrame !== frame) return; // the character was not drawn this frame
@@ -11030,6 +11076,8 @@ function drawAgentActivityChips() {
         c.bubble = pick || (least && least.r) || b;
         fixed.forEach(function(f) { if (f.key === agent.statusKey) f.rects.push(c.bubble); });
     });
+    // Lines between agents who talk to each other: the tags have their places now and are painted over them.
+    if (window.VOTalk) window.VOTalk.draw(ctx, displayW, displayH);
     var placedChips = [];
     for (var i = 0; i < order.length; i++) {
         var agent = order[i];
@@ -17777,6 +17825,7 @@ canvas.addEventListener('mousemove', function(e) {
 }, { passive: true });
 canvas.addEventListener('mouseleave', function() {
     if (_hoverAgent) { _hoverAgent = null; _markSceneDirty(); }
+    if (window.VOLife && typeof window.VOLife.hover === 'function') window.VOLife.hover(-1e5, -1e5); // (nothing glows without a pointer)
     if (!editMode && canvas.style.cursor === 'pointer') canvas.style.cursor = '';
 });
 
@@ -23457,35 +23506,43 @@ function _renderStackFrame(now) {
         drawEditHUD();
     }
 }
-// 3D at start (v0.13.1): when this browser's Graphics setting resolves to 3D, the
-// office area stays empty (the surround, then a quiet "Loading" line) until the 3D
-// files are in, the 3D renderer is on and the layout has come from the server; it
-// then opens straight in the diorama at its 3D angle. Before, the classic look drew
-// first, then the 3D view took over flat and tilted in. Classic 2D, no WebGL 2, a 3D
-// start that fails or takes over 10 s: the office draws as before.
-var _boot3d = { done: false, t0: 0 };
-function _boot3dWait(now) {
-    var b = _boot3d;
+// The start. The office stays behind a curtain (index.html, ui-modern.css .vo-curtain) until it is complete in the look
+// this browser uses: the layout and the people are there and, in 3D, every model is made. Then the curtain lifts once.
+// It never opens in one look and changes to another: the classic look stands in for 3D only when 3D cannot start here
+// (no WebGL 2, its files do not load, or they have not come after BOOT_MAX_MS), and then for the whole visit.
+// Only time in which the page is really on screen counts: a tab opened in the background has not used any up.
+var BOOT_MAX_MS = 40000, BOOT_WARM_MS = 28, BOOT_PEOPLE_MS = 6000, BOOT_EMPTY_MS = 1500;
+var _boot = { done: false, lifted: false, seen: 0, last: 0 };
+function _bootWait(now) {
+    var b = _boot;
     if (b.done) return false;
-    if (!b.t0) b.t0 = now;
+    b.seen += b.last ? Math.max(0, Math.min(500, now - b.last)) : 0;
+    b.last = now;
     var G = window.VOGraphics, S = window.VOStack;
-    var want = !!(G && typeof G.resolved === 'function' && G.resolved() === '3d');
+    var solid = !!(G && typeof G.resolved === 'function' && G.resolved() === '3d');
+    var late = b.seen > BOOT_MAX_MS;
     var layout = _serverConfigLoaded || _serverConfigAttempts > 1;   // (a server that did not answer: the cached layout)
-    var ready = want && layout && !!(S && typeof S.on === 'function' && S.on());
-    // v0.17 perf: bake the office's 3D models a slice of each frame behind this screen (no frozen first frame)
-    if (ready && typeof S.prewarm === 'function' && now - b.t0 < 8000 && S.prewarm(now)) ready = false;
-    if (!want || ready || now - b.t0 > 10000) {
-        b.done = true;
-        if (ready && typeof S.snapCam === 'function') S.snapCam();
-        _markSceneDirty();
-        return false;
-    }
-    return true;
+    // (an empty first list may be a server that is still looking for its agents)
+    var people = _rosterLoaded || (_rosterAnswered && b.seen > BOOT_EMPTY_MS) || b.seen > BOOT_PEOPLE_MS;
+    var on = solid && layout && !!(S && typeof S.on === 'function' && S.on());
+    // the 3D models are made here, a slice per frame, while the people may still be on their way
+    var warming = on && !late && typeof S.prewarm === 'function' && S.prewarm(now, BOOT_WARM_MS);
+    if (!late && !(layout && people && !warming && (on || !solid))) return true;
+    if (solid && !on && typeof G.markFailed === 'function') G.markFailed();
+    b.done = true;
+    if (on && typeof S.snapCam === 'function') S.snapCam();
+    _markSceneDirty();
+    return false;
 }
-function _drawBoot3dWait(now) {
-    _markSceneDirty();                                  // keep checking every frame
-    if (now - _boot3d.t0 < 600) return;                 // a quick start shows no text at all
-    _canvasText('Loading the office...', Math.round(displayW / 2), Math.round(displayH / 2), '#6f7a91', 1, 'center', 'middle');
+// The first complete frame is on the canvas: let it be seen.
+function _liftCurtain() {
+    if (_boot.lifted) return;
+    _boot.lifted = true;
+    requestAnimationFrame(function() {
+        document.documentElement.classList.remove('vo-office-loading');
+        try { window.dispatchEvent(new CustomEvent('vo:office-ready')); } catch (e) { /* old browser */ }
+        setTimeout(function() { var c = document.getElementById('vo-curtain'); if (c) c.remove(); }, 1000);
+    });
 }
 
 function _renderFrame(now) {
@@ -23501,8 +23558,9 @@ function _renderFrame(now) {
     // Clear entire canvas (the same surround in every UI theme)
     ctx.fillStyle = OFFICE_SURROUND;
     ctx.fillRect(0, 0, displayW, displayH);
-    // 3D at start: a browser set to 3D opens in 3D (no classic frames first)
-    if (_boot3dWait(now)) { _drawBoot3dWait(now); return; }
+    // At start nothing is drawn before all of it can be (the curtain is over the canvas).
+    if (_bootWait(now)) { _markSceneDirty(); return; }
+    _liftCurtain();
     // 3D (v0.13): the sprite-stack diorama draws the world (stack/*.js); the classic
     // renderer below stays as the fallback (no WebGL2, ?classic=1).
     if (_stackOn()) { _renderStackFrame(now); return; }     // (false too while its files are still arriving)
@@ -31298,6 +31356,44 @@ window.VOLifeHost = {
     viewRect: function(out) {
         var o = _cameraOrigin(), s = o.s || 1;
         out.x0 = -o.x / s; out.y0 = -o.y / s; out.x1 = (displayW - o.x) / s; out.y1 = (displayH - o.y) / s;
+        return out;
+    },
+    // --- lines between agents who talk (office-life/talk.js), canvas CSS px, asked while the name tags are drawn ---
+    // An agent's name tag, or the bare point where it would be when the agent is out of view.
+    tagOf: function(agent) {
+        if (agent._ctl) return agent._ctl.tag;
+        var p = _entityCanvasAt(agent, 60);
+        return { x: p.x, y: p.y, w: 0, h: 0 };
+    },
+    // A name tag for something that is no agent (a group chat's name): the agents' own pill, at the size theirs have now.
+    // owner: an object that keeps it from frame to frame.
+    nameTag: function(owner, name, color) {
+        owner.name = String(name || ''); owner.color = color;
+        return _agentTagPill(owner, _tagFontPx(getBaseScale() * camera.zoom), false);
+    },
+    drawTag: function(tag, x, y) { _blitChip(tag.bmp, x, y); },
+    // Light round a tag at r in this colour, k 0..1; the tag is painted over it.
+    tagGlow: function(r, color, k) {
+        var smooth = !!(window.VOStack && VOStack.smoothOn && VOStack.smoothOn()), round = smooth ? r.h * 0.46 + 2 : 2;
+        ctx.save();
+        ctx.globalAlpha *= k;
+        ctx.fillStyle = ctx.shadowColor = color;
+        for (var blur = 22; blur >= 8; blur -= 14) {
+            ctx.shadowBlur = blur * (DPR || 1);
+            ctx.beginPath(); ctx.roundRect(r.x - 2, r.y - 2, r.w + 4, r.h + 4, round); ctx.fill();
+        }
+        ctx.restore();
+    },
+    // What a line should not cross: everybody's name, button and sign, and their faces ({key, x, y, w, h, face}).
+    inTheWay: function() {
+        var out = [], half = 15 * getBaseScale() * camera.zoom;
+        agents.forEach(function(a) {
+            var c = a._ctl;
+            if (!c) return;
+            [c.tag, c.bubbleShown || (agentChatData[a.statusKey] || []).length ? c.bubble : null, a._chipWas].forEach(function(r) { if (r) out.push({ key: a.statusKey, x: r.x, y: r.y, w: r.w, h: r.h, face: false }); });
+            var chin = _entityCanvasAt(a, 14), top = c.tag.y + c.tag.h;
+            if (chin.y > top) out.push({ key: a.statusKey, x: chin.x - half, y: top, w: 2 * half, h: chin.y - top, face: true });
+        });
         return out;
     },
     // Is a character's body squarely under this canvas point? (it wins over a marker's grown hit box)

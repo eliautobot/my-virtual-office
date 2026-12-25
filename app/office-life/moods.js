@@ -6,7 +6,7 @@
 // /state open.moods. "waiting" comes from the open needs (needs.open/close);
 // asleep is the office's own offline Zzz (nothing to do here).
 //   focused  -> headphones on the head + lean-in typing (host 'type' pose, at the
-//               desk while working) + a small headphones icon by the name tag
+//               desk while working); no icon: the headphones on the head say it
 //   stuck    -> hand on the head every ~12 s for 2 s + a small storm-cloud icon
 //   relieved -> a stretch at the desk (replaces the office's random stretch,
 //               hence claims: ['stretch']) and a "phew" puff
@@ -28,8 +28,8 @@
     var TICK_MS = 150;
     // The pose each mood puts on a free agent (stuck cycles, focused holds while typing).
     var MOOD_POSE = { stuck: 'headscratch', focused: 'type' };
-    var COLORS = { focused: '#b388ff', stuck: '#b0bec5', waiting: '#fbbf24', relieved: '#81c784' };
-    var ICONS = { focused: 'moodFocused', stuck: 'moodStuck', waiting: 'moodWaiting' };
+    var COLORS = { stuck: '#b0bec5', waiting: '#fbbf24', relieved: '#81c784' };
+    var ICONS = { stuck: 'moodStuck', waiting: 'moodWaiting' };
 
     var moods = {};    // key -> {mood, since}
     var needs = {};    // key -> {ref: true}
@@ -50,10 +50,7 @@
     // ---- pixel icons (7x7, drawn x2 so they stay crisp at every zoom) ----
     function registerIcons() {
         var S = sprites();
-        if (!S || S.has('moodFocused')) return;
-        S.register('moodFocused', { w: 7, h: 7, paint: function (g) {
-            S.bitmap(g, ['.KKKKK.', 'K.....K', 'K.....K', 'PP...PP', 'PP...PP', 'PP...PP', '.......'], { K: '#eceff1', P: COLORS.focused });
-        } });
+        if (!S || S.has('moodStuck')) return;
         S.register('moodStuck', { w: 7, h: 7, paint: function (g) {
             S.bitmap(g, ['..LLL..', '.LLLLL.', 'LLLLLLL', '.GGGGG.', '...Y...', '..Y....', '...Y...'], { L: '#eceff1', G: '#90a4ae', Y: '#ffd54f' });
         } });
@@ -101,27 +98,14 @@
     // and back show both cups, a profile shows the band edge-on over the crown
     // and one cup on the ear (the side head's ear is x -3..0, y -31..-27 facing
     // right, mirrored facing left).
-    // v0.12: the band rests on the highest thing on the head in that view (the hair's top from _hairTopY, or the
-    // top of a cap, beanie, headband, goggles or tiara measured from the hat's own art), and moves with the head
-    // (agent._drawHeadDy / _drawHeadDx: dozing, bent over a phone, the work animations and signature moves). Not drawn with a full costume or a headwear whose table entry
-    // says phones: false (hard hat, crown, Santa hat, witch hat, sun hat, headset). Rule: docs/OFFICE-LIFE.md.
-    function headphonesTop(ch, view) {
-        var g = window, app = typeof ch.getAppearance === 'function' ? ch.getAppearance() : (ch.appearance || {});
-        if (!app) app = {};
-        if (app.costume) return null;
-        var side = view === 'left' || view === 'right';
-        var top = typeof g._hairTopY === 'function' ? g._hairTopY(app.hairStyle, side ? 'side' : view === 'up' ? 'back' : 'front') : -46;
-        var hw = app.headwear, row = null;
-        (g.HEADWEAR_STYLES || []).forEach(function (h) { if (h.id === hw) row = h; });
-        if (row) {
-            if (row.phones === false) return null;
-            var cut = g.HAIR_HAT_CUT ? g.HAIR_HAT_CUT[hw] : undefined;  // hair under a covering hat stops at this line
-            if (cut !== undefined && top < cut) top = cut;
-            var crown = typeof g._headCrownY === 'function' ? g._headCrownY(app, view) : null;  // small hats rest on it
-            var ht = typeof g._headwearTopY === 'function' ? g._headwearTopY(hw, view, crown) : null;
-            if (ht != null && ht < top) top = ht;
-        }
-        return top;
+    // The band rests on the highest thing on the head (hair, or a cap, beanie, headband, goggles, tiara or bow), or
+    // runs behind the head with a hat it would cut through (hard hat, crown, Santa hat...) and with a costume
+    // (_headphonesFit in game.js), and moves with the head (agent._drawHeadDy / _drawHeadDx: dozing, bent over a
+    // phone, the work animations and signature moves). The headphones on the head are the sign of a focused agent:
+    // there is no icon by the name tag. Rule: docs/OFFICE-LIFE.md.
+    function headphonesFit(ch, view) {
+        var app = typeof ch.getAppearance === 'function' ? ch.getAppearance() : (ch.appearance || {});
+        return typeof window._headphonesFit === 'function' ? window._headphonesFit(app, view) : { behind: false, top: -46 };
     }
     function drawHeadphones(ctx, ch) {
         var m = moods[keyOf(ch)];
@@ -131,20 +115,22 @@
     // The art alone (also VOLifeMoods.headphones: the tests and the sheets draw it through Agent.draw).
     function headphonesArt(ctx, ch) {
         var view = ch._drawView || 'down';
-        var top = headphonesTop(ch, view);
-        if (top == null) return;
+        var fit = headphonesFit(ch, view);
         var dx = ch._drawHeadDx || 0;  // the head's sideways shift at work (v0.12 moves: papers, talking, a signature move)
         if (dx) ctx.translate(dx, 0);
-        try { headphonesShape(ctx, ch, view, top); } finally { if (dx) ctx.translate(-dx, 0); }
+        try { headphonesShape(ctx, ch, view, fit); } finally { if (dx) ctx.translate(-dx, 0); }
     }
-    function headphonesShape(ctx, ch, view, top) {
-        var y0 = Math.min(top - 2, -38) + (ch._drawHeadDy || 0), cupY = -35 + (ch._drawHeadDy || 0);
+    function headphonesShape(ctx, ch, view, fit) {
+        var y0 = Math.min((fit.top || 0) - 2, -38) + (ch._drawHeadDy || 0), cupY = -35 + (ch._drawHeadDy || 0);
         if (view === 'left' || view === 'right') {
             var dir = view === 'left' ? -1 : 1;
             var f = function (x, y, w, h) { ctx.fillRect(dir > 0 ? x : -x - w, y, w, h); };
             ctx.fillStyle = '#263238';
-            f(-5, y0, 5, 2);
-            if (cupY - y0 - 2 > 0) f(-4, y0 + 2, 3, cupY - y0 - 2);
+            if (fit.behind) window._headphonesBehind(view, cupY + 3, f);
+            else {
+                f(-5, y0, 5, 2);
+                if (cupY - y0 - 2 > 0) f(-4, y0 + 2, 3, cupY - y0 - 2);
+            }
             ctx.fillStyle = '#7e57c2';
             f(-6, cupY, 7, 9);
             ctx.fillStyle = '#b39ddb';
@@ -153,10 +139,13 @@
         }
         var post = cupY + 1 - (y0 + 4);  // the posts run from the band's shoulders down to the cups
         ctx.fillStyle = '#263238';
-        ctx.fillRect(-9, y0, 18, 2);
-        ctx.fillRect(-12, y0 + 2, 3, 2);
-        ctx.fillRect(9, y0 + 2, 3, 2);
-        if (post > 0) { ctx.fillRect(-14, y0 + 4, 2, post); ctx.fillRect(12, y0 + 4, 2, post); }
+        if (fit.behind) window._headphonesBehind(view, cupY + 3, function (x, y, w, h) { ctx.fillRect(x, y, w, h); });
+        else {
+            ctx.fillRect(-9, y0, 18, 2);
+            ctx.fillRect(-12, y0 + 2, 3, 2);
+            ctx.fillRect(9, y0 + 2, 3, 2);
+            if (post > 0) { ctx.fillRect(-14, y0 + 4, 2, post); ctx.fillRect(12, y0 + 4, 2, post); }
+        }
         ctx.fillStyle = '#7e57c2';
         ctx.fillRect(-16, cupY, 5, 9);
         ctx.fillRect(11, cupY, 5, 9);
@@ -359,7 +348,7 @@
         // The relieved stretch replaces the office's random after-run stretch.
         claims: ['stretch'],
         init: function () {
-            life.addText({ moodFocused: 'Focused', moodStuck: 'Stuck', moodWaiting: 'Waiting for you' });
+            life.addText({ moodStuck: 'Stuck', moodWaiting: 'Waiting for you' });
             registerIcons();
         },
         onState: function (snap) {

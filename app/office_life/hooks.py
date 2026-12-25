@@ -12,6 +12,8 @@ Contract (all agent ids are office ids or status keys; times are ISO strings or 
   ``task`` (a completed task) or ``manual`` (the score award API).
 - ``project_status(project_id, title, old, new, agents, by)`` a project's status changed;
   ``agents`` = the distinct assignees of its tasks.
+- ``talk(phase, agent, to, ref)`` one office agent says something to another, is on its answer
+  (think, write) or is through (end): the lines between agents who talk (office-life/talk.js).
 - ``a2a_sent(sender, target, ref, conversation)`` an office agent sent another office agent a
   message through agent-platform communications (``ref`` = the request message id).
 - ``task_assigned(task_id, title, project_id, old, new, by)`` a task's assignee changed;
@@ -103,6 +105,14 @@ def a2a_sent(sender=None, target=None, ref=None, conversation=None, **_extra):
         return None
     return _publish(ctx, {"type": "handoff", "agent": sender_key, "to": target_key, "via": "a2a",
                           "provider": "office", "ref": str(ref) if ref else None})
+
+
+def talk(phase=None, agent=None, to=None, ref=None, **_extra):
+    ctx = _ctx()
+    speaker, listener = _key(ctx, agent), _key(ctx, to)
+    if not speaker or not listener or speaker == listener:
+        return None
+    return _publish(ctx, {"type": "talk", "phase": phase, "agent": speaker, "to": listener, "ref": str(ref) if ref else None})
 
 
 def task_assigned(task_id=None, title=None, project_id=None, old=None, new=None, by=None, **_extra):

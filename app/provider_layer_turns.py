@@ -236,8 +236,8 @@ def run_turn(layer, office_id, text, timeout=600.0, label="Office task", chats=N
     ``sent`` False: nothing reached the agent, sending again is safe. ``uncertain`` True: the message may have arrived
     and its outcome is unknown; it must not be sent again by itself.
     ``chats``: a mapping (agent, label) -> chat id with get / set / pop that outlives the process (default: in memory).
-    ``on_event(event)``: every run event as it is read, after {"type": "run.accepted", "runId", "sessionId"}; an error in it
-    never ends the turn. ``stopped()``: True asks for a stop at the next look."""
+    ``on_event(event)``: every run event as it is read, after {"type": "run.accepted", "runId", "sessionId"}, and {"type": "run.delta"}
+    whenever the answer has grown; an error in it never ends the turn. ``stopped()``: True asks for a stop at the next look."""
     chats = _MEMORY if chats is None else chats
     if layer is None or not layer.ready():
         return _outcome(error="The provider layer is not running", code="layer_down", status=503, sent=False)
@@ -311,7 +311,7 @@ def run_turn(layer, office_id, text, timeout=600.0, label="Office task", chats=N
                         session=sid, sent=not refused, uncertain=not refused)
     rid = str(run["runId"])
     tell({"type": "run.accepted", "runId": rid, "sessionId": str(sid)})
-    since, tools, work, stop = 0, [], _Work(), _Stop(layer, rid)
+    since, tools, work, stop, written = 0, [], _Work(), _Stop(layer, rid), 0
     lacks = {"missing": [str(one.get("name") or "a file") for one in missing]} if missing else {}
     end, lost_since, stop_at, why = time.monotonic() + float(timeout or 600), None, None, ""
     while True:
@@ -372,6 +372,10 @@ def run_turn(layer, office_id, text, timeout=600.0, label="Office task", chats=N
         if ev.get("done"):                      # (over, and its last event is no longer kept)
             return _outcome(error="The end of this turn was not recorded", code="run_lost", status=502, tools=tools, session=sid,
                             run=rid, uncertain=True)
+        length = len(str(ev.get("partial") or ""))
+        if length > written:
+            tell({"type": "run.delta"})
+        written = length
         time.sleep(POLL_S)
 
 
@@ -462,6 +466,12 @@ def forget(layer, chats, name):
 _MEMORY = Chats()
 
 
-def agent_turn(layer, office_id, text, timeout=600.0, label="Office task"):
+def phase_of(event):
+    """What a run event says about the answer: "write" while its words come, "think" when the agent does something else, else None."""
+    kind = event.get("type") if isinstance(event, dict) else None
+    return "write" if kind == "run.delta" else "think" if kind in ("tool.start", "thinking") else None
+
+
+def agent_turn(layer, office_id, text, timeout=600.0, label="Office task", on_event=None):
     """One turn for projects, workflows and A2A: {"ok", "reply", "tools", "sessionId", "runId"} or {"ok": False, "error", "_status"}."""
-    return run_turn(layer, office_id, text, timeout=timeout, label=label)
+    return run_turn(layer, office_id, text, timeout=timeout, label=label, on_event=on_event)

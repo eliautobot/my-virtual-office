@@ -88,7 +88,7 @@
         return now;
     };
     // Jump the camera to its target (no ease): the office opening in 3D starts at the
-    // diorama angle instead of tilting in from the flat view (game.js _boot3dWait).
+    // diorama angle instead of tilting in from the flat view (game.js _bootWait).
     S.snapCam = function () {
         var t = targetCam(), c = st.cur;
         c.yaw = t.yaw; c.squash = t.squash; c.spacing = t.spacing; st.moving = false;
@@ -253,20 +253,33 @@
     // v0.17 perf: baking a model (voxels -> normals, AO, slices) costs 1-20 ms; the first frame used to bake
     // every model of the office at once (a ~1 s freeze). Now each frame bakes up to BAKE_MS of new models and
     // leaves the rest for the next frames (callers already skip a missing mesh; people keep their last part).
-    // While the office opens, S.prewarm() runs this behind the "Loading the office" screen.
-    var BAKE_MS = 12;
+    // While the office opens, S.prewarm() runs this behind the curtain, with more time: nothing else moves then.
+    var BAKE_MS = 12, bakeMs = BAKE_MS;
     var bake = { frame: -1, used: 0, deferred: 0, lastDeferred: 0 };
+    // Does this frame show a High look? (asked once per frame)
+    var lightMemo = { frame: -1, on: false };
+    function lightBake() {
+        if (lightMemo.frame !== st.frame) { lightMemo.frame = st.frame; lightMemo.on = !!highModel() && !st.hiError; }
+        return lightMemo.on;
+    }
     function meshFor(key, build, pool) {
         var m = st.meshes[key];
         // in use this frame: a full pose space never drops it before it is drawn
-        if (m && m.alive) { st.renderer.atlas.touch(m, st.renderer.stamp); return m; }
+        var light = lightBake(), shade = !!(m && m.alive && m.light && !light);
+        if (m && m.alive) { st.renderer.atlas.touch(m, st.renderer.stamp); if (!shade) return m; }
         if (m && m.failed && st.frame - (m.at || 0) < 120) return null;   // (a model that failed retries every ~2 s, not every frame)
         if (bake.frame !== st.frame) { bake.lastDeferred = bake.deferred; bake.frame = st.frame; bake.used = 0; bake.deferred = 0; }
-        if (bake.used >= BAKE_MS) { bake.deferred++; return null; }
+        if (bake.used >= bakeMs) { bake.deferred++; return shade ? m : null; }
         var t0 = performance.now();
         var model = null;
         try { model = build(); } catch (e) { console.warn('[stack] model failed', key, e); }
-        m = model ? st.renderer.upload(model, pool || 'static', key) : null;
+        if (shade) {
+            // (made for a High look, now shown in Retro: it gets its shading, in its place)
+            if (!model || !st.renderer.atlas.write(m, model.bake())) m.light = false;
+            bake.used += performance.now() - t0;
+            return m;
+        }
+        m = model ? st.renderer.upload(model, pool || 'static', key, light) : null;
         if (m && model.form) m.form = model.form;
         st.meshes[key] = m || { alive: false, failed: true, at: st.frame };
         bake.used += performance.now() - t0;
@@ -275,17 +288,19 @@
     S.mesh = meshFor;
     // Models still waiting to be baked (as of the last full frame).
     S.bakePending = function () { return bake.frame === st.frame ? Math.max(bake.deferred, 0) : bake.lastDeferred; };
-    // Bake the office's models a frame at a time without drawing (game.js, while "Loading the office" shows).
+    // Bake the office's models a frame at a time without drawing (game.js, behind the curtain), about `ms` of work per call.
     // true while some are still waiting.
-    S.prewarm = function (now) {
+    S.prewarm = function (now, ms) {
         if (!S.on()) return false;
         st.frame++;
         st.ids = [];
         var list;
-        try { floorUpdate(); list = S.collect(now, S.lightEnv(now)); } catch (e) { return false; }
+        bakeMs = ms || BAKE_MS;
+        try { floorUpdate(); list = S.collect(now, S.lightEnv(now)); } catch (e) { return false; } finally { bakeMs = BAKE_MS; }
         if (bake.deferred > 0) return true;
         // Warm only the selected style before revealing the office.
         var hi = beginHigh();
+        if (hi && ms) hi._budget = ms;
         return !!(hi && !hi.prepare(list));
     };
 
@@ -321,9 +336,9 @@
 
     // How a piece stands in the world: anchor, height base, turn.
     // Old plans may put the centre of the pot exactly on the axis of
-    // a partition. Give it just enough clearance without editing the plan.
+    // a partition. Give it (and the leaves of a tall one) just enough clearance without editing the plan.
     function clearPlanter(item,p) {
-        var tall = item.type === 'tallPlant', reach = tall ? 8.1 : 7.6;
+        var tall = item.type === 'tallPlant', reach = tall ? 13 : 7.6;
         var c = Math.cos(p.turn), s = Math.sin(p.turn), v = tall ? 39 : 13;
         var x = 9*c-v*s, y = 9*s+v*c;
         var walls = officeConfig.walls && officeConfig.walls.interior || [];
@@ -361,7 +376,7 @@
         }
         var nudge = wallNudge(item);
         var p = { x: item.x, y: item.y + nudge, z: 0, turn: rot, nudge: nudge };
-        if ((item.type==='plant'||item.type==='tallPlant') && st.smoothOn) clearPlanter(item,p);
+        if ((item.type==='plant'||item.type==='tallPlant') && st.hiOn) clearPlanter(item,p);
         return p;
     }
     S.placeOf = placement;
@@ -371,7 +386,7 @@
     function wallPlace(item) {
         var f = wallFace(), lift = 0;
         try { if (typeof _getItemWorldRect === 'function') { var r = _getItemWorldRect(item); lift = Math.max(0, r.y + r.h - f); } } catch (e) { lift = 0; }
-        return { x: item.x, y: f, z: f - item.y + lift, turn: 0, wall: true };
+        return { x: item.x, y: f, z: f - item.y + lift, turn: 0, wall: true, back: true };
     }
     // A sign (text label, branch sign) put on a drawn wall: on that wall in 3D, not on
     // the floor. A horizontal wall shows its south face in the classic view (36 px, from
@@ -739,11 +754,12 @@
         var view = typeof _cullView === 'function' ? null : null;   // (whole office: the GPU culls)
         void view;
         // furniture
-        var furn = officeConfig.furniture || [];
+        var furn = officeConfig.furniture || [], cut = S.backCut ? S.backCut() : null;
         for (i = 0; i < furn.length; i++) {
             var item = furn[i];
             if (item.type === 'wall' || item.type === 'door') continue;
             if (S.skipItem && S.skipItem(item)) continue;
+            if (cut && placement(item).back) continue;           // (its wall is cut down in this view)
             var mesh = furnitureMesh(item);
             if (!mesh || !mesh.alive) continue;
             var p = placement(item);

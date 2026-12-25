@@ -66,6 +66,7 @@
         ['needsYou', 'Needs you', 'An agent waiting for your OK or an answer walks to the front desk and holds up a sign.'],
         ['interns', 'Interns', 'Helper agents started by your agents show up as interns while they run.'],
         ['handoffs', 'Handoffs', 'An agent that sends work to another agent walks it over with a folder.'],
+        ['talkLines', 'Conversation lines', 'A thin line joins agents while they talk to each other. Its arrows point from the speaker to the listener.'],
         ['visitors', 'Visitors', 'Messages from outside channels (Telegram, SMS, email...) arrive with a courier.'],
         ['alarmClock', 'Alarm clocks', "A scheduled job rings an alarm clock on the agent's desk."],
         ['moods', 'Moods', 'Body language from real work: focused, stuck, relieved, asleep.'],

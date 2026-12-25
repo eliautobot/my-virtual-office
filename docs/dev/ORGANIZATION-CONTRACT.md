@@ -193,6 +193,9 @@ Office life gets cleaned, additive events through publish_life, with no message 
 'work.question', 'work.handoff', 'work.wait' {agent, on}, 'work.wait.end', 'work.review', 'work.done', 'work.blocked', 'branch.health'
 {branch, level calm|busy|stuck|needs}, 'huddle.start' / 'huddle.end' {agents, job}. State (waits, health, huddles) is in the snapshot so
 a page opened later shows the same thing. Each carries the job id: clicking the visual opens that job.
+'talk' {phase say|think|write|end, agent, to} or {phase, agent?, chat, agents, branch? | room?} says who talks to whom (office-life/talk.js): 'say' with
+every message between agents and every one in a group chat (without an agent: a person wrote), 'think' / 'write' / 'end' around a turn that
+answers a coworker or a group (delivery.Worker; not the office's own questions). Who is on an answer is in the snapshot ('talks').
 
 Visual set, each in Classic 2D, 3D Retro, 3D High - Voxel and 3D High - Smooth, in that look's own style, plus Calm / reduced motion:
 job folder tinted by branch; receiver's reaction (accept stamp, question, decline); a waiting link between the two people; a review

@@ -656,4 +656,6 @@
         setLanguage(value) { return apply(value, true); },
         ready: apply(initial, false)
     });
+    // (index.html keeps the page back until its words are there, so that it does not start in English)
+    window.VOI18n.ready.finally(() => document.documentElement.classList.remove('vo-lang-loading'));
 })();

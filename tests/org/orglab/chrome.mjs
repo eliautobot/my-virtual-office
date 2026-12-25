@@ -112,6 +112,10 @@ async function openPage({ send, listeners }, url, { width = 1280, height = 860, 
         return now.x === was.x && now.y === was.y && top && (e.contains(top) || top.contains(e)) ? now : null;`);
       for (const type of ['mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', { type, ...spot, button: 'left', clickCount: 1 });
     },
+    /** The mouse at a point of the page: moved there, or pressed and let go. */
+    async point(x, y, press = false) {
+      for (const type of press ? ['mousePressed', 'mouseReleased'] : ['mouseMoved']) await call('Input.dispatchMouseEvent', { type, x, y, ...(press ? { button: 'left', clickCount: 1 } : {}) });
+    },
     async key(key, code = 'Key' + key.toUpperCase()) {
       for (const type of ['keyDown', 'keyUp']) await call('Input.dispatchKeyEvent', { type, key, code, text: type === 'keyDown' && key.length === 1 ? key : undefined, windowsVirtualKeyCode: key.length === 1 ? key.toUpperCase().charCodeAt(0) : key === 'Escape' ? 27 : 13 });
     },

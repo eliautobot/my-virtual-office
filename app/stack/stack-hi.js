@@ -759,6 +759,17 @@
         this.lastGood.forEach(function (v, k) { if (f - v.f > 300) self.lastGood.delete(k); });
     };
 
+    // Two pieces may have faces in one and the same plane: a sleeve and the shirt, two walls, a cabinet pushed against another.
+    // The card would then pick the front one pixel by pixel, anew for every view, and the spot flickers. So every piece has a
+    // step of its own toward the viewer, far below a pixel (a step is STEP / 1024 world px): the same one of two always wins.
+    var STEP = 3, KIND = { slab: 0, wall: 1, f: 4, kitchen: 9, studio: 9, decor: 10, org: 11, chair: 12, pl: 14, ps: 15, pt: 16, pb: 17, pa: 17, phip: 18, ph: 19, pp: 20, pdi: 21, pm: 22 };
+    H.stepOf = function (it, m) {
+        var k = String(m.owner || '').split('|'), base = KIND[k[0]];
+        if (base == null) base = 13;
+        if (k[0] === 'wall') base += k[1] === 'post' ? 2 : k[1] === 'part' && k[2] === 'v' ? 1 : 0;
+        else if (k[0] === 'f') base += (it.id || 0) % 5;      // (neighbours: by their place in the office)
+        return base;
+    };
     function sliceLimit(it, m) {
         return it.maxZ != null ? Math.max(0, Math.min(m.n, Math.floor(it.maxZ - m.oz))) : m.n;
     }
@@ -834,7 +845,7 @@
             }
             sw = { arr: arr, ns: ns, oz: m.oz, n: n };
         }
-        this.items.push({ g: g, x: it.x, y: it.y, z: (it.z || 0), turn: it.turn || 0, id: it.id || 0,
+        this.items.push({ g: g, step: this.stepOf(it, m), x: it.x, y: it.y, z: (it.z || 0), turn: it.turn || 0, id: it.id || 0,
             alpha: it.alpha == null ? 1 : it.alpha, tint: it.tint || null, tintAmt: it.tintAmt || 0, desat: it.desat || 0,
             screen: it.screen || 0, shadow: it.shadow !== false, sway: sw });
     };
@@ -1023,7 +1034,9 @@
         gl.uniform1f(pm.u.u_time, env.time); gl.uniform1f(pm.u.u_night, E.night);
         gl.uniform4fv(pm.u.u_sky0, env.sky0); gl.uniform4fv(pm.u.u_sky1, env.sky1);
         var tris = 0;
-        for (i = 0; i < items.length; i++) { this._drawItem(pm, items[i], false); tris += items[i].g.count / 3; }
+        gl.enable(gl.POLYGON_OFFSET_FILL);
+        for (i = 0; i < items.length; i++) { gl.polygonOffset(0, -STEP * items[i].step); this._drawItem(pm, items[i], false); tris += items[i].g.count / 3; }
+        gl.disable(gl.POLYGON_OFFSET_FILL);
         gl.bindVertexArray(null);
         gl.disable(gl.DEPTH_TEST);
         this.stats.draws = items.length; this.stats.tris = tris | 0;

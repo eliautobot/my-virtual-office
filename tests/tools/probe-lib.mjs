@@ -71,6 +71,8 @@ export async function openOffice(browser, opts) {
   await page.waitForFunction((k) => window.agents && window.agents.length >= k && window.VOWorld && window.officeConfig && officeConfig.furniture,
     list.length, { timeout: 30000 });
   if ((opts.query == null || /probe/.test(opts.query))) await page.waitForFunction(() => !!window.VOProbe, null, { timeout: 15000 });
+  // (the office draws nothing before all of it is there: game.js _bootWait)
+  await page.waitForFunction(() => !window._boot || window._boot.done, null, { timeout: 30000 });
   await page.waitForTimeout(400);
   return { page, errors, context };
 }

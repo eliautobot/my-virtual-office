@@ -93,6 +93,10 @@ try {
     pass('nobody is moving it: said in words with an icon in inbox, list and job; ask for news or give it away from there');
 
     // ---------------------------------------------------------------- a branch
+    await openCompany(page, { tab: 'branches', branch: 'LAB', part: 'people' });
+    // each agent has a button of its own to Agent Studio; the row itself still opens and closes
+    const studio = await page.evaluate(() => { const real = VOAgentHub.open, opened = []; VOAgentHub.open = a => opened.push(a.statusKey); const rows = [...document.querySelectorAll('.vo-org-person')].map(r => { const b = r.querySelector('.vo-org-person-studio'), k = r.querySelector('strong').textContent.toLowerCase(); if (!b.hidden) b.click(); return { k, shown: !b.hidden, label: b.getAttribute('aria-label'), here: agents.some(x => x.statusKey === k) }; }); VOAgentHub.open = real; return { rows, opened, open: document.querySelectorAll('.vo-org-person-body:not([hidden])').length }; });
+    assert.ok(studio.opened.length && studio.rows.every(r => r.shown === r.here && r.label.toLowerCase() === 'open ' + r.k + ' in agent studio'), JSON.stringify(studio)); assert.deepEqual(studio.opened, studio.rows.filter(r => r.here).map(r => r.k)); assert.equal(studio.open, 0);
     await openCompany(page, { tab: 'branches', branch: 'PRESS', part: 'people' });
     await page.click('.vo-org-person button:has-text("Delta")'); await page.click('.vo-org-person-panel:visible button:has-text("Make lead")'); await page.waitForFunction(() => [...document.querySelectorAll('.vo-org-person .vo-org-meta')].some(n => n.textContent === 'Lead' && n.getClientRects().length)); assert.equal(o.branches.get('PRESS').lead, 'delta');
     await page.click('.vo-org-person-panel:visible button:has-text("Pause")'); await page.waitForSelector('.vo-org-person .vo-org-chip:has-text("Paused")'); assert.equal(o.members.get('delta').paused, true);
@@ -137,7 +141,7 @@ try {
         await page.fill('#vo-bp-name', 'Test Lab'); await row('Alpha').click(); await shot(page, 'branch-edit');
         assert.equal(await page.textContent('.vo-bp .vo-bw-sum'), '1 moves here from another branch'); assert.deepEqual(await people(), was, 'nothing changed yet');
         // it stays while something else is opened, and is said
-        await page.click('.vo-org-page:visible .vo-org-tab:has-text("People")'); await page.waitForSelector('text=Your changes to Research Lab are not saved yet.');
+        await page.click('.vo-org-page:visible .vo-org-tab:has-text("Agents")'); await page.waitForSelector('text=Your changes to Research Lab are not saved yet.');
         await openCompany(page, { tab: 'branches', branch: 'PRESS', part: 'edit' }); assert.notEqual(await page.inputValue('#vo-bp-name'), 'Test Lab'); await page.evaluate(() => VOOrg.close());
         // meanwhile somebody else moves: the choice made here stays, theirs too
         await page.evaluate(() => officeBranches.move('gamma', 'PRESS')); await page.click('.vo-bc[data-branch-id=LAB] [aria-label="Edit branch"]'); await page.waitForSelector('.vo-bp .vo-bw-row');

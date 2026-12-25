@@ -334,6 +334,8 @@ class Turn:
         self.answered = False          # the provider said how the run ended
         self.corrected = False         # the one second try is used up
         self.asking = False            # the note was answered; only the question about its jobs is open
+        self.talks = []                # whom it answers with this turn, for the office's picture (service.talks)
+        self.phase = ""                # think or write, as last told
         self._lock = threading.Lock()
         self._settled = False
 
@@ -346,6 +348,12 @@ class Turn:
     def settled(self):
         with self._lock:
             return self._settled
+
+
+def provider_phase(event):
+    """write: the words of its answer are coming; think: it does something else for it; None: the event says neither."""
+    kind = event.get("type") if isinstance(event, dict) else None
+    return "write" if kind == "run.delta" else "think" if kind in ("tool.start", "thinking") else None
 
 
 def split(text, limit=model.LIMITS_TEXT["message"], most=PARTS_MAX):
@@ -511,6 +519,15 @@ class Worker:
         if turn.settle():
             self._mark(turn.ids, state, error=error, **more)
 
+    def _talking(self, turn, phase):
+        """The office's picture of who answers whom. What goes wrong here never touches the turn."""
+        if turn.talks and phase and phase != turn.phase:
+            turn.phase = phase
+            try:
+                self.service.tell_talks(turn.agent, turn.talks, phase)
+            except Exception as exc:
+                print(f"[organization] who {turn.agent} talks to could not be shown: {type(exc).__name__}: {exc}")
+
     def _later(self, turn, error):
         """Nothing reached the agent: again in a while, a few times."""
         if turn.attempts >= ATTEMPTS_MAX:
@@ -535,6 +552,7 @@ class Worker:
             else:
                 self._later(turn, f"The office could not write this note: {reason}")
         finally:
+            self._talking(turn, "end")
             self._forget(turn)
 
     def _deliver(self, turn, entry):
@@ -558,6 +576,7 @@ class Worker:
         if not turn.ids:
             turn.settle()
             return
+        turn.talks = self.service.talks(turn.agent, [row for row in entry["deliveries"] if row["id"] in turn.ids])
         began = time.monotonic()
         ending = self._converse(turn, note.text, seconds, note.chat, "note", target=note.target, reply_to=note.reply_to)
         answered = turn.answered
@@ -575,6 +594,7 @@ class Worker:
         if brief is None or not (brief["news"] or brief["said"]):
             self._end(turn, "cancelled", "The group chat was deleted.")
             return
+        turn.talks = self.service.talks(turn.agent, (), thread)
         # (somebody in a group who was not invited to the company talks there; it cannot give or take work)
         invited = brief["group"]["kind"] == groups.BRANCH or self.onboarding.state(turn.agent) == "ready"
         note = turns.group_note({**brief, "news": brief["news"] or brief["said"][-1:]}, False)
@@ -657,6 +677,8 @@ class Worker:
             about = f"{turns.job_names(jobs)} {'stands' if len(jobs) == 1 else 'stand'}"
             text = turns.standing(self.onboarding.place(turn.agent), jobs)
             turn.asking = True
+            self._talking(turn, "end")     # (from here on it answers the office, not a coworker)
+            turn.talks = []
             self.toolbox.patient(self.service.mark, turn.ids, "sending", None, ASKING)
             turn.run = ""
             result = self._send(turn, text, left, note.chat)
@@ -702,6 +724,7 @@ class Worker:
     def _send(self, turn, text, seconds, chat, **private):
         """agent_turn, with the run id written down the moment there is one."""
         def on_event(event):
+            self._talking(turn, provider_phase(event))
             run = event.get("runId") if isinstance(event, dict) else None
             # (a turn that had to begin again in a new chat has another run now)
             if run and (not turn.run or (event.get("type") == "run.accepted" and turn.run != str(run))):
@@ -713,6 +736,7 @@ class Worker:
         if self._stop.is_set() or self._held(turn.agent):
             return {"ok": False, "sent": False, "waits": True, "error": "The company or this agent is paused."}
         turn.sent = True
+        self._talking(turn, "think")
         result = self._turn(turn.agent, text, seconds, chat, on_event, **private)
         if turn.settled:
             raise _Over

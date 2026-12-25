@@ -402,6 +402,18 @@
 .vo-org-pick-none { padding: var(--vo-space-3); color: var(--vo-text-2); }
 
 /* ---------- people, memory, recipes ---------- */
+.vo-org-person > .vo-org-row-main { position: relative; }
+.vo-org-person-open { position: absolute; inset: 0; width: 100%; padding: 0; border: 0; border-radius: var(--vo-radius-sm); background: none; font: inherit; color: var(--vo-text-1); cursor: pointer; }
+.vo-org-person-open > span { position: absolute; inset: 0; overflow: hidden; clip-path: inset(50%); }
+.vo-org-person .vo-org-row-top { align-items: center; }
+.vo-org-person-studio.vo-btn { position: relative; z-index: 1; flex: none; height: 24px; min-height: 24px; gap: 5px; padding: 0 8px; border: 1px solid var(--vo-border-strong); font-size: var(--vo-text-xs); font-weight: 600; color: var(--vo-text-2); }
+.vo-org-person-studio.vo-btn:hover { border-color: var(--vo-accent); background: var(--vo-accent-soft); color: var(--vo-text-1); }
+.vo-org-person-studio .vo-icon { width: 14px; height: 14px; }
+@media (pointer: coarse), (max-width: 640px) {
+  .vo-org-person-studio.vo-btn { width: 44px; height: 44px; min-height: 44px; margin: -12px 0; justify-content: center; border-color: transparent; }
+  .vo-org-person-studio.vo-btn .vo-icon { width: 18px; height: 18px; }
+  .vo-org-person-studio > span { display: none; }
+}
 .vo-org-person-panel { display: flex; flex-direction: column; gap: var(--vo-space-3); padding: var(--vo-space-3); border-top: 1px solid var(--vo-border-subtle); }
 .vo-org-memory { display: grid; gap: var(--vo-space-2); }
 .vo-org-window .vo-org-know { padding: var(--vo-space-3); border: var(--org-line); border-radius: var(--vo-radius-md); background: var(--vo-surface-2); }

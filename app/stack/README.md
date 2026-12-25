@@ -43,6 +43,23 @@ Files:
 | `models/*.js` | hand-built furniture models (`models-variants.js`: the desk / boss desk variants, registered as `desk~<id>` / `bossDesk~<id>`; the scene looks up the variant's own def first; `models-studio.js`: the Radio Studio, its moving parts as extra stacks of the same item through a chained `S.extraFor`) |
 | `gallery.html` | any model at several turns: `/stack/gallery.html?type=desk&turns=0,45,90,180` |
 
+## The start
+
+`game.js _bootWait` keeps the office behind a curtain (`index.html`, `ui-modern.css .vo-curtain`) until the layout,
+the people and, in 3D, every model are there; `S.prewarm` makes the models meanwhile. The page never opens in one
+look and changes to another. `index.html` names every 3D file (`data-part="stack"`) so that it gets the server's
+cache token: a new file goes into both lists (`tests/test_start_calm.mjs` compares them).
+
+The High looks have their own light, so `bake(light)` leaves out the normals and the shade that only Retro reads.
+Switching to Retro fills them in, a slice per frame (`stack-scene.js meshFor`).
+
+## Faces in one plane
+
+Two faces of different colours in one plane flicker: the graphics card picks the front one pixel by pixel. In
+`stack-forms.js` let one of the two stand at least 0.1 px in front of the other, and let what stands on a top reach a
+little into it. Between two pieces the renderer decides (`stack-hi.js stepOf`: every piece has its own small depth step).
+`tests/test_stack_planes.mjs` measures all pieces, variants and wall joints.
+
 ## Model conventions
 
 - 1 voxel = 1 world px (a tile is 40). Local space = the piece's own space in

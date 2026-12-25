@@ -309,7 +309,9 @@
             }
         }
     }
-    P.bake = function () {
+    // light: the colours only, for the High looks. They have their own light and never read the normals and the shade below,
+    // which are most of the work; Retro gets them when it is switched on (stack-scene.js meshFor).
+    P.bake = function (light) {
         var w = this.w, d = this.d, h = this.h, n = w * d * h, v = this.v;
         // trim empty z at both ends
         var zmin = h, zmax = -1, xmin = w, xmax = -1, ymin = d, ymax = -1;
@@ -320,6 +322,16 @@
             if (y < ymin) ymin = y; if (y > ymax) ymax = y;
         }
         if (zmax < 0) return { empty: true, slices: 0 };
+        if (light) {
+            var lw = xmax - xmin + 1, ld = ymax - ymin + 1, lh = zmax - zmin + 1, cells = new Uint32Array(lw * ld * lh);
+            for (z = 0; z < lh; z++) for (y = 0; y < ld; y++) {
+                var from = xmin + w * (y + ymin + d * (z + zmin));
+                cells.set(v.subarray(from, from + lw), lw * (y + ld * z));
+            }
+            var flat = new Uint32Array(cells.length).fill(0xffff8080);   // (straight up, unshaded)
+            return { empty: false, light: true, w: lw, d: ld, slices: lh, ox: this.ox + xmin, oy: this.oy + ymin, oz: this.oz + zmin,
+                color: new Uint8Array(cells.buffer), aux: new Uint8Array(flat.buffer), voxels: cells.length };
+        }
         var occ = new Float32Array(n), t1 = new Float32Array(n), t2 = new Float32Array(n);
         for (var i = 0; i < n; i++) occ[i] = v[i] ? 1 : 0;
         blur1(occ, t1, w, d, h, 0); blur1(t1, t2, w, d, h, 1); blur1(t2, t1, w, d, h, 2);   // t1 = 5x5x5 sums (0..125)

@@ -228,15 +228,20 @@ function world(opts = {}) {
     // b's left slot (x 175..196) covers a's tag (x 138..182): skipped. c is alone: drawn.
     const W = world({ agents: [{ key: 'a', x: 160, y: 300 }, { key: 'b', x: 218, y: 300 }, { key: 'c', x: 500, y: 300 }, { key: 'z', x: 800, y: 300, state: 'offline', _statusState: 'offline' }] });
     W.ev({ type: 'mood', agent: 'b', mood: 'stuck' });
-    W.ev({ type: 'mood', agent: 'c', mood: 'focused' });
-    W.ev({ type: 'mood', agent: 'z', mood: 'focused' });
+    W.ev({ type: 'mood', agent: 'c', mood: 'stuck' });
+    W.ev({ type: 'mood', agent: 'z', mood: 'stuck' });
     W.draw();
     const rc = W.map.c._lifeMoodRect;
-    assert.ok(rc && rc.mood === 'focused', 'focused icon drawn');
+    assert.ok(rc && rc.mood === 'stuck', 'stuck icon drawn');
     assert.equal(rc.x + rc.w + 3, W.map.c._ctl.tag.x, 'left of the name tag, one gap away');
     assert.ok(rc.y < W.map.c._ctl.tag.y + W.map.c._ctl.tag.h && rc.y + rc.h > W.map.c._ctl.tag.y, 'on the tag row');
     assert.equal(W.map.b._lifeMoodRect, null, 'skipped: would cover the neighbour\'s name tag');
     assert.equal(W.map.z._lifeMoodRect, null, 'offline: no mood icon (the Zzz says it)');
+    // Focused: the headphones are on the character only, no icon by the name tag.
+    W.ev({ type: 'mood', agent: 'c', mood: 'focused' });
+    W.ev({ type: 'mood', agent: 'z', mood: 'focused' });
+    W.draw();
+    assert.equal(W.map.c._lifeMoodRect, null, 'focused: no icon');
     assert.equal(W.win.VOLifeDecor.has(W.map.c, 'moods'), true, 'headphones on the focused agent');
     // The headphones follow the view the body was drawn in (agent._drawView):
     // both cups front and back, one cup on the ear in profile, mirrored left/right.
@@ -265,16 +270,18 @@ function world(opts = {}) {
     W.map.c._lifePose = null; W.step(200);
     assert.equal(W.map.c._lifePose, 'type', 'the lean comes back after it');
     // Chip of a neighbour in the slot: skipped too.
+    W.ev({ type: 'needs.open', agent: 'c', ref: 'q0', need: 'question' });
     W.map.a._ctl.chip = { x: 470, y: 228, w: 20, h: 22 };
     W.draw();
     assert.equal(W.map.c._lifeMoodRect, null, 'skipped: would cover a neighbour\'s chip');
     W.map.a._ctl.chip = null;
+    W.ev({ type: 'needs.close', agent: 'c', ref: 'q0', outcome: 'answered' });
     W.ev({ type: 'needs.open', agent: 'c', ref: 'q1', need: 'question' });
     W.draw();
     assert.equal(W.map.c._lifeMoodRect.mood, 'waiting', 'an open need shows "waiting" first');
     W.ev({ type: 'needs.close', agent: 'c', ref: 'q1', outcome: 'answered' });
     W.draw();
-    assert.equal(W.map.c._lifeMoodRect.mood, 'focused');
+    assert.equal(W.map.c._lifeMoodRect, null, 'answered: focused again, no icon');
     // Every drawn icon is clear of every other agent's controls.
     for (const a of Object.values(W.map)) {
         if (!a._lifeMoodRect) continue;
@@ -505,7 +512,7 @@ try {
         return out;
     });
     assert.deepEqual(frames.bad, [], 'a mood icon covered a neighbour\'s controls');
-    assert.equal(frames.seen.beta, 'focused', 'focused from the /state snapshot');
+    assert.equal(frames.seen.beta, undefined, 'focused from the /state snapshot: headphones, no icon');
     assert.equal(frames.seen.gamma, 'waiting', 'waiting while a need is open');
     assert.equal(frames.seen.alpha, 'stuck');
     assert.equal(frames.seen.delta, undefined, 'delta\'s slot is on gamma\'s name tag: skipped ' + JSON.stringify(frames.geo));

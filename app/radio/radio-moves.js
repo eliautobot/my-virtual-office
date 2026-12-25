@@ -521,7 +521,8 @@
       var S = add(ch, tw([s[1] * sx, 0, SHOULDER_Z]));
       var hand = a.h;
       // a hand raised over the shoulder clears the head and the hair (big hair reaches far out): out by its height
-      if (!a.behind && hand[2] > 6) hand = [Math.max(hand[0], 6 + (hand[2] - 6) * 0.25), hand[1], hand[2]];
+      // (near: a hand that belongs at the head, a salute)
+      if (!a.behind && !a.near && hand[2] > 6) hand = [Math.max(hand[0], 6 + (hand[2] - 6) * 0.25), hand[1], hand[2]];
       var T = add(S, tw([s[1] * hand[0], hand[1], hand[2]]));
       var pole = tw([s[1] * a.pole[0], a.pole[1], a.pole[2]]);
       var L = armLen(hand), j = ik(S, T, L, L, pole);
