@@ -181,31 +181,6 @@
             }
         }
     });
-    register('umbrellaStand', {
-        // v0.10: 1.5x bigger, J-hook handles, folded canopies with a tie, a
-        // stand with a lit rim and a small drip puddle.
-        w: 18, h: 25,
-        variant: function (o) { return String(Math.max(1, Math.min(6, (o && o.count) || 3))); },
-        paint: function (g, o) {
-            var n = Math.max(1, Math.min(6, (o && o.count) || 3));
-            var cols = ['#c0504d', '#4f81bd', '#d8b54a', '#5f9e6e', '#8e6aa8', '#d9874a'];
-            rect(g, 'rgba(144,202,249,0.55)', 1, 23, 16, 1); rect(g, 'rgba(144,202,249,0.55)', 3, 24, 12, 1);
-            for (var i = 0; i < n; i++) {
-                var x = 3 + (i * 3) % 11, top = 1 + (i % 2) * 2;
-                rect(g, '#3e2723', x, top, 3, 1); rect(g, '#3e2723', x + 2, top + 1, 1, 2);   // J hook
-                rect(g, '#5d4037', x, top + 1, 1, 4);                                         // shaft
-                rect(g, cols[i], x - 1, top + 5, 3, 8);                                       // folded canopy
-                rect(g, 'rgba(255,255,255,0.25)', x - 1, top + 5, 1, 8);
-                rect(g, 'rgba(0,0,0,0.25)', x - 1, top + 9, 3, 1);                            // tie
-            }
-            rect(g, '#546e7a', 3, 12, 12, 10);
-            rect(g, '#78909c', 2, 11, 14, 2);
-            rect(g, '#90a4ae', 3, 13, 2, 8);
-            rect(g, '#455a64', 13, 13, 2, 9);
-            rect(g, '#37474f', 3, 21, 12, 1);
-            rect(g, 'rgba(144,202,249,0.8)', 14, 22, 2, 1);
-        }
-    });
     register('partyHat', {
         w: 8, h: 10,
         paint: function (g) {

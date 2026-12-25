@@ -83,24 +83,20 @@ const P = (y, m, d, extra = {}) => Object.assign({ year: y, month: m, day: d, ho
     pass('custom occasions: MM-DD, 02-29 on 02-28 in other years, name clip 24, icon whitelist, max 12');
 }
 
-// ---- 4. Friday treat + weather kinds + plan ----
+// ---- 4. Friday treat + plan ----
 {
     assert.equal(R.fridayTreat(P(2026, 11, 6, { weekday: 5, hour: 7 })), false);
     assert.equal(R.fridayTreat(P(2026, 11, 6, { weekday: 5, hour: 8 })), true);
     assert.equal(R.fridayTreat(P(2026, 11, 6, { weekday: 5, hour: 16, minute: 59 })), true);
     assert.equal(R.fridayTreat(P(2026, 11, 6, { weekday: 5, hour: 17 })), false);
     assert.equal(R.fridayTreat(P(2026, 11, 5, { weekday: 4, hour: 10 })), false);
-    for (const c of ['drizzle', 'light_rain', 'rain', 'heavy_rain', 'thunderstorm', 'sleet']) assert.equal(R.weatherKind(c), 'rain', c);
-    for (const c of ['light_snow', 'snow', 'snow_storm']) assert.equal(R.weatherKind(c), 'snow', c);
-    for (const c of ['sunny', 'clear', 'cloudy', 'foggy', '', null]) assert.equal(R.weatherKind(c), '', String(c));
-    const wet = R.plan({ parts: P(2026, 11, 6, { weekday: 5, hour: 9 }), lat: 40, condition: 'rain', present: 9, seasons: {} });
-    assert.equal(wet.friday, true);
-    assert.equal(wet.umbrellas, 6, 'min(present, 6)');
-    assert.equal(R.plan({ parts: P(2026, 11, 6), condition: 'rain', present: 2, seasons: {} }).umbrellas, 2);
-    assert.equal(R.plan({ parts: P(2026, 11, 6), condition: 'rain', present: 2, seasons: { rain: false } }).weather, '', 'rain switch off');
+    // Rain and snow put nothing by the door: the weather feed only says where the office is (its hemisphere).
+    const dry = R.plan({ parts: P(2026, 12, 11, { weekday: 5, hour: 9 }), lat: 40, seasons: {} }); assert.equal(dry.friday, true); assert.equal(dry.season, 'winter');
+    for (const condition of ['rain', 'thunderstorm', 'snow', 'snow_storm']) assert.deepEqual(R.plan({ parts: P(2026, 12, 11, { weekday: 5, hour: 9 }), lat: 40, condition, present: 9, seasons: { rain: true } }), dry, condition);
+    assert.ok(!/CoatRack|umbrella|BootMat|Puddle/i.test(DECOR_SRC), 'no coat stand, umbrellas or boot mat');
     assert.equal(R.plan({ parts: P(2026, 11, 6, { weekday: 5, hour: 9 }), seasons: { fridayTreat: false } }).friday, false);
     assert.deepEqual(R.plan({ parts: P(2026, 11, 6), birthdays: [{ key: 'a', years: 2 }], seasons: { birthdays: false } }).birthdays, []);
-    pass('Friday treat 08:00-17:00 office time, rain/snow kinds, umbrellas min(present, 6), each sub-switch');
+    pass('Friday treat 08:00-17:00 office time, nothing by the door in rain or snow, each sub-switch');
 }
 
 // ---- 5. the feature in a vm: static layer rebuilt once per change, hats ----
@@ -141,25 +137,14 @@ function decorWorld() {
     for (let i = 0; i < 6; i++) w.step();
     assert.equal(w.W.inv, 1, 'no change -> no rebuild (30 s of checks)');
     w.W.condition = 'rain';
+    w.agents[0]._statusState = 'offline';
+    w.step(); w.step();
+    assert.equal(w.W.inv, 1, 'neither rain nor who is there rebuilds anything');
+    w.W.parts = P(2026, 12, 1, { weekday: 2, hour: 10 });
     w.step(1000);
     assert.equal(w.W.inv, 1, 'checks are throttled to every 5 s');
     w.step();
-    assert.equal(w.W.inv, 2, 'weather change -> one rebuild');
-    w.step(); w.step();
-    assert.equal(w.W.inv, 2);
-    w.agents[0]._statusState = 'offline';
-    w.step();
-    assert.equal(w.W.inv, 3, 'umbrella count follows who is present while it rains');
-    w.W.condition = 'sunny';
-    w.agents[1]._statusState = 'offline';
-    w.step();
-    assert.equal(w.W.inv, 4);
-    w.agents[1]._statusState = 'working';
-    w.step();
-    assert.equal(w.W.inv, 4, 'presence changes without rain do not rebuild');
-    w.W.parts = P(2026, 12, 1, { weekday: 2, hour: 10 });
-    w.step();
-    assert.equal(w.W.inv, 5, 'a new season -> one rebuild');
+    assert.equal(w.W.inv, 2, 'a new season -> one rebuild');
     const st = w.win.VOLifeSeasons._state();
     assert.equal(st.plan.season, 'winter');
     assert.deepEqual([...st.hats], ['beta'], 'party hat only on the birthday agent');
@@ -173,7 +158,7 @@ function decorWorld() {
     w.setSettings({ enabled: true, features: { seasons: true }, seasons: { holidays: { newYear: false }, birthdays: false } });
     w.step();
     assert.deepEqual([...w.win.VOLifeSeasons._state().hats], [], 'New Year off and birthdays off -> no hats');
-    pass('decor feature: one static rebuild per change (snapshot, weather, presence in rain, season), 5 s throttle, hats for birthdays / New Year, removed when off');
+    pass('decor feature: one static rebuild per change (snapshot, season; not for rain or presence), 5 s throttle, hats for birthdays / New Year, removed when off');
 }
 
 // ===================== browser part =====================
@@ -246,7 +231,7 @@ const FIXTURES = {
         branches: [{ id: 'HQ', name: 'Headquarters', emoji: '⚡', theme: 'branch-gold' }],
         agents: [], pet: { enabled: false },
     },
-    // A configured southern location (Sydney) in the rain: summer in the south in November, umbrellas.
+    // A configured southern location (Sydney) in the rain: summer in the south in November; the rain itself brings nothing.
     '/weather-proxy': { current_condition: [{ weatherCode: '302', temp_F: '68', windspeedMiles: '5', humidity: '80', FeelsLikeF: '68', uvIndex: '1', visibility: '10', precipMM: '2', cloudcover: '90' }],
         nearest_area: [{ latitude: '-33.87', longitude: '151.21' }], weather: [{ astronomy: [{ sunrise: '05:45 AM', sunset: '07:40 PM' }] }] },
 };
@@ -316,13 +301,14 @@ try {
     const { context, page, errors } = await openOffice();
 
     // ---- decor from the configured southern location + custom occasion ----
-    await waitFor(page, 'weather', () => window.VOLifeSeasons && window.VOLifeSeasons._state().plan.weather === 'rain', 20000);
+    await waitFor(page, 'weather', () => window.VOLifeSeasons && window.VOLifeSeasons._state().plan.season, 20000);
     // (the static layer is rebuilt on a later frame: waited for, not read the instant the weather is in)
     await waitFor(page, 'decor in the static layer', () => window.VOLifeSeasons._state().statics >= 1, 5000).catch(() => {});
     const dec = await page.evaluate(() => { const s = window.VOLifeSeasons._state(); return { plan: s.plan, banner: s.banner, statics: s.statics, month: window.VOLife.officeParts().month }; });
     const southern = { 12: 'summer', 1: 'summer', 2: 'summer', 3: 'autumn', 4: 'autumn', 5: 'autumn', 6: 'winter', 7: 'winter', 8: 'winter', 9: 'spring', 10: 'spring', 11: 'spring' };
     assert.equal(dec.plan.season, southern[dec.month], 'season from the southern weather location');
-    assert.equal(dec.plan.umbrellas, 4, 'four present agents -> four umbrellas');
+    assert.ok(!('umbrellas' in dec.plan) && !('weather' in dec.plan), 'nothing by the door for the rain');
+    assert.deepEqual(await page.evaluate(() => ['umbrellaStand', 'decorCoatRack', 'decorBootMat', 'decorPuddle'].filter(n => window.VOLifeSprites.has(n))), [], 'their pictures are gone too');
     assert.deepEqual(dec.plan.custom, [{ name: 'Launch day <b>', icon: 'balloon' }]);
     assert.equal(dec.banner.text, 'Launch day <b>');
     assert.ok(dec.statics >= 1, 'decor drawn into the static layer');
@@ -333,10 +319,10 @@ try {
     const b1 = await page.evaluate(() => ({ s: window.__voStats.staticBuilds, d: window.VOLifeSeasons._state().statics }));
     assert.equal(b1.d - b0.d, 0, `no idle decor redraws (${JSON.stringify([b0, b1])})`);
     assert.equal(b1.s - b0.s, 0, 'no idle static layer rebuilds');
-    // A settings change (rain off) -> one rebuild that drops the umbrellas.
-    await page.evaluate(() => { const s = window.VOLife.settings(); s.seasons.rain = false; window.VOLife.applySettings(s); });
-    await waitFor(page, 'rain off', () => window.VOLifeSeasons._state().plan.umbrellas === 0, 8000);
-    pass('decor on the page: southern hemisphere season from the weather feed, umbrellas in the rain, custom occasion banner, no idle rebuilds, settings rebuild');
+    // A settings change (seasonal decor off) -> one rebuild that drops the season.
+    await page.evaluate(() => { const s = window.VOLife.settings(); s.seasons.decor = false; window.VOLife.applySettings(s); });
+    await waitFor(page, 'decor off', () => window.VOLifeSeasons._state().plan.season === null, 8000);
+    pass('decor on the page: southern hemisphere season from the weather feed, nothing by the door in the rain, custom occasion banner, no idle rebuilds, settings rebuild');
 
     // ---- the newspaper: saved fixture paper with hostile strings ----
     await page.evaluate(d => window.VOLifePaper.open(d), YESTERDAY);

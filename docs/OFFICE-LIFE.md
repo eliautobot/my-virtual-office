@@ -184,8 +184,8 @@ lines play in one caption bar under the top bar. **Run stand-up now** in Setting
 Decor drawn into the cached office layer (no cost per frame), based on the office date:
 
 - **Seasons** follow the hemisphere of your weather location: blossoms on plants in spring, a fan
-  and sun glints by the windows in summer, orange leaves on the plants in autumn, snow on the window sills and a
-  coat rack in winter. No weather location, or a location in the tropics: no seasonal decor.
+  and sun glints by the windows in summer, orange leaves on the plants in autumn, snow on the window sills
+  in winter. No weather location, or a location in the tropics: no seasonal decor.
 - **Holidays** (each can be switched off): New Year (Dec 31 and Jan 1), Valentine's Day (Feb 14),
   Earth Day (Apr 22), Halloween (Oct 31), Year-end lights (Dec 15 to 31). A holiday also gets a
   banner over the notice board (on the top wall when there is none), after birthdays and your own
@@ -193,8 +193,6 @@ Decor drawn into the cached office layer (no cost per frame), based on the offic
 - **Your own occasions**: up to 12 yearly dates with a name and an icon (star, cake, heart, balloon
   or flag) bring balloons to the front and a banner on the notice board.
 - **Friday treat**: a box of donuts in the kitchen on Fridays from 08:00 to 17:00 office time.
-- **Rainy days**: umbrellas by the door when the weather feed says rain (one per agent present, up
-  to 6); a boot mat when it snows.
 - **Agent birthdays**: a party hat and a cake on the yearly anniversary of the day an agent was
   created, only when its provider recorded that date. Most OpenClaw and Hermes agents do not
   record one, so they get no birthday (nothing is made up).
@@ -428,7 +426,7 @@ Calm mode, and browsers set to reduce motion, keep everything informative and dr
 Two new items are in the office editor's furniture palette:
 
 - **Front Desk**: the "front of the office". Needs-you queues, arriving interns and couriers,
-  rain umbrellas and the newspaper use the spot in front of it.
+  and the newspaper use the spot in front of it.
 - **Notice Board**: a cork board for walls. It carries the tournament bracket and champion,
   occasion and birthday banners.
 

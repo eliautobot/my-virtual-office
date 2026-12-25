@@ -23,7 +23,7 @@ import { SshHost, quoteArg } from '../ssh.js';
 
 export const KIND = 'codex';
 export const CLIENT_NAME = 'my_virtual_office';
-const CLIENT_VERSION = '0.23.1';
+const CLIENT_VERSION = '0.23.2';
 const WAIT_MS = 10000;                 // a request made while (re)connecting waits this long for the connection
 const CALL_MS = 30000;                 // a request's own answer
 const INIT_MS = 15000;

@@ -423,7 +423,7 @@ try {
     const r = await page.evaluate(() => {
       const S = __seat, box = { x: 160, y: 130, w: 80, h: 90 }, out = {};
       ['down', 'up', 'left', 'right'].forEach(v => {
-        const f = S.find(S.render([], [{ x: 200, y: 200, walk: v, tick: 8 }], box), box, [S.SHOE, darken(S.SHOE, 0.2), darken(S.SHOE, 0.25)]);
+        const f = S.find(S.render([], [{ x: 200, y: 200, walk: v, tick: 8 }], box), box, [S.SHOE, darken(S.SHOE, 0.12), darken(S.SHOE, 0.24), darken(darken(S.SHOE, 0.12), 0.24), darken(S.SHOE, 0.25), darken(darken(S.SHOE, 0.25), 0.24)]);
         const p = S.find(S.render([], [{ x: 200, y: 200, walk: v, tick: 8 }], box), box, S.PANTS);
         out[v] = { n: f.n, w: f.x1 - f.x0 + 1, h: f.y1 - f.y0 + 1, pants: p.n };
       });

@@ -307,7 +307,7 @@ try {
     }
   });
 
-  await check('A6/A7: sleeves are darker than the shirt, stretch raises the arms over the head, idle actions look different', async () => {
+  await check('A6/A7: sleeves are darker than the shirt, stretch raises the arms beside the head, idle actions look different', async () => {
     const r = await page.evaluate(() => {
       const mkA = () => { const a = new Agent({ id: 'pz' + Math.random(), statusKey: 'pz', name: 'P', emoji: '', role: '', color: '#1e88e5', gender: 'M',
         appearance: { skinTone: '#e8b88a', hairStyle: 'short', hairColor: '#5d4037' }, _autoDesk: { x: 0, y: 0 } });
@@ -322,12 +322,13 @@ try {
       const px = (c, x, y) => Array.from(c.getContext('2d').getImageData(x, y, 1, 1).data);
       // standing arm column (x -12..-9) at y -16: sleeve, not shirt
       const idle = draw(a => { a.state = 'idle'; });
-      return { sigs, plain, handTop: px(st, 45, 90 - 45), sleeve: px(idle, 50 - 11, 90 - 16), shirt: px(idle, 50, 90 - 16) };
+      return { sigs, plain, hands: [px(st, 50 - 18, 90 - 35), px(st, 50 + 17, 90 - 35)], over: px(st, 50, 90 - 45), sleeve: px(idle, 50 - 11, 90 - 16), shirt: px(idle, 50, 90 - 16) };
     });
     const vals = Object.values(r.sigs);
     assert.equal(new Set(vals).size, vals.length, 'two idle actions draw the same: ' + JSON.stringify(r.sigs));
     assert.ok(!vals.includes(r.plain), 'an idle action draws like plain idle');
-    assert.deepEqual(r.handTop.slice(0, 3), [232, 184, 138], 'stretch: no hands above the head ' + r.handTop);
+    for (const h of r.hands) assert.deepEqual(h.slice(0, 3), [232, 184, 138], 'stretch: a hand up on each side of the head ' + JSON.stringify(r.hands));
+    assert.equal(r.over[3], 0, 'stretch: the arms do not grow to meet over the head');
     assert.ok(r.sleeve[3] === 255 && r.sleeve[2] < r.shirt[2], 'sleeve not darker than the shirt ' + r.sleeve + ' vs ' + r.shirt);
   });
 
@@ -447,7 +448,7 @@ try {
       return {
         pants: px(shot('M', { pantsColor: '#5d7a99' }), 34, 80),
         pantsDefault: px(shot('M', {}), 34, 80),
-        shoes: px(shot('M', { shoeColor: '#8d5a3a' }), 34, 84),
+        shoes: px(shot('M', { shoeColor: '#8d5a3a' }), 34, 83), sole: px(shot('M', { shoeColor: '#8d5a3a' }), 34, 84),
         lashesA: sig(shot('M', { lashes: true })) !== sig(shot('M', {})),
         noLashesB: sig(shot('F', { lashes: false })) !== sig(shot('F', {})),
         lipsA: sig(shot('M', { lipColor: '#b0505a' })) !== sig(shot('M', {})),
@@ -457,6 +458,7 @@ try {
     assert.equal(r.pants, '93,122,153', 'pantsColor');
     assert.equal(r.pantsDefault, '26,26,46', 'default pants #1a1a2e');
     assert.equal(r.shoes, '141,90,58', 'shoeColor');
+    assert.ok(+r.sole.split(',')[0] < 125 && +r.sole.split(',')[0] > 80, 'a darker sole under the shoe ' + r.sole);
     assert.ok(r.lashesA && r.noLashesB && r.lipsA && r.beardB, JSON.stringify(r));
   });
 

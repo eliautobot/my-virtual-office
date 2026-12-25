@@ -8176,7 +8176,8 @@ class Agent {
 
         // Arms (v0.10, A7): sleeves one shade darker than the shirt so an arm
         // in front of the torso still reads, hands in skin tone.
-        const armW = isFemale ? 3 : 4;
+        // The same four-pixel sleeve at rest, in a gesture and in profile.
+        const armW = 4, armLeft = isFemale ? -12 : -13, armRight = -armLeft - armW;
         const _sleeve = _tc.sleeve, _handSkin = _tc.hand || this.getAppearance().skinTone || '#ffcc80'; // v0.12: from the top (gloves in a costume)
         const _arm = (x, y, w, h) => { // hanging arm, hand at the bottom
             ctx.fillStyle = _sleeve; ctx.fillRect(x, y, w, h - 2);
@@ -8322,7 +8323,7 @@ class Agent {
         } else if (this.idleAction === 'look_window' && !isMoving) {
             // Hands clasped behind the back (seen from behind, A5)
             ctx.fillStyle = _sleeve;
-            ctx.fillRect(isFemale ? -11 : -12, -21, 3, 8); ctx.fillRect(9, -21, 3, 8);
+            ctx.fillRect(armLeft, -21, armW, 8); ctx.fillRect(armRight, -21, armW, 8);
             ctx.fillRect(-8, -14, 16, 3);
             ctx.fillStyle = _handSkin; ctx.fillRect(-3, -14, 6, 3);
         } else if (this.idleAction === 'couch' && !isMoving && !_side && _view !== 'up') {
@@ -8344,7 +8345,7 @@ class Agent {
             ctx.fillStyle = _handSkin; ctx.fillRect(11, -15, 3, 3);
         } else if (this.idleAction === 'break_browse' && !isMoving) {
             // Curious browsing pose — hand on chin, looking around
-            _arm(isFemale ? -11 : -12, -20, 3, 10); // left arm at side
+            _arm(armLeft, -20, armW, 11); // left arm at side
             // Right hand on chin (thinking pose): forearm up across the chest
             ctx.fillStyle = _sleeve; ctx.fillRect(8, -20, armW, 6); ctx.fillRect(4, -22, 6, 3);
             _armUp(3, -27, armW, 6);
@@ -8356,7 +8357,7 @@ class Agent {
             }
         } else if (['get_snack', 'make_coffee', 'get_water', 'make_food'].includes(this.idleAction) && !isMoving) {
             // One arm reaching out toward the machine, the other at the side
-            _arm(isFemale ? -11 : -12, -20, 3, 10); // left arm at side
+            _arm(armLeft, -20, armW, 11); // left arm at side
             const reachAnim = Math.round(Math.sin(this.interactTimer * 0.08) * 2);
             _armOut(10, -19 + reachAnim, 9, armW, 1);
             // Interaction-specific details
@@ -8385,7 +8386,7 @@ class Agent {
             }
         } else if (this.idleAction === 'darts' && !isMoving) {
             // Dart cocked by the ear, a throw every ~2 s
-            _arm(isFemale ? -11 : -12, -20, 3, 10);
+            _arm(armLeft, -20, armW, 11);
             const throwing = (this.tick % 120) < 14;
             if (throwing) { _armOut(10, -24, 10, armW, 1); }
             else {
@@ -8396,7 +8397,7 @@ class Agent {
             }
         } else if ((this.idleAction === 'visit' || this.idleAction === 'gathering') && !isMoving) {
             // Talking: one hand up, open palm, moving with the words
-            _arm(isFemale ? -11 : -12, -20, 3, 10);
+            _arm(armLeft, -20, armW, 11);
             const gest = Math.round(Math.sin(this.tick * 0.12) * 2);
             ctx.fillStyle = _sleeve; ctx.fillRect(9, -21, armW, 6);
             _armOut(9, -17 + gest, 7, armW, 1);
@@ -8409,33 +8410,33 @@ class Agent {
         } else if (this.idleAction === 'petting' && !isMoving) {
             // Reaching down to the pet, a slow stroke
             const stroke = Math.round(Math.sin(this.tick * 0.08) * 2);
-            _arm(isFemale ? -11 : -12, -20, 3, 10);
+            _arm(this.faceDir < 0 ? armRight : armLeft, -20, armW, 11);
             const dir = this.faceDir < 0 ? -1 : 1;
-            ctx.fillStyle = _sleeve; ctx.fillRect(dir > 0 ? 9 : -9 - armW, -20, armW, 10);
+            ctx.fillStyle = _sleeve; ctx.fillRect(dir > 0 ? 9 : -9 - armW, -20, armW, 11 + stroke);
             _armOut(dir > 0 ? 9 : -9, -10 + stroke, 8, armW, dir);
         } else if (this.idleAction === 'chasing_pet' && isMoving) {
             // Running after the pet: both arms reach ahead
             const dir = this.faceDir < 0 ? -1 : 1, bob = Math.round(Math.sin(this.tick * 0.3));
-            _armOut(dir > 0 ? 9 : -9, -19 + bob, 9, 3, dir);
-            _armOut(dir > 0 ? 6 : -6, -16 - bob, 9, 3, dir);
+            _armOut(dir > 0 ? 9 : -9, -19 + bob, 9, armW, dir);
+            _armOut(dir > 0 ? 6 : -6, -16 - bob, 9, armW, dir);
         } else if (_cut && _side) {
             // Table end / turned desk: upper arm down, forearm on the top
             // (working at a desk: the hand taps the keys)
             const _tap = this.isSitting && this.state === 'working' && Math.floor(this.tick / 9) % 2 ? 1 : 0;
             ctx.fillStyle = _sleeve; ctx.fillRect(-2, -21, 4, 9);
-            _armOut(_vdir > 0 ? -1 : 1, -13 - _tap, 10 + _tap, 3, _vdir);
+            _armOut(_vdir > 0 ? -1 : 1, -13 - _tap, 10 + _tap, armW, _vdir);
         } else if (_cut) {
             // Far side: upper arms down the sides to the table edge, hands on it (below); a speaking radio host's left
             // hand is up on its headphones (v0.16, after the head)
-            ctx.fillStyle = _sleeve; if (!this._radioSpeak) ctx.fillRect(isFemale ? -11 : -12, -20, 3, 14); ctx.fillRect(9, -20, 3, 14);
+            ctx.fillStyle = _sleeve; if (!this._radioSpeak) ctx.fillRect(armLeft, -20, armW, 14); ctx.fillRect(armRight, -20, armW, 14);
         } else if (_seat && _seat.lap && _side) {
             // Near side of the table: upper arm down, forearm resting on the lap
             ctx.fillStyle = _sleeve; ctx.fillRect(-2, -21, 4, 11);
-            _armOut(_vdir > 0 ? -1 : 1, -11, 9, 3, _vdir);
+            _armOut(_vdir > 0 ? -1 : 1, -11, 9, armW, _vdir);
         } else if (_side && this.carryItem && (isMoving || !this.isSitting)) {
             // Carrying a drink or snack in profile: forearm forward to the cup
             ctx.fillStyle = _sleeve; ctx.fillRect(-2, -21, 4, 8);
-            _armOut(_vdir > 0 ? 1 : -1, -14, 8, 3, _vdir);
+            _armOut(_vdir > 0 ? 1 : -1, -14, 8, armW, _vdir);
         } else if (_side) {
             // Side view: the near arm swings from the shoulder (v0.12)
             _drawArmSide(_sleeve, _handSkin, _vdir, -Math.round(_walkStep * 0.8));
@@ -8444,8 +8445,9 @@ class Agent {
             const carrying = isMoving && this.carryItem;
             const leftSwing = carrying && !(this.faceDir > 0) ? 0 : -_walkStep;
             const rightSwing = carrying && this.faceDir > 0 ? 0 : _walkStep;
-            _arm(isFemale ? -11 : -12, -20 + leftSwing, 3, 10);
-            _arm(9, -20 + rightSwing, 3, 10);
+            // Keep the shoulders attached. Only the hands travel with the stride.
+            _arm(armLeft, -21, armW, 12 + leftSwing);
+            _arm(armRight, -21, armW, 12 + rightSwing);
         }
         if (_cut) {
             ctx.restore();
@@ -8492,25 +8494,21 @@ class Agent {
         _hairPose = null;
         if (_hdy || _hdx) ctx.translate(-_hdx, -_hdy);
 
-        // Stretch (A6): both arms go up over the head, drawn after the hair.
-        // In the desk chair it comes in stages (1 elbows up, 2 arms up, 3 hands meet); in profile one arm shows.
+        // Stretch in three stages: elbows out, forearms up, open palms.
+        // A V beside the head avoids growing the arms to meet over the hair.
         const _rs = this._raiseArms === true ? 3 : this._raiseArms;
-        if (_rs && !isMoving && _side) {
-            const _top = _rs === 1 ? -30 : _rs === 2 ? -40 : -46;
-            ctx.fillStyle = _sleeve; ctx.fillRect(-2, _top + 2, 4, -21 - _top - 2);
-            ctx.fillStyle = _handSkin; ctx.fillRect(-2, _top, 4, 2);
-        } else if (_rs === 1 && !isMoving) {
-            ctx.fillStyle = _sleeve; ctx.fillRect(-16, -30, armW, 12); ctx.fillRect(16 - armW, -30, armW, 12); // elbows out, forearms up
-            ctx.fillStyle = _handSkin; ctx.fillRect(-16, -32, armW, 2); ctx.fillRect(16 - armW, -32, armW, 2);
-        } else if (_rs === 2 && !isMoving) {
-            ctx.fillStyle = _sleeve; ctx.fillRect(-16, -39, armW, 18); ctx.fillRect(16 - armW, -39, armW, 18);  // arms up beside the head
-            ctx.fillStyle = _handSkin; ctx.fillRect(-16, -42, armW, 3); ctx.fillRect(16 - armW, -42, armW, 3);
-        } else if (_rs && !isMoving) {
-            ctx.fillStyle = _sleeve;
-            ctx.fillRect(-16, -38, armW, 17); ctx.fillRect(16 - armW, -38, armW, 17);   // upper arms beside the head
-            ctx.fillRect(-15, -44, 6, 6); ctx.fillRect(9, -44, 6, 6);                    // forearms reaching in
-            ctx.fillStyle = _handSkin; ctx.fillRect(-9, -47, 18, 4);                      // hands meet above the head
-            ctx.fillStyle = darken(_handSkin, 0.15); ctx.fillRect(-1, -47, 2, 4);
+        if (_rs && !isMoving) {
+            const ey = _rs === 1 ? -18 : _rs === 2 ? -23 : -26;
+            const hy = _rs === 1 ? -25 : _rs === 2 ? -31 : -35;
+            const reach = (d) => {
+                const ex = d * (_side ? -3 : 16), hx = d * (_side ? -4 : _rs === 3 ? 18 : 17);
+                _workArm(_side ? 0 : d * (isFemale ? 10 : 11), -20, ex, ey, _sleeve, _sleeve);
+                if (_side) _handEdge(hx, hy, _handSkin);
+                _workArm(ex, ey, hx, hy, _tc.fore, _handSkin);
+                if (_rs === 3) _sigHand({ open: true }, hx, hy, _handSkin);
+            };
+            if (_side) reach(_vdir);
+            else { reach(-1); reach(1); }
         }
         if (_dif && _side) _drawDeskIdleHeld(_dif, _vdir, _sleeve, _handSkin); // a mug or a phone in front of the face
         if (_wk) _drawWorkAfterHead(_wk, _wv, _vdir, _sleeve, _handSkin); // a hand on the chin, hands behind the head
@@ -8605,8 +8603,6 @@ class Agent {
                 // --- ARM position (reaches toward desk item, then lifts) ---
                 // Arm goes from resting (-15) down to desk level (-8) then up to face (-26)
                 let armY, armX;
-                const isFem = this.gender === 'F';
-                const aw = isFem ? 3 : 4;
                 if (sipCycle < 25) {
                     // Reach out toward desk: arm extends right and down
                     const t = sipCycle / 25;
@@ -8638,22 +8634,12 @@ class Agent {
                     armY = -18 + t * 10;     // -18 → -8 (down to desk)
                 }
 
-                // Draw the reaching/holding arm
-                ctx.fillStyle = this.color;
-                // Upper arm (shoulder to elbow)
-                ctx.fillRect(9, -16, aw, 8);
-                // Forearm (elbow to hand) — angled toward item
-                const fArmLen = Math.sqrt((armX - 9) ** 2 + (armY - (-10)) ** 2);
-                ctx.save();
-                ctx.translate(9 + aw / 2, -10);
-                const angle = Math.atan2(armY - (-10), armX - 9);
-                ctx.rotate(angle);
-                ctx.fillRect(0, -aw / 2, Math.min(fArmLen, 14), aw);
-                ctx.restore();
-                // Hand (skin-colored block at item position)
-                const skinTone = _appearance.skinTone || '#ffcc80';
-                ctx.fillStyle = skinTone;
-                ctx.fillRect(armX - 1, armY - 1, 4, 4);
+                // Lift the elbow with the grip. Both segments meet the hand,
+                // including at the top of the sip and on the way back down.
+                const lift = Math.max(0, Math.min(1, (-armY - 12) / 14));
+                const ex = Math.round(11 - 4 * lift), ey = Math.round(-13 - 6 * lift);
+                _workArm(10, -19, ex, ey, _sleeve, _sleeve);
+                _workArm(ex, ey, Math.round(armX + 1), Math.round(armY + 1), _tc.fore, _handSkin);
 
                 // --- ITEM follows the hand ---
                 let itemY = armY;
@@ -9385,7 +9371,7 @@ function _drawArmSide(sleeve, hand, dir, sw) {
     for (var r = 0; r < rows; r++) {
         var off = Math.round(sw * r / (rows - 1) + (sw > 0 && r > 6 ? (r - 6) * 0.34 : 0));
         ctx.fillStyle = r >= rows - 2 ? hand : sleeve; R(-2 + off, -21 + r, 4, 1);
-        if (r < rows - 2) { ctx.fillStyle = sd; R(-2 + off, -21 + r, 1, 1); }
+        if (r < rows - 2) { ctx.fillStyle = sd; R(-3 + off, -21 + r, 1, 1); }
     }
     ctx.fillStyle = _lightenColor(sleeve, 14); R(-1, -21, 2, 1);
 }
@@ -9409,8 +9395,12 @@ function _drawLegsStand(p, sh, back, lo, slim) {
     _drawShoesFront(sh, back, w, 3 + lo, 3 - lo);
 }
 function _drawShoesFront(sh, back, w, leftY, rightY) {
-    ctx.fillStyle = back ? darken(sh, 0.25) : sh;
-    ctx.fillRect(-w - 1, leftY, w, 2); ctx.fillRect(1, rightY, w, 2);
+    // the upper over the ankle, the shoe, its sole a shade darker; the toe cap's light in front (none from behind)
+    var c = back ? darken(sh, 0.25) : sh;
+    ctx.fillStyle = c;
+    ctx.fillRect(-w, leftY - 1, w - 2, 1); ctx.fillRect(2, rightY - 1, w - 2, 1);
+    ctx.fillRect(-w - 1, leftY, w, 1); ctx.fillRect(1, rightY, w, 1);
+    ctx.fillStyle = darken(c, 0.24); ctx.fillRect(-w - 1, leftY + 1, w, 1); ctx.fillRect(1, rightY + 1, w, 1);
     if (!back) { ctx.fillStyle = _lightenColor(sh, 18); ctx.fillRect(-w, leftY, 3, 1); ctx.fillRect(2, rightY, 3, 1); }
 }
 // Side view (review 11-05: the same legs as the front view): each leg as thick
@@ -9433,9 +9423,9 @@ function _drawLegsSide(p, sh, dir, st, slim) {
     }
 }
 function _drawShoeSide(R, sh, x, y, lw) {
-    ctx.fillStyle = sh; R(x - 1, y, lw + 2, 2);
+    ctx.fillStyle = sh; R(x - 1, y - 1, lw - 1, 1); R(x - 1, y, lw + 2, 1);         // the upper round the ankle, the shoe
     ctx.fillStyle = _lightenColor(sh, 18); R(x + lw - 2, y, 3, 1);
-    ctx.fillStyle = darken(sh, 0.25); R(x - 1, y + 1, 1, 1);
+    ctx.fillStyle = darken(sh, 0.24); R(x - 1, y + 1, lw + 2, 1);                   // the sole
 }
 // The seat's "feet" value is a ground/sort line, not a limb length. A
 // raised seat leaves the soles above it. A lean can lift them two more rows.
@@ -9507,9 +9497,9 @@ function _drawLegsDance(p, sh, f, slim) {
             // the shoe: heel half and toe half (toward the facing), one of them lifted a pixel on tiptoe / heel
             var heelW = (lw + 2) >> 1, toeW = lw + 2 - heelW;
             var hx = dir > 0 ? x0 : x0 + toeW, tx = dir > 0 ? x0 + heelW : x0;
-            ctx.fillStyle = scol; ctx.fillRect(hx, fy - tipToe, heelW, 2); ctx.fillRect(tx, fy - tipHeel, toeW, 2);
+            ctx.fillStyle = scol; ctx.fillRect(hx, fy - tipToe - 1, heelW, 2); ctx.fillRect(tx, fy - tipHeel, toeW, 1);
+            ctx.fillStyle = darken(scol, 0.24); ctx.fillRect(hx, fy + 1 - tipToe, heelW, 1); ctx.fillRect(tx, fy + 1 - tipHeel, toeW, 1);   // the sole
             ctx.fillStyle = _lightenColor(scol, 18); ctx.fillRect(dir > 0 ? tx + toeW - 3 : tx, fy - tipHeel, 3, 1);      // toe cap
-            ctx.fillStyle = darken(scol, 0.25); ctx.fillRect(dir > 0 ? hx : hx + heelW - 1, fy + 1 - tipToe, 1, 1);      // heel
         });
         return;
     }
@@ -9531,7 +9521,7 @@ function _drawLegsDance(p, sh, f, slim) {
         var sx = L.side < 0 ? fx - 1 : fx;
         ctx.fillStyle = f.back ? darken(sh, 0.25) : sh;
         if (L.toe < 0) { ctx.fillRect(sx + 1, fy, lw - 1, 3); }                                     // on the toes: the shoe's front, upright
-        else { ctx.fillRect(sx, fy, lw + 1, 2); }
+        else { ctx.fillRect(sx + 1, fy - 1, lw - 1, 1); ctx.fillRect(sx, fy, lw + 1, 1); ctx.fillStyle = darken(ctx.fillStyle, 0.24); ctx.fillRect(sx, fy + 1, lw + 1, 1); }
         if (!f.back) { ctx.fillStyle = _lightenColor(sh, 18); ctx.fillRect(sx + 1, fy, 3, 1); }     // toe cap
         if (L.toe > 0 && !f.back) { ctx.fillStyle = darken(sh, 0.35); ctx.fillRect(sx, fy + 1, lw + 1, 1); } // the sole, toes up
     });
@@ -9561,7 +9551,7 @@ function _drawDanceArms(f, view, fem, tc, skin, pass) {
         ctx.fillStyle = sk;
         if (a.hand === 'fist') ctx.fillRect(hx - 2, hy - 2, 4, 4);
         else if (a.hand === 'open' && hy < a.e[1] - 2) {   // raised: palm and fingers up
-            ctx.fillRect(hx - 2, hy - 2, 4, 4); ctx.fillRect(hx - 2, hy - 4, 1, 2); ctx.fillRect(hx, hy - 5, 1, 3); ctx.fillRect(hx + 2, hy - 4, 1, 2);
+            _sigHand(a, hx, hy, sk);
         } else if (a.hand === 'point') {
             ctx.fillRect(hx - 1, hy - 1, 3, 3);
             for (var k = 2; k <= 4; k++) ctx.fillRect(Math.round(hx + ux / ul * k), Math.round(hy + uy / ul * k), 1, 1);   // the index finger
@@ -9597,6 +9587,18 @@ function _drawLifeArms(agent, armW, isFemale, isMoving) {
     var t = agent.tick || 0;
     var left = isFemale ? -12 : -13, dir = agent.faceDir < 0 ? -1 : 1;
     var _tcl = _topColors(agent.getAppearance(), agent.color); // v0.12: the top's sleeves, gloves in a costume
+    var hand = _tcl.hand || agent.getAppearance().skinTone || '#ffcc80';
+    function rest(d) {
+        var x = d < 0 ? left : -left - armW;
+        ctx.fillStyle = _tcl.sleeve; ctx.fillRect(x, -21, armW, 10);
+        ctx.fillStyle = hand; ctx.fillRect(x, -11, armW, 2);
+    }
+    function raise(d, x, y, fist) {
+        var ey = Math.round((y - 20) / 2) + 2;                    // the elbow goes up with the hand
+        _workArm(d * (isFemale ? 10 : 11), -20, d * 17, ey, _tcl.sleeve, _tcl.sleeve);
+        _workArm(d * 17, ey, d * x, y, _tcl.fore, hand);
+        _sigHand({ fist: fist }, d * x, y, hand);
+    }
     ctx.fillStyle = _tcl.sleeve; // sleeves (A7)
     if (isMoving || !pose) {
         if (!item) return false;
@@ -9609,40 +9611,37 @@ function _drawLifeArms(agent, armW, isFemale, isMoving) {
     switch (pose) {
         case 'sign': {
             var wig = (!still && data.wiggle) ? Math.round(Math.sin(t * 0.35) * 1.5) : 0;
-            ctx.fillRect(left + 1, -20, 3, 10);            // left arm down
-            ctx.fillRect(10, -34, armW, 14);                // right arm up
+            rest(-1);
+            raise(1, 14 + wig, -32, true);
             ctx.fillStyle = '#6d4c41'; ctx.fillRect(12 + wig, -46, 2, 14); // stick
             _drawLifeProp(data.placard || 'placard', 13 + wig, -47, data);
             return true;
         }
         case 'give':
         case 'take':
-            ctx.fillRect(dir > 0 ? left + 1 : 9, -20, 3, 10);
-            ctx.fillRect(dir > 0 ? 9 : -21, -19, 12, armW);
+            rest(-dir);
+            _workArm(dir * 10, -18, dir * 20, -18, _tcl.sleeve, hand);
             if (item) _drawLifeProp(item, dir * 20, -18);
             return true;
         case 'highfive':
-            ctx.fillRect(dir > 0 ? left + 1 : 9, -20, 3, 10);
-            ctx.fillRect(dir > 0 ? 10 : -14, -36, armW, 16);
+            rest(-dir);
+            raise(dir, 19, -33, false);
             return true;
         case 'cheer': {
             var b = still ? 0 : ((t >> 3) & 1) * 2;
-            ctx.fillRect(-14, -32 - b, armW, 14);
-            ctx.fillRect(10, -32 - b, armW, 14);
+            raise(-1, 19, -32 - b, false);
+            raise(1, 19, -32 - b, false);
             return true;
         }
         case 'fistpump': {
-            var p = still ? 0 : Math.round(Math.abs(Math.sin(t * 0.25)) * 3);
-            ctx.fillRect(left + 1, -20, 3, 10);
-            ctx.fillRect(10, -24, armW, 6);
-            ctx.fillRect(12, -34 - p, armW, 10);
-            ctx.fillRect(11, -37 - p, 5, 4);
+            var p = still ? 6 : Math.round(Math.abs(Math.sin(t * 0.25)) * 8);
+            rest(-1);
+            raise(1, p > 4 ? 18 : 17, -27 - p, true);
             return true;
         }
         case 'headscratch':
-            ctx.fillRect(left + 1, -20, 3, 10);
-            ctx.fillRect(10, -36, armW, 16);
-            ctx.fillRect(6, -40 + (still ? 0 : (t >> 2) & 1), 6, 4);
+            rest(-1);
+            raise(1, 13, -31 + (still ? 0 : (t >> 2) & 1), true);
             return true;
         case 'stretch':
             agent._raiseArms = true;                        // drawn over the head (A6)
@@ -9667,8 +9666,8 @@ function _drawLifeArms(agent, armW, isFemale, isMoving) {
         }
         case 'wave': {
             var w = still ? 0 : Math.round(Math.sin(t * 0.3) * 2);
-            ctx.fillRect(left + 1, -20, 3, 10);
-            ctx.fillRect(10 + w, -36, armW, 16);
+            rest(-1);
+            raise(1, 18 + w, -33, false);
             return true;
         }
         case 'clipboard':
@@ -9795,15 +9794,17 @@ function _drawDeskIdleArms(agent, f, view, legs, dir, armW, fem, sleeve, skin) {
     }
     return false;
 }
-// Elbow (x0, y0) up to the hand (x1, y1), 3 px wide (back view at a desk);
+// Elbow (x0, y0) up to the hand (x1, y1), 4 px wide (back view at a desk);
 // rows on the same x are one rect (every seated agent draws two per frame).
 function _deskForearm(x0, y0, x1, y1, c, skin) {
     ctx.fillStyle = c;
+    // Bend near the torso on longer reaches; keep the wrist on its key.
+    y0 = Math.min(y0, Math.max(y1 + 10, -18));
     for (var r = y1 + 2, rx = null, ry = 0; r <= y0 + 1; r++) {
         var x = r <= y0 ? Math.round(x0 + (x1 - x0) * (y0 - r) / (y0 - y1)) : null;
-        if (x !== rx) { if (rx !== null) ctx.fillRect(rx, ry, 3, r - ry); rx = x; ry = r; }
+        if (x !== rx) { if (rx !== null) ctx.fillRect(rx, ry, 4, r - ry); rx = x; ry = r; }
     }
-    ctx.fillStyle = skin; ctx.fillRect(x1, y1, 3, 2);
+    ctx.fillStyle = skin; ctx.fillRect(x1, y1, 4, 2);     // (flat on the keys: a sleeper's arms stay clear of them)
 }
 function _drawPen(x, y) { // a ballpoint held upright, cap at the top
     ctx.fillStyle = '#1565c0'; ctx.fillRect(x, y + 1, 1, 5);
@@ -9845,12 +9846,12 @@ function _workFrame(anim, t, still) {
     }
     return f;
 }
-// An arm from the elbow (x0, y0) to the hand (x1, y1) in 3 px steps, hand in skin (any direction).
+// An arm from the elbow (x0, y0) to the hand (x1, y1) with a 4 px sleeve, hand in skin (any direction).
 function _workArm(x0, y0, x1, y1, c, skin) {
     var n = Math.max(1, Math.abs(x1 - x0), Math.abs(y1 - y0));
     ctx.fillStyle = c;
-    for (var i = 0; i < n; i += 2) ctx.fillRect(Math.round(x0 + (x1 - x0) * i / n) - 1, Math.round(y0 + (y1 - y0) * i / n) - 1, 3, 3);
-    ctx.fillStyle = skin; ctx.fillRect(x1 - 1, y1 - 1, 3, 3);
+    for (var i = 0; i < n; i++) ctx.fillRect(Math.round(x0 + (x1 - x0) * i / n) - 2, Math.round(y0 + (y1 - y0) * i / n) - 2, 4, 4);
+    ctx.fillStyle = skin; ctx.fillRect(x1 - 2, y1 - 2, 4, 4);
 }
 // The arms of a work frame f drawn before the head (body space, origin at the feet, the head is x -12..12, y -38..-20);
 // wv = 'back' (desk at 0: forearms forward to the keys and the mouse), 'side' (turned desk, dir 1 = facing right:
@@ -9878,9 +9879,9 @@ function _drawWorkArms(f, wv, dir, lx, armW, sleeve, fore, skin, up) {
         if (m === 'ponder') { ctx.fillStyle = sleeve; R(-3, -21, 5, 7); R(-2, -16, 9, 3); ctx.fillStyle = darken(sleeve, 0.2); R(-1, -14, 8, 1); ctx.fillStyle = skin; R(6, -17, 2, 3); return true; } // arms crossed, sat back
         var u = m === 'talk' ? 0 : Math.min(up, 6);  // standing: the forearm up (at most to the shoulder), the upper arm shorter
         if (m === 'burst') { ctx.fillStyle = darken(sleeve, 0.25); R(2, -15 - (f.b >> 1) - u, 7, 2); ctx.fillStyle = darken(skin, 0.15); R(9, -15 - (f.b >> 1) - u, 2, 2); }
-        ctx.fillStyle = sleeve; R(-2, -21 + (f.a > 0 ? 1 : 0), 4, 9 - u);
-        if (m === 'burst') { R(-1, -13 - (f.a >> 1) - u, 9, 3); ctx.fillStyle = skin; R(8, -13 - (f.a >> 1) - u, 2, 3); }
-        else if (m === 'scroll') { R(-1, -13 - u, 11, 3); ctx.fillStyle = skin; R(10, -13 - u, 2, 3); R(12, -14 + (f.a >> 1) - u, 1, 1); }
+        ctx.fillStyle = sleeve; R(-2, -21 + (f.a > 0 ? 1 : 0), 5, 9 - u);
+        if (m === 'burst') { R(-1, -14 - (f.a >> 1) - u, 9, 4); ctx.fillStyle = skin; R(8, -14 - (f.a >> 1) - u, 3, 4); }
+        else if (m === 'scroll') { R(-1, -14 - u, 11, 4); ctx.fillStyle = skin; R(10, -14 - u, 3, 4); R(12, -14 + (f.a >> 1) - u, 1, 1); }
         else if (m === 'papers') { var hs = hand(dir * 9, -12 - u); _workArm(dir, -12 - u, hs[0], hs[1], sleeve, skin); }
         else if (m === 'talk') { _workArm(dir, -13, dir * (13 + f.b), -24 + f.a, sleeve, skin); ctx.fillStyle = skin; R(13 + f.b, -27 + f.a, 1, 2); } // open hand, thumb up
         return true; // scan: the forearm up to the chin comes after the head
@@ -9928,9 +9929,7 @@ function _drawDeskIdleHeld(f, dir, sleeve, skin) {
     if (f.arms !== 'sip' && f.arms !== 'phone') return;
     var X = function(x, w) { return dir > 0 ? x : -x - w; };
     var h = f.arms === 'sip' ? [[6, -12], [7, -18], [8, -24], [7, -26]][f.s] : f.s ? [7, -23] : [6, -16];
-    var n = Math.max(Math.abs(h[0]), Math.abs(h[1] + 13)) || 1;
-    ctx.fillStyle = sleeve;                                             // forearm from the elbow (0, -13)
-    for (var i = 0; i < n; i++) ctx.fillRect(X(Math.round(h[0] * i / n) - 1, 3), Math.round(-13 + (h[1] + 13) * i / n) - 1, 3, 3);
+    _workArm(0, -14, dir * h[0], h[1] - 1, sleeve, sleeve);
     if (f.arms === 'sip') {
         var my = h[1] - 4 - (f.s === 3 ? 1 : 0);
         ctx.fillStyle = '#eceff1'; ctx.fillRect(X(h[0] + 1, 4), my, 4, 5);   // mug
@@ -10000,14 +9999,14 @@ function _sigFrame(id, p, seated, still) {
     var f = { id: id, jx: 0, jy: 0, ux: 0, uy: 0, hx: 0, hy: 0, spin: 0, L: null, R: null, Le: null, Re: null, P: null, Pe: null, F: null, after: false, fist: false };
     var pulse = function(n) { return Math.abs(Math.sin(p * n * Math.PI)); };
     if (id === 'fistpump') {           // three pumps of the fist
-        var u = Math.round(pulse(3) * 7);
-        f.R = [15, -34 - u]; f.Re = [16, -25]; f.P = [12, -36 - (u >> 1)]; f.Pe = [8, -26]; f.fist = true; // profile: up ahead of the face
+        var u = Math.round(pulse(3) * 10), ue = Math.round(u * 0.6);   // from beside the shoulder to the arm's full reach
+        f.R = [u > 5 ? 18 : 17, -25 - u]; f.Re = [17, -20 - ue]; f.P = [u > 7 ? 0 : -1, -24 - u]; f.Pe = [Math.round(u / 2) - 6, -17 - ue]; f.fist = true; // profile: up past the ear, the face stays free
     } else if (id === 'spin') {        // one turn, arms out (seated: the chair turns, _sigSpinK)
         f.spin = still ? 0 : Math.floor(Math.min(0.999, p) * 4) % 4; f.turn = still ? 0 : p * p * (3 - 2 * p); f.L = [-16, -15]; f.R = [16, -15]; f.P = [8, -15];
     } else if (id === 'dance') {       // arms up and down on the beat, a sway and a bob
         var odd = Math.floor(p * 8) % 2;
-        f.L = odd ? [-15, -12] : [-15, -35]; f.Le = odd ? null : [-16, -27]; f.R = odd ? [15, -35] : [15, -12]; f.Re = odd ? [16, -27] : null;
-        f.P = odd ? [11, -38] : [7, -12]; f.Pe = odd ? [7, -27] : null;
+        f.L = odd ? [-15, -12] : [-18, -35]; f.Le = odd ? null : [-17, -26]; f.R = odd ? [18, -35] : [15, -12]; f.Re = odd ? [17, -26] : null;
+        f.open = true; f.P = odd ? [0, -34] : [7, -12]; f.Pe = odd ? [-2, -26] : null;
         if (!still) { f.ux = odd ? 1 : -1; f.hy = odd; }
     } else if (id === 'bow') {         // down, hold, up; a hand on the chest
         var b = Math.round(3 * Math.max(0, Math.min(1, p / 0.25, (1 - p) / 0.3)));
@@ -10018,11 +10017,11 @@ function _sigFrame(id, p, seated, still) {
         f.L = [-18, -25]; f.Le = [-16, -18]; f.R = [5, -13 + st]; f.Re = [12, -15];
         f.P = [6, -13 + st]; f.Pe = [3, -15]; f.F = [13, -22]; if (!still) f.hy = (Math.floor(p * 9) % 2) * 2;
     } else if (id === 'salute') {      // the hand to the brow, held
-        if (Math.min(p / 0.15, (1 - p) / 0.15) >= 0.5) { f.R = [8, -33]; f.Re = [16, -27]; f.P = [8, -34]; f.Pe = [6, -25]; f.after = true; }
+        if (Math.min(p / 0.15, (1 - p) / 0.15) >= 0.5) { f.R = [7, -33]; f.Re = [17, -26]; f.P = [8, -34]; f.Pe = [6, -25]; f.after = true; }
     } else if (id === 'jump') {        // a jump with both arms up (seated: a bounce in the chair)
         var h = Math.sin(Math.min(1, p) * Math.PI);
         if (seated) f.uy = -Math.round(2 * h); else if (!still) f.jy = -Math.round(8 * h);
-        if (h > 0.3) { f.L = [-15, -37]; f.R = [15, -37]; f.Le = [-15, -27]; f.Re = [15, -27]; f.P = [11, -40]; f.Pe = [7, -28]; }
+        if (h > 0.3) { f.open = true; f.L = [-19, -34]; f.R = [19, -34]; f.Le = [-17, -26]; f.Re = [17, -26]; f.P = [0, -34]; f.Pe = [-2, -26]; }
     } else if (id === 'clap') {        // four slow claps in front of the chest
         var c = (p * 4) % 1, apart = c < 0.6 ? 6 : c < 0.75 ? 3 : 0, cy = seated ? -24 : -16; // seated: up where the desk does not hide it
         f.L = [-3 - apart, cy]; f.Le = [-12 - (apart >> 1), cy + 5]; f.R = [3 + apart, cy]; f.Re = [12 + (apart >> 1), cy + 5];
@@ -10060,7 +10059,7 @@ function _drawSigArms(f, view, dir, fem, armW, sleeve, skin) {
     if (side) {
         if (f.F) _workArm(dir * 2, -19, dir * f.F[0], f.F[1], darken(sleeve, 0.25), darken(skin, 0.15)); // the far arm
         if (!f.P) { ctx.fillStyle = sleeve; ctx.fillRect(-2, -21, 4, 9); ctx.fillStyle = skin; ctx.fillRect(-2, -12, 4, 2); return true; }
-        if (f.P[1] < -26 && f.P[0] < 9) return true; // a hand at the head (salute): in front of it, drawn after the head
+        if (f.P[1] < -22) return true; // near arm raised in profile: draw it over the head
         var e = f.Pe ? [dir * f.Pe[0], f.Pe[1]] : [0, -20];
         if (f.Pe) _workArm(0, -20, e[0], e[1], sleeve, sleeve);
         if (!f.after) { _workArm(e[0], e[1], dir * f.P[0], f.P[1], sleeve, skin); if (f.fist) { ctx.fillStyle = skin; ctx.fillRect(dir * f.P[0] - 2, f.P[1] - 2, 4, 4); } }
@@ -10068,16 +10067,18 @@ function _drawSigArms(f, view, dir, fem, armW, sleeve, skin) {
     }
     [[f.L, f.Le, -1], [f.R, f.Re, 1]].forEach(function(k) {
         var s0 = [m * k[2] * sx, -20];
-        if (!k[0]) { ctx.fillStyle = sleeve; ctx.fillRect(k[2] * m < 0 ? -sx - 2 : sx - 1, -21, 3, 9); ctx.fillStyle = skin; ctx.fillRect(k[2] * m < 0 ? -sx - 2 : sx - 1, -12, 3, 2); return; }
+        if (!k[0]) { ctx.fillStyle = sleeve; ctx.fillRect(s0[0] - 2, -21, armW, 10); ctx.fillStyle = skin; ctx.fillRect(s0[0] - 2, -11, armW, 2); return; }
         var e = k[1] ? [m * k[1][0], k[1][1]] : null, h = [m * k[0][0], k[0][1]];
         if (e) _workArm(s0[0], s0[1], e[0], e[1], sleeve, sleeve);
         if (view === 'down' && Math.abs(h[0]) < 12 && h[1] < -20) return; // a hand in front of the face: after the head
         _workArm(e ? e[0] : s0[0], e ? e[1] : s0[1], h[0], h[1], sleeve, skin);
-        if (f.fist || f.open) _sigHand(f, h[0], h[1], skin);
+        if (f.fist || (f.open && h[1] < -22)) _sigHand(f, h[0], h[1], skin);   // (fingers up only on a raised hand)
     });
     return true;
 }
 // A fist (4 x 4) or an open waving hand (palm and fingers up, thumb out) at (x, y).
+// A hand over the head in profile: its shade round it, or skin on skin would hide it.
+function _handEdge(x, y, skin) { ctx.fillStyle = darken(skin, 0.24); ctx.fillRect(x - 3, y - 3, 6, 6); }
 function _sigHand(f, x, y, skin) {
     ctx.fillStyle = skin;
     if (f.fist) { ctx.fillRect(x - 2, y - 2, 4, 4); return; }
@@ -10086,9 +10087,10 @@ function _sigHand(f, x, y, skin) {
 }
 function _drawSigAfterHead(f, view, dir, sleeve, skin) {
     if (view === 'left' || view === 'right') { // the raised near arm, in front of the head
-        if (!f.P || !(f.P[1] < -26 && f.P[0] < 9)) return;
+        if (!f.P || f.P[1] >= -22) return;
         var e = f.Pe ? [dir * f.Pe[0], f.Pe[1]] : [0, -20];
         if (f.Pe) _workArm(0, -20, e[0], e[1], sleeve, sleeve);
+        _handEdge(dir * f.P[0], f.P[1], skin);
         _workArm(e[0], e[1], dir * f.P[0], f.P[1], sleeve, skin);
         if (f.fist || f.open) _sigHand(f, dir * f.P[0], f.P[1], skin);
         return;
@@ -10097,9 +10099,9 @@ function _drawSigAfterHead(f, view, dir, sleeve, skin) {
     [[f.L, f.Le, -11], [f.R, f.Re, 11]].forEach(function(k) { // hands in front of the face (salute, a seated clap)
         var h = k[0];
         if (!h || !(Math.abs(h[0]) < 12 && h[1] < -20)) return;
-        var e = k[1] || [k[2], -20];
-        _workArm(e[0], e[1], h[0], h[1], sleeve, skin);
-        if (f.after) { ctx.fillStyle = skin; ctx.fillRect(h[0] - 3, h[1] - 1, 5, 2); } // flat hand at the brow
+        var e = k[1] || [k[2], -20], wr = f.after ? [h[0] + (h[0] < 0 ? -5 : 5), h[1] + 1] : h;   // (at the brow: the sleeve ends beside the face)
+        _workArm(e[0], e[1], wr[0], wr[1], sleeve, skin);
+        if (f.after) { ctx.fillStyle = skin; ctx.fillRect(h[0] - 4, h[1] - 1, 8, 2); ctx.fillStyle = darken(skin, 0.22); ctx.fillRect(h[0] - 4, h[1] + 1, 8, 1); } // flat hand at the brow, its shade on the face
         else if (f.fist || f.open) _sigHand(f, h[0], h[1], skin);
     });
 }
@@ -10135,8 +10137,8 @@ function _waveFrame(w) {
         return f;
     }
     var env = w.still ? 1 : Math.min(1, w.p / 0.12, (1 - w.p) / 0.12), sw = w.still ? 0 : Math.round(Math.sin(w.p * Math.PI * (w.big ? 8 : 6)) * (w.big ? 3 : 2));
-    var up = env < 0.5 ? -27 : w.big ? -42 : -37;
-    f.R = [15 + sw, up]; f.Re = [15, -27]; f.P = [12 + sw, up + 1]; f.Pe = [8, -27]; // profile: the hand up ahead of the face
+    var up = -27 - Math.round(env * (w.big ? 8 : 6)) + (Math.abs(sw) > 2 ? 1 : 0);
+    f.R = [17 + sw, up]; f.Re = [17, -25]; f.P = [Math.round(sw / 3), up]; f.Pe = [-3, -24]; // profile: the hand up past the ear, the face stays free
     return f;
 }
 // The small hand icon over the head (the menu's Wave; any click wave under reduced motion / Calm).

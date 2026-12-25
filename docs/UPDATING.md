@@ -6,8 +6,8 @@ and how the check works. Office in Docker, OpenClaw on another computer, or comi
 Read [approve the office once](#openclaw-in-docker-or-on-another-computer-approve-the-office-once)
 and [what changed since 0.7.x](#access-and-security-changes-since-07x) too.
 
-For [0.23.1](RELEASE-NOTES-0.23.1.md), keep your existing data and provider connections. Update the
-server and web assets together, then reload any open tabs. Coming from 0.23.0, that is all.
+For [0.23.2](RELEASE-NOTES-0.23.2.md), keep your existing data and provider connections. Update the
+server and web assets together, then reload any open tabs. Coming from 0.23.0 or 0.23.1, that is all.
 
 Coming from 0.22.0 or older, read the [0.23.0](RELEASE-NOTES-0.23.0.md) notes too. Two things are set up again, once, if you
 used them: [OpenCode and Antigravity](#opencode-and-antigravity-in-agent-providers). The company and
@@ -51,15 +51,15 @@ docker compose up -d virtual-office
 ```
 
 To stay on a chosen version instead of `latest`, set `VO_IMAGE` (in `.env` or on the command
-line), for example `VO_IMAGE=ghcr.io/eliautobot/my-virtual-office:0.23.1`.
+line), for example `VO_IMAGE=ghcr.io/eliautobot/my-virtual-office:0.23.2`.
 
 ### Docker Compose, built from the source you checked out
 
 ```bash
 cd my-virtual-office
 git pull
-docker build -t my-virtual-office:0.23.1 ./app
-VO_IMAGE=my-virtual-office:0.23.1 docker compose up -d virtual-office
+docker build -t my-virtual-office:0.23.2 ./app
+VO_IMAGE=my-virtual-office:0.23.2 docker compose up -d virtual-office
 ```
 
 Use the version you pulled in the tag (it is `VO_VERSION` in `app/server.py`).

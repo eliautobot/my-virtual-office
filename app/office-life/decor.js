@@ -2,8 +2,8 @@
 // Date-based decor drawn into the cached static layer (zero per-frame cost):
 // seasons follow the weather location's hemisphere (no location or the tropics
 // = no seasonal decor), generic holidays (each switchable), custom occasions,
-// a Friday treat on the kitchen spot, umbrellas / a boot mat by the front from
-// the weather feed, and office birthdays where the roster knows createdAt.
+// a Friday treat on the kitchen spot, and office birthdays where the roster
+// knows createdAt.
 // The layer is rebuilt only when the decor signature changes (checked every
 // few seconds), never per frame. Zero inference: dates, settings and feeds only.
 (function (root) {
@@ -11,8 +11,6 @@
 
     // ---- pure rules (also used by tests through window.VOLifeSeasons) ----
     var TROPIC = 23.44;
-    var RAIN = { drizzle: 1, light_rain: 1, rain: 1, heavy_rain: 1, thunderstorm: 1, sleet: 1 };
-    var SNOW = { light_snow: 1, snow: 1, snow_storm: 1 };
     var HOLIDAYS = {
         newYear: function (m, d) { return (m === 12 && d === 31) || (m === 1 && d === 1); },
         valentines: function (m, d) { return m === 2 && d === 14; },
@@ -57,29 +55,21 @@
         return out;
     }
     function fridayTreat(p) { return p.weekday === 5 && p.hour >= 8 && p.hour < 17; }
-    function weatherKind(cond) {
-        cond = String(cond || '').toLowerCase();
-        return RAIN[cond] ? 'rain' : SNOW[cond] ? 'snow' : '';
-    }
     // Everything the static layer shows for one moment.
-    // o: {parts, lat, condition, seasons (settings.seasons), present, birthdays: [{key, years}]}
+    // o: {parts, lat, seasons (settings.seasons), birthdays: [{key, years}]}
     function plan(o) {
         var p = o.parts, s = o.seasons || {};
-        var out = { season: null, holidays: [], custom: [], friday: false, weather: '', umbrellas: 0, birthdays: [] };
+        var out = { season: null, holidays: [], custom: [], friday: false, birthdays: [] };
         if (!p) return out;
         if (s.decor !== false) out.season = season(p.month, o.lat);
         out.holidays = holidaysOn(p, s.holidays);
         out.custom = customOn(p, s.custom);
         out.friday = s.fridayTreat !== false && fridayTreat(p);
-        if (s.rain !== false) {
-            out.weather = weatherKind(o.condition);
-            if (out.weather === 'rain') out.umbrellas = Math.max(0, Math.min(6, o.present || 0));
-        }
         if (s.birthdays !== false) out.birthdays = (o.birthdays || []).slice(0, 24);
         return out;
     }
     var rules = { TROPIC: TROPIC, season: season, holidaysOn: holidaysOn, customOn: customOn, fridayTreat: fridayTreat,
-        weatherKind: weatherKind, plan: plan, leap: leap };
+        plan: plan, leap: leap };
     root.VOLifeSeasons = rules;
     if (typeof module !== 'undefined' && module.exports) module.exports = rules;
 
@@ -120,12 +110,6 @@
             B(g, ['.....G.....', '....GG.....', '.OOOOOOOOO.', 'OOoOOoOOoOO', 'OOoKOoOKoOO', 'OOoOOoOOoOO', 'OOoOKKKOoOO', '.OOOOOOOOO.', '..OOOOOOO..'],
                 { G: '#558b2f', O: '#fb8c00', o: '#ef6c00', K: '#3e2723' });
         } });
-        sp.register('decorCoatRack', { w: 12, h: 26, paint: function (g) {
-            B(g, ['.....KK.....', '.K..KKKK..K.', '.KKKKKKKKKK.', '.RR..KK..BB.', 'RRRR.KK.BBBB', 'RRRR.KK.BBBB', 'RRRR.KK.BBBB', 'RRRR.KK.BBBB',
-                'RRR..KK..BBB', '.....KK.....', '.....KK.....', '.....KK.....', '.....KK.....', '.....KK.....', '.....KK.....', '.....KK.....',
-                '.....KK.....', '.....KK.....', '.....KK.....', '.....KK.....', '.....KK.....', '.....KK.....', '....KKKK....', '..KKKKKKKK..',
-                '.KK......KK.', '............'], { K: '#5d4037', R: '#c62828', B: '#1565c0' });
-        } });
         sp.register('decorFan', { w: 9, h: 11, paint: function (g) {
             B(g, ['..WWWWW..', '.WBWWWBW.', 'WWWBWBWWW', 'WWWWKWWWW', 'WWWBWBWWW', '.WBWWWBW.', '..WWWWW..', '....K....', '....K....', '..KKKKK..', '.KKKKKKK.'],
                 { W: '#e3f2fd', B: '#90caf9', K: '#546e7a' });
@@ -134,29 +118,14 @@
             B(g, ['.G...G.', 'GGG.GGG', '.GG.GG.', '...G...', '...G...', '.TTTTT.', '.TSSST.', '.TTTTT.', '..TTT..'],
                 { G: '#66bb6a', T: '#a1887f', S: '#4e342e' });
         } });
-        sp.register('decorBootMat', { w: 26, h: 10, paint: function (g) {
-            B(g, ['MMMMMMMMMMMMMMMMMMMMMMMMMM', 'MmmmmmmmmmmmmmmmmmmmmmmmmM', 'Mm.KK..KK.......KK..KK..mM', 'Mm.KKK.KKK......KKK.KKK.mM', 'Mm.KKK.KKK......KKK.KKK.mM',
-                'Mm.KKK.KKK......KKK.KKK.mM', 'Mm.WKK.WKK......WKK.WKK.mM', 'Mm.WWW.WWW......WWW.WWW.mM', 'MmmmmmmmmmmmmmmmmmmmmmmmmM', 'MMMMMMMMMMMMMMMMMMMMMMMMMM'],
-                { M: '#455a64', m: '#546e7a', K: '#3e2723', W: '#eceff1' });
-        } });
-        sp.register('decorPuddle', { w: 16, h: 4, paint: function (g) {
-            B(g, ['...LLLLLLLL.....', '.LLLWLLLLLLLLL..', 'LLLLLLLLLWLLLLLL', '..LLLLLLLLLLL...'], { L: 'rgba(129,212,250,0.55)', W: 'rgba(255,255,255,0.8)' });
-        } });
     }
 
     // ---- inputs ----
-    function presentCount() {
-        var h = H(), n = 0;
-        ((h && h.agents && h.agents()) || []).forEach(function (a) {
-            if (a && !a._lifeExtra && String(a._statusState || a.state || '') !== 'offline') n++;
-        });
-        return n;
-    }
     function compute() {
         var h = H(), w = (h && h.weather && h.weather()) || {};
         var st = life.settings();
         return plan({
-            parts: life.officeParts(), lat: w.lat, condition: w.condition, seasons: st.seasons || {}, present: presentCount(),
+            parts: life.officeParts(), lat: w.lat, seasons: st.seasons || {},
             birthdays: S.birthdays.map(function (k) { return { key: k, years: S.years[k] || 0 }; })
         });
     }
@@ -408,8 +377,6 @@
         });
         if (p.season === 'winter') {
             windows.forEach(function (f) { var r = windowRect(f); onWall(f, r, 'snow', function (c) { snowSill(c, r); }); });
-            var rack = slot();
-            if (rack) sp.draw(ctx, 'decorCoatRack', rack.x, rack.y - 26, BIG);
         }
 
         // Holidays
@@ -481,12 +448,6 @@
         // Friday treat on the kitchen spot.
         if (p.friday && spots.kitchen) sp.draw(ctx, 'donutBox', spots.kitchen.x, spots.kitchen.y);
 
-        // Weather by the front: umbrellas in the rain, a boot mat in the snow.
-        if (p.weather === 'rain' && p.umbrellas > 0 && anchor) {
-            var u = slot();
-            if (u) { sp.draw(ctx, 'decorPuddle', u.x + 8, u.y + 14, BIG); sp.draw(ctx, 'umbrellaStand', u.x, u.y - 8, { count: p.umbrellas, scale: 2 }); }
-        }
-        if (p.weather === 'snow' && spots.front) sp.draw(ctx, 'decorBootMat', spots.front.x, spots.front.y + 6, BIG);
         if (root.VOOfficeGlow) root.VOOfficeGlow.set('decor', glow);
     }
     // A strip of the top wall, centred, for the banner when no notice board exists.

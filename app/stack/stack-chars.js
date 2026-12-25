@@ -529,44 +529,45 @@
     var ARM = {
         hang:      { L: [[0, 0, -6], [0, 0, -11]] },
         swing:     null,     // built per frame
-        lap:       { L: [[0, 2, -7], [-3, 9, -9]] },
-        type:      { L: [[0, 3, -7], [-4, 12, -6]], R: [[0, 3, -7], [-3, 13, -6]] },
-        typeHigh:  { L: [[0, 4, -3], [-4, 12, 7]], R: [[0, 4, -3], [-3, 13, 7]] },
-        wave:      { L: [[3, 1, 4], [4, 2, 12]] },
-        waveBig:   { L: [[3, 1, 6], [5, 2, 16]] },
-        stretch:   { L: [[1, 0, 9], [-6, 0, 21]] },
-        stretch1:  { L: [[4, 0, -2], [3, 2, 6]] },
-        stretch2:  { L: [[2, 0, 6], [2, 0, 14]] },
-        drink:     { L: [[0, 5, -7], [-8, 9, 4]] },
+        lap:       { L: [[0, 3, -6], [-3, 9, -9]] },
+        type:      { L: [[0, 5, -5], [-4, 12, -6]], R: [[0, 6, -5], [-3, 13, -6]] },
+        typeHigh:  { L: [[0, 7, 2], [-4, 12, 7]], R: [[0, 7, 2], [-3, 13, 7]] },
+        // Raised: the hand up and out beside the head, no longer than the arm is at rest plus the lift of the shoulder.
+        wave:      { L: [[6, 1, 4], [8, 2, 11]] },
+        waveBig:   { L: [[6, 1, 5], [9, 2, 12]] },
+        stretch:   { L: [[6, 0, 5], [8, 0, 13]] },
+        stretch1:  { L: [[6, 1, -2], [6, 3, 5]] },
+        stretch2:  { L: [[6, 1, 2], [7, 2, 10]] },
+        drink:     { L: [[-2, 6, -2], [-8, 9, 4]] },
         drinkLow:  { L: [[0, 4, -7], [-3, 10, -5]] },
-        phone:     { L: [[0, 4, -6], [-7, 9, -1]], R: [[0, 4, -6], [-7, 9, -2]] },
-        book:      { L: [[0, 4, -6], [-6, 9, -2]] },
-        behind:    { L: [[0, -2, -6], [-8, -7, -9]] },
-        headBehind:{ L: [[3, -2, 7], [-4, -6, 11]] },
-        remote:    { L: [[0, 4, -6], [-1, 12, -3]] },
+        phone:     { L: [[-1, 5, -5], [-7, 9, -1]], R: [[-1, 5, -5], [-7, 9, -2]] },
+        book:      { L: [[0, 4, -5], [-6, 9, -2]] },
+        behind:    { L: [[-1, -4, -6], [-8, -7, -9]] },
+        headBehind:{ L: [[4, -3, 5], [-1, -7, 10]] },
+        remote:    { L: [[0, 5, -5], [-1, 12, -3]] },
         reach:     { L: [[1, 5, -3], [0, 13, -2]] },
         talk:      { L: [[0, 3, -6], [0, 10, -3]] },
-        talk2:     { L: [[0, 3, -6], [1, 10, 0]] },
-        pet:       { L: [[0, 5, -8], [-2, 11, -16]] },
+        talk2:     { L: [[0, 4, -5], [1, 10, 0]] },
+        pet:       { L: [[1, 4, -6], [-2, 8, -12]] },
         chase:     { L: [[0, 5, -3], [0, 13, -2]], R: [[0, 5, -4], [0, 12, -4]] },
-        dartAim:   { L: [[2, 0, 3], [0, 2, 9]] },
+        dartAim:   { L: [[5, 1, 3], [4, 2, 9]] },
         dartThrow: { L: [[0, 6, 2], [0, 14, 4]] },
         pong:      { L: [[3, 4, -4], [6, 9, -3]] },
         pong2:     { L: [[3, 5, -2], [3, 12, 0]] },
         carry:     { L: [[0, 3, -7], [-2, 9, -7]] },
         hold:      { L: [[0, 3, -7], [-5, 9, -6]] },
-        sleepFold: { L: [[0, 1, -7], [-9, 7, -10]], R: [[0, 1, -8], [-9, 6, -9]] },
-        cheer:     { L: [[2, 0, 6], [4, 0, 14]] },
-        fist:      { L: [[2, 1, 5], [2, 2, 13]] },
-        highfive:  { L: [[2, 4, 4], [2, 8, 12]] },
-        give:      { L: [[0, 5, -5], [-2, 13, -4]] },
-        scratch:   { L: [[3, 2, 3], [-4, 1, 13]] },
-        sign:      { L: [[2, 3, 2], [5, 5, 10]] },       // beside the head, the face stays free
-        chin:      { L: [[0, 5, -6], [-8, 8, 2]] },
+        sleepFold: { L: [[-2, 4, -7], [-9, 7, -9]], R: [[-2, 4, -7], [-9, 6, -9]] },
+        cheer:     { L: [[6, 1, 4], [9, 1, 12]] },
+        fist:      { L: [[6, 1, 4], [8, 2, 12]] },
+        highfive:  { L: [[4, 4, 4], [5, 8, 11]] },
+        give:      { L: [[0, 6, -4], [-2, 13, -4]] },
+        scratch:   { L: [[5, 2, 4], [2, 2, 11]] },
+        chin:      { L: [[-2, 5, -3], [-8, 8, 2]] },
         armrest:   { L: [[1, -1, -6], [1, 4, -7]] },
-        pen:       { L: [[0, 3, -7], [-4, 11, -6]] },
-        papers:    { L: [[1, 4, -7], [3, 13, -5]] },     // the hand out to the papers, or to the mouse on the other side
-        papersHigh:{ L: [[1, 4, -3], [3, 13, 8]] }
+        pen:       { L: [[0, 5, -5], [-4, 11, -6]] },
+        sign:      { L: [[2, 3, 2], [5, 5, 10]] },       // beside the head, the face stays free
+        papers:    { L: [[1, 6, -6], [3, 13, -5]] },     // the hand out to the papers, or to the mouse on the other side
+        papersHigh:{ L: [[1, 7, 1], [3, 13, 8]] }
     };
     // the arm on each side for a pose name: 'name' (both), 'name/other' (left/right)
     function armPose(name, frame) {
@@ -580,14 +581,36 @@
             if (l === 'swing') L = [[0, -a * 0.5, -6], [0, -a, -11]];
             if ((r || l) === 'swing') R = [[0, a * 0.5, -6], [0, a, -11]];
         }
-        if ((l === 'wave' || l === 'waveBig') && frame) L = [L[0], [L[1][0] + frame, L[1][1], L[1][2]]];
+        if ((l === 'wave' || l === 'waveBig') && frame) {
+            // Pivot the forearm around the elbow; the wrist dips at full extension.
+            var out = L[1][0] + frame, dx = out - L[0][0];
+            var x0 = L[1][0] - L[0][0], z0 = L[1][2] - L[0][2];
+            var rise = Math.sqrt(Math.max(0, x0 * x0 + z0 * z0 - dx * dx));
+            L = [L[0], [out, L[1][1], L[0][2] + rise]];
+        }
         return { L: L, R: R };
     }
+    // The voxel kit's general line changes thickness at half-pixel centres.
+    // Stamp a fixed cross-section instead, including on diagonal dance bones.
+    function sleeve(m, a, b, width, color) {
+        var dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], r = width / 2;
+        var n = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy), Math.abs(dz))));
+        for (var i = 0; i <= n; i++) {
+            var t = i / n;
+            var x = a[0] + dx * t;
+            // Round mirrored elbows toward the body on both sides.
+            m.box(x > 0 ? -Math.round(-x - r) - width : Math.round(x - r), a[1] + dy * t - r, a[2] + dz * t - r, width, width, width, color, MAT.SOFT);
+        }
+    }
+    var FIT_SLIM = { width: 4, hand: 4, slim: true }, FIT_REGULAR = { width: 5, hand: 4, slim: false };
+    function armFit(isF) { return isF ? FIT_SLIM : FIT_REGULAR; }
     function buildArms(ac, isF, pose, frame, props) {
-        var m = S.model(-22, -15, 22, 22, 62, 2);
-        var sx = isF ? 10 : 12, rr = isF ? 1.5 : 2, hs = isF ? 3 : 4;
+        var span = String(pose).indexOf('wave') === 0 ? 28 : 25;
+        var m = S.model(-span, -15, span, 22, 62, 2);
+        var sx = isF ? 10 : 12, fit = armFit(isF), hs = fit.hand;
         var P = armPose(pose, frame), sides = [[1, P.L], [-1, P.R]];
-        m.form = {arms: [], props: props, pose: pose};
+        var names = String(pose).split('/'), open = /^(wave|waveBig|stretch|highfive|cheer)$/;
+        m.form = {arms: [], shirt: ac.shirt, props: props, pose: pose, palms: [open.test(names[0]), open.test(names[1] || names[0])]};
         var taps = (pose === 'type' || pose === 'typeHigh') ? [frame === 1 ? 1 : 0, frame === 2 ? 1 : 0] : [0, 0];
         var hands = [];
         for (var i = 0; i < 2; i++) {
@@ -596,20 +619,20 @@
             var el = [sg * (sx + J[0][0]), J[0][1], 24 + J[0][2]];
             var hd = [sg * (sx + J[1][0]), J[1][1], 24 + J[1][2] + taps[i]];
             m.form.arms.push([sh,el,hd]);
-            m.line(sh, el, rr, ac.sleeve, MAT.SOFT);
+            sleeve(m, sh, el, fit.width, ac.sleeve);
             // forearm stops short of the hand
             var dx = hd[0] - el[0], dy = hd[1] - el[1], dz = hd[2] - el[2], L = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
-            var stop = Math.max(0, L - 1.5) / L;
-            m.line(el, [el[0] + dx * stop, el[1] + dy * stop, el[2] + dz * stop], rr, ac.fore, MAT.SOFT);
-            // cuff
-            m.line([el[0] + dx * stop * 0.86, el[1] + dy * stop * 0.86, el[2] + dz * stop * 0.86], [el[0] + dx * stop, el[1] + dy * stop, el[2] + dz * stop], rr, tone(ac.fore, 0.86), MAT.SOFT);
-            var hx = Math.round(hd[0] - hs / 2), hy = Math.round(hd[1] - hs / 2), hz = Math.round(hd[2] - 1.5);
-            m.rbox(hx, hy, hz, hs, hs, 3, 1, ac.hand);
+            var stop = Math.max(0, L - fit.width / 2) / L;
+            var cuff = [el[0] + dx * stop, el[1] + dy * stop, el[2] + dz * stop];
+            sleeve(m, el, cuff, hs, ac.fore);
+            m.box(cuff[0] - hs / 2, cuff[1] - hs / 2, cuff[2] - hs / 2, hs, hs, hs, tone(ac.fore, 0.9), MAT.SOFT);
+            m.rbox(hd[0] - hs / 2, hd[1] - hs / 2, hd[2] - hs / 2, hs, hs, hs, 1, ac.hand);
+            if (m.form.palms[i]) {
+                m.box(hd[0] - 2, hd[1] - 1, hd[2] + 1, 4, 2, 3, ac.hand);
+                m.box(hd[0] - (sg > 0 ? 3 : -1), hd[1] - 1, hd[2], 2, 2, 2, ac.hand);
+            }
             hands.push({ x: hd[0], y: hd[1], z: hd[2], side: sg });
         }
-        // the shoulder caps round over the arm tops
-        m.rbox(sx - 2, -2, 22, isF ? 3 : 4, 4, 4, 1, ac.sleeve, MAT.SOFT);
-        m.rbox(-sx - (isF ? 1 : 2), -2, 22, isF ? 3 : 4, 4, 4, 1, ac.sleeve, MAT.SOFT);
         // a darker seam where an arm meets the torso (same fabric, one outline round the figure)
         var inL = isF ? 9 : 10, inR = -inL - 1, seam = C.pack(C.rgb(tone(ac.sleeve, 0.78)), MAT.SOFT), sl = C.pack(C.rgb(ac.sleeve), MAT.SOFT), fo = C.pack(C.rgb(ac.fore), MAT.SOFT);
         m.each(function (x, y, z, v) { return (x === inL || x === inR) && z >= 12 && z <= 25 && Math.abs(y) <= 3 && (v === sl || v === fo) ? seam : null; });
@@ -709,7 +732,7 @@
 
     CH._capture = capture; CH._withCtx = withCtx;
     S.charsKit = { capture: capture, viewHull: viewHull, buildHead: buildHead, buildTorso: buildTorso, buildLegs: buildLegs, buildArms: buildArms };
-    CH._parts = { buildHead: buildHead, buildTorso: buildTorso, buildLegs: buildLegs, buildArms: buildArms, legColors: legColors, topColors: topColors,
+    CH._parts = { armFit: armFit, sleeve: sleeve, buildHead: buildHead, buildTorso: buildTorso, buildLegs: buildLegs, buildArms: buildArms, legColors: legColors, topColors: topColors,
         lookOf: lookOf, headSig: headSig, torsoSig: torsoSig, decoSig: decoSig, safeHex: safeHex, fem: fem, costumeOf: costumeOf, ARM: ARM };
     CH._util = { wrapA: wrapA, easeA: easeA, faceTurn: faceTurn, VIEW_TURN: VIEW_TURN, VIEW_VEC: VIEW_VEC, rot2: rot2, hash: hash, gf: gf, G: function () { return G; } };
 })();
@@ -1367,15 +1390,17 @@
     }
 
     // ---------- the meshes of a person ----------
+    // The colour a sleeve starts with at the shoulder: the shirt's; under a vest it is another garment's.
+    function shirtOf(app, tc) { return app.shirtStyle === 'vest' && !P.costumeOf(app) ? tc.sleeve : tc.torso; }
     function personMeshes(a, R) {
         var app = P.lookOf(a), isF = P.fem(a);
         var hs = P.headSig(a, app), ds = P.decoSig(a);
         var head = mesh('ph|' + hs + '|' + ds + '|' + R.expr + '|' + (R.closed ? 1 : 0) + '|' + (R.mouth || ''), function () { return P.buildHead(a, app, R.expr, R.closed, R.mouth); });
         var torso = mesh('pt|' + P.torsoSig(a, app) + '|' + (a._lifeIntern ? 'I' : ''), function () { return P.buildTorso(a, app); });
         var tc = P.topColors(app, a.color), skin = P.safeHex(app.skinTone, '#ffcc80');
-        var ac = { sleeve: tc.sleeve, fore: tc.sleeve, hand: tc.hand || skin };
+        var ac = { sleeve: tc.sleeve, fore: tc.sleeve, hand: tc.hand || skin, shirt: shirtOf(app, tc) };
         var pk = R.props.map(function (p) { return p.name + ':' + p.hand; }).join(',');
-        var arms = mesh('pa|' + ac.sleeve + '|' + ac.hand + '|' + (isF ? 'F' : 'M') + '|' + R.arms + '|' + R.af + '|' + pk, function () { return P.buildArms(ac, isF, R.arms, R.af, R.props); });
+        var arms = mesh('pa|' + ac.sleeve + '|' + ac.hand + '|' + (isF ? 'F' : 'M') + '|' + R.arms + '|' + R.af + '|' + pk + '|' + ac.shirt, function () { return P.buildArms(ac, isF, R.arms, R.af, R.props); });
         var lc = P.legColors(a, app);
         var legs = mesh('pl|' + lc.pants + '|' + lc.shoes + '|' + (isF ? 'F' : 'M') + '|' + R.legs + '|' + R.lk + '|' + R.sz, function () {
             return P.buildLegs(lc, isF, R.legs === 'sitDeep' ? 'sitDeep' : R.legs, R.lk, R.sz);
@@ -1442,13 +1467,18 @@
     // so 25 dancers stay inside the pose space (no per-frame posed meshes).
     var ELEV = 15 * PI / 180;
     function quantE(e) { return Math.max(-6, Math.min(6, Math.round(e / ELEV))); }
-    function boneMesh(col, r, L, ei, cap) {
-        var key = 'pb|' + col + '|' + r + '|' + L + '|' + ei + '|' + (cap ? cap.kind + cap.col + cap.s : '');
+    function boneMesh(col, r, L, ei, cap, arm, leg) {
+        var key = 'pb|' + col + '|' + r + '|' + L + '|' + ei + '|' + (cap ? cap.kind + cap.col + cap.s + (cap.prop || '') : '') + (arm ? '|arm' + arm.shirt : leg ? '|' + leg : '');
         return mesh(key, function () {
             var e = ei * ELEV, ce = Math.cos(e), se = Math.sin(e);
             var ex = 0, ey = L * ce, ez = L * se, pad = r + 4;
             var m = S.model(-pad, Math.min(0, ey) - pad, pad, Math.max(0, ey) + pad, Math.max(0, ez) + pad, Math.min(0, ez) - pad);
-            m.line([0, 0, 0], [ex, ey, ez], r, col, MAT.SOFT);
+            if (arm) {
+                var end = cap ? L - r : L;
+                P.sleeve(m, [0, 0, 0], [ex, end * ce, end * se], cap ? arm.hand : arm.width, col);
+                m.form = { arm: true, slim: arm.slim, hand: cap, shirt: arm.shirt };
+            } else m.line([0, 0, 0], [ex, ey, ez], r, col, MAT.SOFT);
+            if (leg) m.form = { leg: leg };
             if (cap) {
                 var hs = cap.s, hx = Math.round(ex - hs / 2), hy = Math.round(ey - hs / 2), hz = Math.round(ez - hs / 2);
                 if (cap.kind === 'point') {
@@ -1487,23 +1517,28 @@
         });
     }
     // one bone from joint A to joint B (person-local, z up), as a sprite turned by the figure's turn t
-    function pushBone(out, R, t, id, A, B, col, r, L, zLift, cap, alpha) {
+    function pushBone(out, R, t, id, A, B, col, r, L, zLift, cap, alpha, arm, leg) {
         var dx = B[0] - A[0], dy = B[1] - A[1], dz = B[2] - A[2], hl = Math.sqrt(dx * dx + dy * dy);
         var ei = quantE(Math.atan2(dz, hl)), hd = hl > 0.05 ? U.faceTurn(dx, dy) : 0;
-        var m = boneMesh(col, r, L, ei, cap);
+        // Smooth trouser sections start at the cuff or knee and end
+        // inside the next joint. Bound the cache to three length bins.
+        if (leg) L = Math.max(2, Math.min(4, Math.round(Math.sqrt(hl * hl + dz * dz) - 0.3)));
+        var m = boneMesh(col, r, L, ei, cap, arm, leg);
         if (!m || !m.alive) return;
         var o = U.rot2(A[0], A[1], t);
         var sp = { mesh: m, x: R.x + o[0], y: R.y + o[1], z: A[2] + zLift, turn: t + hd, id: id };
         if (alpha < 1) sp.alpha = alpha;
         out.push(sp);
     }
+    function smoothFit() { return S.smoothOn && S.smoothOn() ? S.smoothLegFit : null; }
+    function upperOffset(R, fit) { return R.sit ? R.sz - 10 : fit ? fit.rise : 0; }
     function pushDancer(a, R, M, out, id, st, alpha) {
         var dn = R.dance, rig = dn.rig, app = P.lookOf(a), isF = P.fem(a);
         var tc = P.topColors(app, a.color), skin = P.safeHex(app.skinTone, '#ffcc80'), lc = P.legColors(a, app);
         var t0 = st.turn, t = t0 + (R.sit ? 0 : rig.turn * 2 * PI);
         var ro = R.sit ? [0, 0, 0] : rig.root, rr = U.rot2(ro[0], ro[1], t0);
         var D = { x: R.x + rr[0], y: R.y + rr[1] };
-        var U0 = R.sit ? R.sz - 10 : 0, dyU = R.sit ? -1 : 0, lift = R.sit ? 0 : ro[2];
+        var legs = smoothFit(), U0 = upperOffset(R, legs), dyU = R.sit ? -1 : 0, lift = R.sit ? 0 : ro[2];
         var spr = function (mesh, ox, oy, oz, turn) {
             if (!mesh || !mesh.alive) return;
             var o = U.rot2(ox, oy, t);
@@ -1515,9 +1550,17 @@
         if (R.sit || !rig.legs) spr(M.legs, 0, 0, 0);
         else {
             var pel = rig.pelvis;
-            spr(hipsMesh(lc.pants, isF), pel[0], pel[1], lift + pel[2]);
+            spr(hipsMesh(lc.pants, isF), pel[0], pel[1], lift + pel[2] + U0);
             var lr = isF ? 3 : 3.5, lw = isF ? 6 : 7;
+            var spread = legs ? legs.spread(rig.legs, isF) : 0;
             rig.legs.forEach(function (L) {
+                if (legs) {
+                    var joints = legs.danceLeg(L, spread);
+                    pushBone(out, D, t, id, joints.knee, joints.hip, lc.pants, lr, 0, lift, null, alpha, null, 'thigh');
+                    pushBone(out, D, t, id, joints.ankle, joints.knee, C.hex(tone(lc.pants, 0.92)), lr - 0.3, 0, lift, null, alpha, null, 'shin');
+                    spr(shoeMesh(lc.shoes, lw, L.toe || 0), L.f[0] + L.side * spread, L.f[1] + 1, lift + L.f[2]);
+                    return;
+                }
                 pushBone(out, D, t, id, L.hip, L.k, lc.pants, lr, 5.5, lift, null, alpha);
                 pushBone(out, D, t, id, L.k, [L.f[0], L.f[1], L.f[2] + 1.5], tone(lc.pants, 0.92), lr - 0.3, 5, lift, null, alpha);
                 spr(shoeMesh(lc.shoes, lw, L.toe || 0), L.f[0], L.f[1] + 1, lift + L.f[2]);
@@ -1530,12 +1573,13 @@
         spr(M.head, hd[0], hd[1] + dyU, lift + U0 + hd[2], tw);
         if (rig.keepArms || !rig.arms.length) spr(M.arms, ch[0], ch[1] + dyU, lift + U0 + ch[2], tw);
         else {
-            var ar = isF ? 1.5 : 2, hs = isF ? 3 : 4, prop = rig.props && rig.props.length ? (rig.props[0] === 'pens' ? '#1e66c8' : '#d7b27a') : null;
+            var fit = Object.assign({ shirt: shirtOf(app, tc) }, P.armFit(isF)), ar = fit.width / 2, inw = legs ? 1 - legs.seam / (isF ? 10 : 12) : 1, hs = fit.hand, prop = rig.props && rig.props.length ? (rig.props[0] === 'pens' ? '#1e66c8' : '#d7b27a') : null;
             rig.arms.forEach(function (A) {
-                var sh = [A.s[0], A.s[1] + dyU, A.s[2] + U0], el = [A.e[0], A.e[1] + dyU, A.e[2] + U0], hn = [A.h[0], A.h[1] + dyU, A.h[2] + U0];
-                var al = Math.round((A.len || 6.5) * 2) / 2;   // a raised arm is longer (radio-moves armLen), in half px
-                pushBone(out, D, t, id, sh, el, tc.sleeve, ar, al, lift, null, alpha);
-                pushBone(out, D, t, id, el, hn, tc.sleeve, ar, al, lift, { kind: A.hand || 'fist', col: tc.hand || skin, s: hs, prop: prop }, alpha);
+                var sh = [ch[0] + (A.s[0] - ch[0]) * inw, ch[1] + (A.s[1] - ch[1]) * inw + dyU, (legs ? ch[2] + 24 : A.s[2]) + U0], el = [A.e[0], A.e[1] + dyU, A.e[2] + U0], hn = [A.h[0], A.h[1] + dyU, A.h[2] + U0];
+                var al = Math.round((A.len || 6.5) * 2) / 2;   // cache at half-pixel resolution
+                // (3D High - Smooth: the arm stays in its shoulder, the upper arm bridges the lift)
+                pushBone(out, D, t, id, sh, el, tc.sleeve, ar, legs ? Math.round(Math.sqrt((el[0] - sh[0]) * (el[0] - sh[0]) + (el[1] - sh[1]) * (el[1] - sh[1]) + (el[2] - sh[2]) * (el[2] - sh[2]))) : al, lift, null, alpha, fit);
+                pushBone(out, D, t, id, el, hn, tc.sleeve, ar, al, lift, { kind: A.hand || 'fist', col: tc.hand || skin, s: hs, prop: prop }, alpha, fit);
             });
         }
         var top = (M.head && M.head.alive ? M.head.oz + M.head.n : 48) + lift + U0 + hd[2];
@@ -1563,7 +1607,7 @@
             if (R.chair) sitters.set(R.chair, t);
             return;
         }
-        var U0 = R.sit ? R.sz - 10 : 0, dyU = R.sit ? -1 : 0;
+        var legs = smoothFit(), U0 = upperOffset(R, legs), dyU = R.sit ? -1 : 0;
         if (R.deep) dyU = -1;
         var base = function (mesh, ox, oy, oz) {
             if (!mesh || !mesh.alive) return;
@@ -1814,7 +1858,7 @@
         R = Object.assign({ legs: 'stand', lk: 0, sz: 14, arms: 'hang', af: 0, props: [], up: [0, 0, 0], head: [0, 0, 0], expr: 'neutral', closed: false, mouth: null, sit: false }, R || {});
         var app = P.lookOf(a), isF = P.fem(a), tc = P.topColors(app, a.color), skin = P.safeHex(app.skinTone, '#ffcc80');
         var U0 = R.sit ? R.sz - 10 : 0, dy = R.sit ? -1 : 0, up = R.up;
-        var ac = { sleeve: tc.sleeve, fore: tc.sleeve, hand: tc.hand || skin };
+        var ac = { sleeve: tc.sleeve, fore: tc.sleeve, hand: tc.hand || skin, shirt: shirtOf(app, tc) };
         return [
             { model: P.buildLegs(P.legColors(a, app), isF, R.legs, R.lk, R.sz), ox: 0, oy: 0, oz: 0 },
             { model: P.buildTorso(a, app), ox: up[0], oy: dy + up[1], oz: U0 + up[2] },

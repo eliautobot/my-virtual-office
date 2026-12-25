@@ -544,10 +544,11 @@ function head(g,f){
     }
     if(hat&&hat!=='none')headwear(g,hat,a.headwearColor||(hat==='headset'?'#37474f':'#888888'),style);
 }
-// A continuous shirt with sloping shoulder seams. The yoke belongs to the
-// torso so seated, walking and dancing arms share the same attachment.
+// A continuous shirt. Each shoulder narrows from the chest to the round top of the arm, just inside it, and points in no
+// direction of its own: an arm that hangs, reaches out or goes up grows out of the same place (SEAM in from the rig's
+// joint, SLEEVE_Z high), without a step.
 // Each row: z at the centre, width/depth radii, lateral offset and slope.
-const SLEEVE_Z=19.05+RISE;
+const SLEEVE_Z=19.05+RISE, SEAM=.62;
 function cloth(g,color,profile,n,sign=1,material=SOFT){
     const rounded=t=>Math.sign(t)*Math.pow(Math.abs(t),.75);
     const rings=profile.map(([z,w,d,x=0,fall=0])=>Array.from({length:n},(_,i)=>{
@@ -580,13 +581,7 @@ function torso(g,f){
     ],20);
     const sx=f.isF?10:12;
     for(let s of [-1,1]){
-        cloth(g,f.tc.sleeve||c,[
-            [17.69+z,2.10,2.19,sx-.4],
-            [18.17+z,2.32,2.42,sx-.44],
-            [19.58+z,2.78,2.81,sx-.79,.10],
-            [20.68+z,2.88,2.57,sx-1.49,.22],
-            [21.22+z,2.55,1.84,sx-2.35,.24]
-        ],12,s);
+        limb(g,[s*(sx-6.5),0,SLEEVE_Z+.12],[s*(sx-SEAM),0,SLEEVE_Z],2.92,armRadius(f.isF)*.975,c,c,14);
     }
     g.post(0,0,21.7+z,.76,4.25,f.tc.shade,SOFT,4.12,16);
     if(f.intern){
@@ -643,48 +638,115 @@ function torso(g,f){
         }
     }
 }
+// A single rounded limb instead of a cylinder and two spheres with
+// coincident rims. The normals and triangles continue across both bends.
+function limb(g,a,b,r,end,color,from=color,n=10){
+    const axis=b.map((x,i)=>x-a[i]),length=Math.hypot(...axis);
+    if(length<.01)return;
+    const w=unit(axis),u=unit(cross(w,Math.abs(w[2])>.92?[0,1,0]:[0,0,1])),v=cross(w,u);
+    for(let k=0;k<8;k++){
+        g.surface(k>3?color:from,SOFT);      // (from the shirt's colour at the shoulder into the sleeve's)
+        const upper=k>3,angle=(upper?k-4:k-3)*.46;
+        const z=Math.sin(angle),d=Math.cos(angle),p=upper?b:a,R=upper?end:r;
+        for(let i=0;i<n;i++){
+            const x=d*Math.cos(TAU*i/n),y=d*Math.sin(TAU*i/n);
+            const nx=u[0]*x+v[0]*y+w[0]*z,ny=u[1]*x+v[1]*y+w[1]*z,nz=u[2]*x+v[2]*y+w[2]*z;
+            g.vertex(p[0]+R*nx,p[1]+R*ny,p[2]+R*nz,nx,ny,nz);
+        }
+        if(k===0||k===7)g.cap(n,k===0);
+    }
+    g.join(n,7);
+}
+// Shared sleeve profile for full poses and the separately cached dance bones.
+// Match the shirt yoke, round the joint and taper only toward the wrist.
+function armRadius(slim){return slim?2.34:2.48}
+function sleevePart(g,a,b,slim,color,hand,shirt){
+    const r=armRadius(slim),elbow=r*.91;
+    if(hand){
+        limb(g,a,b,elbow*.985,r*.8,color,color,14);     // (round at the elbow too: the two halves meet at any angle)
+        g.ball(...b,2.32,2.44,2.3,hand,SOFT,10);
+    }else limb(g,a,b,r,elbow,color,shirt||color,14);
+}
+function openHand(g,[x,y,z],side,color){
+    // An upright palm and thumb, still readable at office scale.
+    g.ball(x,y,z+1.8,2.12,1.45,2.35,color,SOFT,8);
+    g.ball(x-side*1.95,y,z+.75,1.03,1.15,1.35,color,SOFT,8);
+}
 function arms(g,f,k){
-    const r=k[3]==='F'?2.16:2.25;
+    const slim=k[3]==='F';
     // A split pose (e.g. wave/hang) has a separate free hand on each side.
     // Keep the shared desk, gesture and contact targets where they are.
     const [left,right=left]=(f.pose||k[4]||'').split('/'),hands=[];
     for(let [sh,el,hd] of f.arms){
-        const side=Math.sign(sh[0]),seam=[sh[0]-.62*side,sh[1],SLEEVE_Z];
+        const side=Math.sign(sh[0]),seam=[sh[0]-SEAM*side,sh[1],SLEEVE_Z];
         const pose=side>0?left:right;
         // Refit only the free limbs and contacts on the rescaled head.
         // Points are local copies: other graphics modes still own the source rig.
         if(pose==='hang'||pose==='swing'){
-            hd=[hd[0]-.33*side,hd[1]+.84,hd[2]-2.6];
-            el=[el[0]+.17*side,el[1]-.45,(SLEEVE_Z+hd[2])/2];
+            hd=[hd[0]-.33*side,hd[1]+.84,hd[2]-1.45];
+            el=[el[0]-.12*side,el[1]-.45,(SLEEVE_Z+hd[2])/2];
+        }else if(pose==='typeHigh'){
+            // Raise the shoulders, not the keys of a standing desk.
+            hd=[hd[0],hd[1],hd[2]-LEG_RISE];
         }else if(pose==='chin'){
-            el=[el[0]*.75,6.75,19.46];
+            el=[side*8.45,6.75,21.95];
             hd=[hd[0]*.58,7.65,23.3+RISE];
         }else if(pose==='scratch'){
-            el=[el[0],3,29];
-            hd=[side*10.28,3.2,39.45];
+            el=[side*14.4,3,28.8];
+            hd=[side*10.6,3.2,35.2];
         }else if(pose==='headBehind'){
             hd=[hd[0],-8,hd[2]+1.6];
         }else if(pose==='drink'){
-            el=[el[0]-.91*side,5.65,19.85];
+            el=[side*9.5,6.75,23];
             hd=[4.15*side,11.12,28.64];
         }
-        g.rod(seam,el,r*.93,k[1],SOFT,r*.85);
-        g.ball(...el,r*.86,r*.86,r*.86,k[1],SOFT,8);
-        g.rod(el,hd,r*.85,k[1],SOFT,r*.71);
-        g.ball(...hd,2.24,2.42,2.2,k[2],SOFT,10);
+        sleevePart(g,seam,el,slim,k[1],null,f.shirt);
+        sleevePart(g,el,hd,slim,k[1],k[2]);
+        if(f.palms&&f.palms[hands.length])openHand(g,hd,side,k[2]);
         hands.push(hd);
     }
     if(f.props&&f.props.length)carry(g,f.props,hands,[left,right]);
 }
 function shoeRadius(slim){return slim?4.1:4.48}
+// Smooth soles are wider and the uppers taller than the voxel blocks. Lift
+// the pelvis, never the floor; aim the trouser cuff at the rolled shoe.
+const LEG_RISE=2, ROLL=.23, HEEL=-4.15, LENGTH=11.52, SOLE=1.16;
+function shoePivot(tip){
+    const bevel=SOLE*.49;
+    return tip>0?HEEL+bevel:tip<0?HEEL+LENGTH-bevel:0;
+}
+function danceLeg(L,spread){
+    const toe=L.toe||0,ax=L.f[0]+L.side*spread,angle=toe*ROLL;
+    const p=shoePivot(toe),c=Math.cos(angle),s=Math.sin(angle),d=-.32-p,h=3.44;
+    const ankle=[ax,L.f[1]+p+c*d-s*h,L.f[2]+s*d+c*h];
+    const hip=[L.hip[0],L.hip[1],L.hip[2]+LEG_RISE];
+    // Preserve the original knee bend, but distribute it over the space
+    // between hip and shoe collar rather than the distance to the floor.
+    const knee=[(hip[0]+ankle[0])*.5+(L.k[0]-(L.hip[0]+L.f[0])*.5)*.64,
+                (hip[1]+ankle[1])*.5+(L.k[1]-(L.hip[1]+L.f[1])*.5)*.64,
+                (hip[2]+ankle[2])*.5];
+    return {hip,knee,ankle};
+}
+S.smoothArmFit={seam:SEAM,z:SLEEVE_Z,radius:armRadius};
+S.smoothLegFit={
+    rise:LEG_RISE,danceLeg,seam:SEAM,
+    spread(legs,slim){
+        const width=2*shoeRadius(slim)+.48;
+        return Math.max(0,(width-(legs[1].f[0]-legs[0].f[0]))*.5);
+    }
+};
 // The same shoe last for idle, stride, sitting and dance. The broad toe
 // rolls down from a higher padded heel; the contrasting sole stays flat.
 // Build lengthwise with cloth's contoured rings, then turn toward local +Y.
 function shoeForm(g,x,y,z,r,color,tip=0){
-    const start=g.p.length,heel=-4.15,length=11.52,sole=1.16;
-    g.box(heel,-r,0,length,r*2,sole,tone(color,.64),3.42,SOFT);
+    // One continuous surface, including the outsole: no separate shells
+    // crossing at the toe. The first three rings carry the sole colour.
+    const start=g.p.length,bevel=SOLE*.49,half=LENGTH/2,mid=HEEL+half;
     cloth(g,color,[
-        [.79,5.34,r-.27,1.61],
+        [0,half-bevel,r-bevel,mid],
+        [bevel,half,r,mid],
+        [SOLE-.24,half,r,mid],
+        [SOLE,half-.08,r-.08,mid],
         [1.26,5.72,r-.04,1.61],
         [2.18,5.61,r-.06,1.61,.073],
         [3.24,5.02,r-.41,1.14,.119],
@@ -692,11 +754,14 @@ function shoeForm(g,x,y,z,r,color,tip=0){
         [4.75,2.87,r-1.09,-.32,.03]
     ],16,1,GLAZE);
     // Toe/heel rolls pivot at the sole, not through the ankle.
-    const angle=tip*.23,c=Math.cos(angle),s=Math.sin(angle);
-    const bevel=sole*.49; // bottom contour inset of the rounded box
-    const pivot=tip>0?heel+bevel:tip<0?heel+length-bevel:0;
+    const angle=tip*ROLL,c=Math.cos(angle),s=Math.sin(angle);
+    const pivot=shoePivot(tip),rubber=tone(color,.64);
     for(let i=start,j=start/4*3;i<g.p.length;i+=4,j+=3){
         const d=g.p[i]-pivot,h=g.p[i+2],nx=g.n[j],nz=g.n[j+2];
+        if(h<SOLE){
+            g.c[i]=rubber[0];g.c[i+1]=rubber[1];g.c[i+2]=rubber[2];
+            g.p[i+3]=SOFT*8;
+        }
         g.p[i]=x-g.p[i+1];
         g.p[i+1]=y+pivot+c*d-s*h;
         g.p[i+2]=z+s*d+c*h;
@@ -706,13 +771,13 @@ function shoeForm(g,x,y,z,r,color,tip=0){
 function legs(g,k){
     const [,p,shoe,gender,pose,step,z]=k,seat=+z,walk=pose==='walk',lie=pose==='lie';
     const sit=pose==='sit'||pose==='sitDeep'?S.chars.seatedLeg(seat):null;
-    const w=gender==='F'?3.17:3.55;
-    g.box(-8,-4,sit||lie?seat:9,16,8,6,p,2.4,SOFT);
+    const w=gender==='F'?3.17:3.55,rise=sit||lie?0:LEG_RISE;
+    g.box(-8,-4,sit||lie?seat:9+rise,16,8,6,p,2.4,SOFT);
     for(let s of [-1,1]){
         const x=s*(w+1),y=sit?sit.ankle:lie?20:walk?4*S.chars.walkPhase(step)*s:0;
         const up=sit?sit.sole:lie?seat:walk&&(y<0||(+step===2&&s>0)||(+step===0&&s<0))?1:0;
         if(sit||lie)g.rod([x,0,seat+2.6],[x,sit?sit.knee:y,seat+2.6],w,p,SOFT,w*.87);
-        if(!lie)g.rod([x,sit?sit.knee:0,sit?seat+2.6:12],[x,y,up+2.5],w*.94,p,SOFT,w*.84);
+        if(!lie)g.rod([x,sit?sit.knee:0,sit?seat+2.6:12+rise],[x+s*.32,y-.32,up+3.44],w*.94,p,SOFT,w*.77);
         if(sit)g.ball(x,sit.knee,seat+2.6,w*.94,w*.94,w*.94,p,SOFT,8);
         shoeForm(g,x+s*.49,y,up,shoeRadius(gender==='F'),shoe);
     }
@@ -1756,13 +1821,21 @@ S.highForm=function(m,lim,max3){
     if(t==='ps')shoeForm(g,0,-1,0,shoeRadius(+k[2]===6),k[1],+k[3]||0);
     if(t==='pb'){
         let e=+k[4]*PI/12,p=[0,k[3]*Math.cos(e),k[3]*Math.sin(e)],r=+k[2];
-        // The dance rig places its upper arms at z=24. Only upper arms
-        // have sleeve radii and no hand; keep the elbow end and legs fixed.
-        const upper=!k[5]&&(r===1.5||r===2),start=upper?SLEEVE_Z-24:0;
-        g.rod([0,0,start],p,r,k[1],SOFT);
-        g.ball(0,0,start,r,r,r,k[1],SOFT,8);
-        let c=k[5].match(/#[a-f0-9]{6}/i);
-        g.ball(...p,r,r,r,c?c[0]:k[1],SOFT,8);
+        if(f.arm){
+            const start=f.hand?0:SLEEVE_Z-24;
+            sleevePart(g,[0,0,start],p,f.slim,k[1],f.hand&&f.hand.col,f.shirt);
+            if(f.hand&&f.hand.kind==='open'&&e>0)openHand(g,p,1,f.hand.col);
+        }else if(f.leg==='thigh'){
+            // One joint at the knee, owned by the thigh. Never cap the
+            // ankle with a sphere: it can stick straight through the sole.
+            limb(g,[0,0,0],p,r*.94,r,k[1]);
+        }else if(f.leg==='shin'){
+            g.rod([0,0,0],p,r*.78,k[1],SOFT,r*.92);
+        }else{
+            g.rod([0,0,0],p,r,k[1],SOFT);
+            g.ball(0,0,0,r,r,r,k[1],SOFT,8);
+            g.ball(...p,r,r,r,k[1],SOFT,8);
+        }
     }
     if(t.startsWith('chair:'))chair(g,t);
     if(t==='pp' && f.palette)pet(g,f,k);

@@ -17,8 +17,8 @@
      fl, fr            the feet in root space [x, y, z] (z 0 = on the floor), toe = -1 (on the toes, heel up) | 0 | 1
                        (heel down, toes up); null = the legs as they are (seated)
    Arms and legs are two-bone chains (ARM_U/ARM_F, LEG_U/LEG_L), solved here (ik), so the classic and the 3D look agree.
-   As in the office's own art (the stretch pose, the 3D 'stretch' arm), an arm raised above the shoulder is drawn longer
-   than a hanging one, up to ARM_REACH_UP: a hand can go above the head of these big-headed people (armLen).
+   Arm targets express the intent of a gesture. Fit them beside the head before solving;
+   raising a hand must not change the length of either bone.
 
    window.VORadioMoves / module.exports. */
 (function (root, factory) {
@@ -29,7 +29,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var ARM_U = 6.5, ARM_F = 6.5, LEG_U = 5.2, LEG_L = 5.2, ARM_STRETCH = 0.85, ARM_STRETCH_Z = 16;
+  var ARM_U = 6.5, ARM_F = 6.5, LEG_U = 5.2, LEG_L = 5.2;
   var SHOULDER_Z = 24, HIP_Z = 10, HIP_X = 4.5;
   var PI = Math.PI, TAU = PI * 2;
 
@@ -60,14 +60,25 @@
       face: null
     };
   }
-  /** The arm's segment length for a hand target h (from the shoulder): longer as the hand goes up (see the top). */
-  function armLen(h) { return ARM_U * (1 + ARM_STRETCH * Math.max(0, Math.min(1, h[2] / ARM_STRETCH_Z))); }
+  // The high gestures were authored for an exaggerated overhead reach (up to 23).
+  // Compress that range, rather than clamping it flat: the beat still lifts the
+  // wrist. Ease out beside the hair as it rises, without a pop at the temple.
+  function armTarget(h, sx, behind) {
+    if (behind || h[2] <= 2) return h;
+    var clear = (20 - sx) * ease((h[2] - 2) / 7);
+    var up = h[2] <= 6 ? h[2] : 6 + (h[2] - 6) * 0.4;
+    return [Math.max(h[0], clear), h[1], up];
+  }
+  // A hand at the brow has to get round the big head: this arm alone is a little longer (most of it points at the viewer).
+  var ARM_NEAR = 9;
+  // The shoulder goes up with a raised hand: more reach, the bones keep their length.
+  function shrug(h, behind) { return behind || h[2] <= 2 ? 0 : 2 * ease((h[2] - 2) / 8); }
   // Common arm poses (hand from the shoulder: out, forward, up)
   var POSE = {
     bent: function (k, up) { return arm([2, 4 + (k || 0), -5 + (up || 0)], [0.6, -1, -1], 'fist'); },     // elbows at the sides, fists up in front
     hips: function () { return arm([-1.5, -0.5, -10.5], [1, 0.2, 0], 'fist'); },                          // hand on the hip, elbow out
-    up: function (o) { return arm([3 + (o || 0), 0.5, 23], [1, 0, 0.2], 'open'); },                       // straight up, over the head
-    v: function (o) { return arm([8 + (o || 0), 1, 21], [1, 0, -0.2], 'open'); }                          // a V over the head
+    up: function (o) { return arm([3 + (o || 0), 0.5, 23], [1, 0, 0.2], 'open'); },                       // straight up, beside the head
+    v: function (o) { return arm([8 + (o || 0), 1, 21], [1, 0, -0.2], 'open'); }                          // a high V
   };
 
   // ---------------------------------------------------------------- the moves
@@ -215,7 +226,7 @@
   // 14. rave hands: both hands high, waving side to side
   def('ravehands', 'Rave hands', { tier: 3, styles: ['dance'], seated: 'yes', beats: 2, weight: 1.1 }, function (t, A) {
     var r = base(), s = sway(t, 2) * 3, k = hit(t);
-    r.l = arm([6 - s, 1, 21 + k * 1.5], [1, 0, 0.1], 'open'); r.r = arm([6 + s, 1, 21 + k * 1.5], [1, 0, 0.1], 'open');
+    r.l = arm([9 - s, 1, 20 + k * 1.5], [1, 0, 0.1], 'open'); r.r = arm([9 + s, 1, 20 + k * 1.5], [1, 0, 0.1], 'open');
     r.chest = [s * 0.35, 0, 0]; r.head = [s * 0.25, 0, 0.5 - k];
     if (!A.seated) r.pelvis = [0, 0, -dip(t) * (1.2 + A.amp)];
     r.face = 'happy';
@@ -518,14 +529,11 @@
     [['l', -1], ['r', 1]].forEach(function (s) {
       var a = r[s[0]];
       if (!a) return;
-      var S = add(ch, tw([s[1] * sx, 0, SHOULDER_Z]));
-      var hand = a.h;
-      // a hand raised over the shoulder clears the head and the hair (big hair reaches far out): out by its height
-      // (near: a hand that belongs at the head, a salute)
-      if (!a.behind && !a.near && hand[2] > 6) hand = [Math.max(hand[0], 6 + (hand[2] - 6) * 0.25), hand[1], hand[2]];
+      var S = add(ch, tw([s[1] * sx, 0, SHOULDER_Z + (a.near ? 0 : shrug(a.h, a.behind))]));
+      var hand = a.near ? a.h : armTarget(a.h, sx, a.behind);   // (near: a hand that belongs at the head, a salute)
       var T = add(S, tw([s[1] * hand[0], hand[1], hand[2]]));
       var pole = tw([s[1] * a.pole[0], a.pole[1], a.pole[2]]);
-      var L = armLen(hand), j = ik(S, T, L, L, pole);
+      var L = a.near ? ARM_NEAR : ARM_U, j = ik(S, T, L, L, pole);
       out.arms.push({ side: s[1], s: S, e: j.m, h: j.e, hand: a.hand, behind: a.behind, len: L });
     });
     out.keepArms = !r.l && !r.r;
@@ -547,7 +555,7 @@
   // head -38..-20. A rig point (x, y forward, z up) maps to the front view as (x * KX, Y0 - z * KZ + y * KY), forward
   // being a little lower on the 3/4 camera; from behind forward is a little higher and x is mirrored; in profile
   // forward is along the facing. Legs are squatter in the classic art (7 px for 10 world px).
-  var KX = 0.9, KY = 0.3, KZ = 0.9, KZ_UP = 1.25, KLEG = 0.72, KF = 0.85, KY_FEET = 0.8;
+  var KX = 0.9, KY = 0.3, KZ = 0.9, KZ_UP = 1, KLEG = 0.72, KF = 0.85, KY_FEET = 0.8;
   function armZ(dz) { return dz > 0 ? dz * KZ_UP : dz * KZ; }   // px up from the shoulder for a rig height above it
   var VIEWS = ['up', 'right', 'down', 'left'];
   function turnView(view, turn) {

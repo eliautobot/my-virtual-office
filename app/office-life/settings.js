@@ -72,7 +72,7 @@
         ['moods', 'Moods', 'Body language from real work: focused, stuck, relieved, asleep.'],
         ['celebrations', 'Celebrations', 'Finished tasks and projects, XP pops, high-fives and cake.'],
         ['standup', 'Daily stand-up', 'Agents gather at the meeting table and each says what it did.'],
-        ['seasons', 'Seasons and occasions', 'Seasonal decor, holidays, a Friday treat, umbrellas on rainy days, birthdays.'],
+        ['seasons', 'Seasons and occasions', 'Seasonal decor, holidays, a Friday treat and birthdays.'],
         ['tournaments', 'Break-time tournaments', 'Idle agents play ping pong or darts brackets. Click a player to cheer.'],
         ['newspaper', 'Daily Office newspaper', 'A front page about the day at a set time, and a replay of the day.'],
         ['reactions', 'Click reactions', 'Click a lamp, the TV, the vending machine and other pieces to see them react. Only in this browser.']
@@ -80,7 +80,6 @@
     var SEASON_TOGGLES = [
         ['decor', 'Seasonal decor', "Follows the weather location's hemisphere; none near the equator or without a location."],
         ['fridayTreat', 'Friday treat', 'A box of donuts in the kitchen on Fridays.'],
-        ['rain', 'Rainy days', 'Umbrellas by the door when it rains, boots when it snows.'],
         ['birthdays', 'Agent birthdays', 'A party hat on the day an agent was created, when its provider records it.']
     ];
     var HOLIDAYS = [

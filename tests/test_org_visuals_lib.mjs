@@ -70,7 +70,7 @@ export async function startOffice(config, { teamwork = true, app = APP } = {}) {
   const office = { config, open: {}, org: { ok: true, available: true, can_manage: true, sign_in: false, passcode: false }, settings: { enabled: true, calm: false, features: { tournaments: false, newspaper: false, standup: false, seasons: false, moods: false } } };
   const agents = config.agents.map((a, i) => ({ id: a.id, statusKey: a.statusKey, name: a.name, emoji: '', role: 'Agent ' + (i + 1), branch: a.branch, providerKind: 'openclaw', available: true, enabled: true }));
   const json = { '/api/license': { demo: false, valid: true, limits: {} }, '/api/meetings/active': [], '/agent-chat': {}, '/api/projects': { projects: [] },
-    '/vo-config': { version: '0.23.1', office: { name: 'Visuals test' }, features: {}, weather: { location: null } }, '/weather-proxy': { current_condition: [], configured: false } };
+    '/vo-config': { version: '0.23.2', office: { name: 'Visuals test' }, features: {}, weather: { location: null } }, '/weather-proxy': { current_condition: [], configured: false } };
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://office.test'), p = u.pathname;
     res.setHeader('Date', new Date(Date.now() + clock).toUTCString());   // (the page takes the office's time from here)

@@ -93,6 +93,11 @@ little into it. Between two pieces the renderer decides (`stack-hi.js stepOf`: e
   over it) are moved forward by the scene until their back touches the wall
   (`S.nudgeOf(item)`, also applied to their seats, sitters and counter items);
   boards against a partition stand on its room face. Models need not care.
+- **Arms and legs never grow.** A pose (the ARM table in stack-chars.js), a victory move (_sigFrame in game.js) or a
+  dance (radio-moves.js) says where a hand goes; it stays within an arm's reach (about 16 from the shoulder, which goes up
+  a little with it), up and out beside the head. In 3D High - Smooth a leg ends in its shoe (smoothLegFit)
+  and the shirt narrows into the round top of the arm (smoothArmFit): nothing of it may point along a hanging arm.
+  tests/test_stack_limbs.mjs measures all of them.
 - A look that changes by itself (the clock's hands) registers with
   `{ pool: 'dynamic' }`: its key may change every minute without filling the atlas.
 
