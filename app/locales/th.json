@@ -2576,7 +2576,7 @@
   "Host": "โฮสต์",
   "Host-Caster host · energy": "ผู้จัดรายการ Host-Caster · พลังงาน",
   "Host-Caster is not installed in this office.": "ยังไม่ได้ติดตั้ง Host-Caster ในออฟฟิศนี้",
-  "Host-Caster keeps its own account, plans and settings: sign in to it in its window. Its updates come from host-caster.com.": "Host-Caster มีบัญชี แผนบริการ และการตั้งค่าแยกต่างหาก ให้เข้าสู่ระบบในหน้าต่าง Host-Caster และรับอัปเดตจาก host-caster.com",
+  "Host-Caster keeps its own account, plans and settings: sign in to it in its window. Its updates come with the office.": "Host-Caster มีบัญชี แผนบริการ และการตั้งค่าแยกต่างหาก ให้เข้าสู่ระบบในหน้าต่าง Host-Caster การอัปเดตจะมาพร้อมกับการอัปเดตของออฟฟิศ",
   "Host-Caster updated to {version}": "อัปเดต Host-Caster เป็น {version} แล้ว",
   "Host-Caster volume while agents talk": "ระดับเสียง Host-Caster ขณะเอเจนต์พูด",
   "Host-Caster {latest} is ready (you have {current}).": "Host-Caster {latest} พร้อมแล้ว (คุณใช้ {current})",

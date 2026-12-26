@@ -1,0 +1,1 @@
+import{U as e}from"./components-bWrxbePw.js";import{o as t,s as n}from"./db-D_9mG14n.js";import{t as r}from"./live-D1zmIj0f.js";var i=e(()=>({tracks:[],playlists:[],ready:!1})),a=()=>{let e=r(n,e=>i.setState({tracks:e,ready:!0})),a=r(t,e=>i.setState({playlists:e}));return()=>{e(),a()}};export{i as n,a as t};

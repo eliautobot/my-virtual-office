@@ -1,0 +1,1 @@
+import{U as e}from"./components-bWrxbePw.js";import{_ as t,d as n,h as r}from"./db-D_9mG14n.js";import{t as i}from"./live-D1zmIj0f.js";var a=e(()=>({hosts:[],ready:!1,save:t,remove:n})),o=e=>a(t=>t.hosts.find(t=>t.id===e)),s=()=>i(r,e=>a.setState({hosts:e,ready:!0}));export{o as n,a as r,s as t};

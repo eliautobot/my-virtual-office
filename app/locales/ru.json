@@ -2576,7 +2576,7 @@
   "Host": "Хост",
   "Host-Caster host · energy": "Host-Caster хозяин · энергия",
   "Host-Caster is not installed in this office.": "Host-Caster в этом офисе не установлен.",
-  "Host-Caster keeps its own account, plans and settings: sign in to it in its window. Its updates come from host-caster.com.": "У Host-Caster своя учётная запись, тарифы и настройки. Войдите в его окне. Обновления поступают с host-caster.com.",
+  "Host-Caster keeps its own account, plans and settings: sign in to it in its window. Its updates come with the office.": "У Host-Caster своя учётная запись, тарифы и настройки. Войдите в его окне. Его обновления приходят вместе с обновлениями офиса.",
   "Host-Caster updated to {version}": "Host-Caster обновлён до версии {version}",
   "Host-Caster volume while agents talk": "Громкость Host-Caster, когда говорят агенты",
   "Host-Caster {latest} is ready (you have {current}).": "Доступна версия Host-Caster {latest} (у вас {current}).",

@@ -2576,7 +2576,7 @@
   "Host": "ホスト",
   "Host-Caster host · energy": "Host-Caster ホスト・エネルギー",
   "Host-Caster is not installed in this office.": "このオフィスには Host-Caster がインストールされていません。",
-  "Host-Caster keeps its own account, plans and settings: sign in to it in its window. Its updates come from host-caster.com.": "Host-Caster のアカウント、プラン、設定は独立しています。専用ウィンドウでサインインしてください。更新元は host-caster.com です。",
+  "Host-Caster keeps its own account, plans and settings: sign in to it in its window. Its updates come with the office.": "Host-Caster のアカウント、プラン、設定は独立しています。専用ウィンドウでサインインしてください。更新はオフィスの更新に含まれます。",
   "Host-Caster updated to {version}": "Host-Caster を {version} に更新しました",
   "Host-Caster volume while agents talk": "エージェント発話中の Host-Caster の音量",
   "Host-Caster {latest} is ready (you have {current}).": "Host-Caster {latest} を利用できます（現在：{current}）。",

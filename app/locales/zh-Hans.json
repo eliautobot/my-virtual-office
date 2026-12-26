@@ -2576,7 +2576,7 @@
   "Host": "主机",
   "Host-Caster host · energy": "Host-Caster 宿主能源",
   "Host-Caster is not installed in this office.": "此办公室尚未安装 Host-Caster。",
-  "Host-Caster keeps its own account, plans and settings: sign in to it in its window. Its updates come from host-caster.com.": "Host-Caster 使用独立的账号、套餐和设置，请在其窗口内登录。更新来自 host-caster.com。",
+  "Host-Caster keeps its own account, plans and settings: sign in to it in its window. Its updates come with the office.": "Host-Caster 使用独立的账号、套餐和设置，请在其窗口内登录。其更新随办公室一起提供。",
   "Host-Caster updated to {version}": "Host-Caster 已更新至 {version}",
   "Host-Caster volume while agents talk": "智能体说话时的 Host-Caster 音量",
   "Host-Caster {latest} is ready (you have {current}).": "Host-Caster {latest} 已可用（当前为 {current}）。",

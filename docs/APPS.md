@@ -2,7 +2,7 @@
 
 Apps open in a window of their own inside the office, from an icon in the office's top-left corner. The first is
 **[Host-Caster](https://host-caster.com)**, an AI radio: your music, with AI hosts talking between the songs. It ships
-with the office (no extra install) and updates itself from host-caster.com.
+with the office (no extra install), and a newer copy comes with a new version of the office.
 
 ## Host-Caster
 
@@ -68,6 +68,9 @@ Host-Caster plays music from:
 | Updates: version, check, Update now | anyone sees; Full access installs | for everyone using the office |
 
 ### Updates
+
+A newer Host-Caster comes with a new version of My Virtual Office. The office can also take one directly from
+host-caster.com between two office versions. No copy for the office is offered there yet, so **Check for updates** says so.
 
 While the office is open, it looks at `https://host-caster.com/download/office/latest.json` at most every three hours
 (`VO_HOSTCASTER_UPDATE_URL` sets another address). These automatic checks follow the office's own: with **Tell me when

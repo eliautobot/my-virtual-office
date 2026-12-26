@@ -8,7 +8,7 @@ in a window of its own from the icon in the office's top-left corner. See [docs/
   downloaded into its data folder (`apps/hostcaster/versions/<version>`).
 - **Licence:** GNU AGPL-3.0 ([LICENSE](LICENSE)), the same as Host-Caster's public repository. The open-source
   packages built into it are listed with their licences in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
-- **Source:** Host-Caster 0.1.26 (https://github.com/eliautobot/host-caster, tag/commit "Host-Caster 0.1.26") plus
+- **Source:** Host-Caster 0.1.30 (https://github.com/eliautobot/host-caster, tag/commit "Host-Caster 0.1.30") plus
   the office shell in [tools/hostcaster-office/office-shell-app.patch](../../../tools/hostcaster-office/office-shell-app.patch).
   How to rebuild it: [tools/hostcaster-office/README.md](../../../tools/hostcaster-office/README.md).
 - **Name and logo:** "Host-Caster", its logo and app icon identify the official Host-Caster project and are not

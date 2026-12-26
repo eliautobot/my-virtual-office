@@ -2576,7 +2576,7 @@
   "Host": "होस्ट",
   "Host-Caster host · energy": "Host-Caster मेजबान · ऊर्जा",
   "Host-Caster is not installed in this office.": "इस ऑफ़िस में Host-Caster इंस्टॉल नहीं है।",
-  "Host-Caster keeps its own account, plans and settings: sign in to it in its window. Its updates come from host-caster.com.": "Host-Caster का अपना खाता, प्लान और सेटिंग्स हैं। इसकी विंडो में साइन इन करें। अपडेट host-caster.com से आते हैं।",
+  "Host-Caster keeps its own account, plans and settings: sign in to it in its window. Its updates come with the office.": "Host-Caster का अपना खाता, प्लान और सेटिंग्स हैं। इसकी विंडो में साइन इन करें। इसके अपडेट ऑफ़िस के अपडेट के साथ आते हैं।",
   "Host-Caster updated to {version}": "Host-Caster को {version} पर अपडेट किया गया",
   "Host-Caster volume while agents talk": "एजेंट बोलते समय Host-Caster का वॉल्यूम",
   "Host-Caster {latest} is ready (you have {current}).": "Host-Caster {latest} तैयार है (आपके पास {current} है)।",

@@ -2576,7 +2576,7 @@
   "Host": "호스트",
   "Host-Caster host · energy": "Host-Caster 진행자 · 에너지",
   "Host-Caster is not installed in this office.": "이 오피스에 Host-Caster가 설치되어 있지 않습니다.",
-  "Host-Caster keeps its own account, plans and settings: sign in to it in its window. Its updates come from host-caster.com.": "Host-Caster는 별도의 계정, 요금제 및 설정을 사용합니다. 해당 창에서 로그인하세요. 업데이트는 host-caster.com에서 제공됩니다.",
+  "Host-Caster keeps its own account, plans and settings: sign in to it in its window. Its updates come with the office.": "Host-Caster는 별도의 계정, 요금제 및 설정을 사용합니다. 해당 창에서 로그인하세요. 업데이트는 오피스 업데이트와 함께 제공됩니다.",
   "Host-Caster updated to {version}": "Host-Caster를 {version} 버전으로 업데이트했습니다",
   "Host-Caster volume while agents talk": "에이전트가 말할 때 Host-Caster 볼륨",
   "Host-Caster {latest} is ready (you have {current}).": "Host-Caster {latest} 버전이 준비되었습니다(현재 {current}).",

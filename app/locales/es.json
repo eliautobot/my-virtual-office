@@ -2649,7 +2649,7 @@
   "Hooks": "Ganchos",
   "Host-Caster host · energy": "Presentador de Host-Caster · energía",
   "Host-Caster is not installed in this office.": "Host-Caster no está instalado en esta oficina.",
-  "Host-Caster keeps its own account, plans and settings: sign in to it in its window. Its updates come from host-caster.com.": "Host-Caster tiene su propia cuenta, sus propios planes y su propia configuración. Inicia sesión desde su ventana. Las actualizaciones proceden de host-caster.com.",
+  "Host-Caster keeps its own account, plans and settings: sign in to it in its window. Its updates come with the office.": "Host-Caster tiene su propia cuenta, sus propios planes y su propia configuración. Inicia sesión desde su ventana. Sus actualizaciones llegan con las de la oficina.",
   "Host-Caster updated to {version}": "Host-Caster se actualizó a {version}",
   "Host-Caster volume while agents talk": "Volumen de Host-Caster cuando hablan los agentes",
   "Host-Caster {latest} is ready (you have {current}).": "Host-Caster {latest} está disponible (tienes {current}).",

@@ -40,7 +40,7 @@ locally and does not send provider connection details to an icon service.
 | Host-Caster web app (office copy) | see `app/apps/hostcaster/bundle/office.json` | AGPL-3.0 | `app/apps/hostcaster/bundle/` | [app/apps/hostcaster/LICENSE](app/apps/hostcaster/LICENSE); the open-source packages built into it: [app/apps/hostcaster/THIRD_PARTY_LICENSES.txt](app/apps/hostcaster/THIRD_PARTY_LICENSES.txt) |
 
 Host-Caster is a separate program (https://github.com/eliautobot/host-caster), shipped with the office as a built copy
-and run in its own window. Its source is Host-Caster 0.1.26 plus
+and run in its own window. Its source is Host-Caster 0.1.30 plus
 [tools/hostcaster-office/office-shell-app.patch](tools/hostcaster-office/office-shell-app.patch) (see
 [app/apps/hostcaster/README.md](app/apps/hostcaster/README.md)). The Host-Caster name, logo and icon are not covered by
 the AGPL. Its account, plans and online service are Host-Caster's own (https://host-caster.com).

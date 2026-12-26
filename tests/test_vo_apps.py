@@ -110,6 +110,17 @@ class AppsCase(unittest.TestCase):
 
 
 class StaticAndBundleTests(AppsCase):
+    def test_the_shipped_copy_is_the_version_the_notices_name(self):
+        """The copy in the image, its README and the third-party notices name one Host-Caster version."""
+        root = Path(vo_apps.__file__).resolve().parent
+        shipped = json.loads((root / "apps/hostcaster/bundle/office.json").read_text(encoding="utf-8"))
+        self.assertEqual(("hostcaster", "office"), (shipped["app"], shipped["shell"]))
+        readme = (root / "apps/hostcaster/README.md").read_text(encoding="utf-8")
+        self.assertIn(f"Host-Caster {shipped['version']} (https://github.com/eliautobot/host-caster", readme)
+        notices = root.parent / "THIRD_PARTY_NOTICES.md"
+        if notices.exists():
+            self.assertIn(f"Its source is Host-Caster {shipped['version']} plus", notices.read_text(encoding="utf-8"))
+
     def test_bundled_copy_until_a_newer_one_is_installed(self):
         self.assertEqual(vo_apps.active_bundle()["version"], "0.1.26")
         newer = os.path.join(self.data, "apps", "hostcaster", "versions", "0.1.30")

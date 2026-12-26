@@ -2576,7 +2576,7 @@
   "Host": "Host",
   "Host-Caster host · energy": "Host-Caster-Moderator · Energie",
   "Host-Caster is not installed in this office.": "Host-Caster ist in diesem Büro nicht installiert.",
-  "Host-Caster keeps its own account, plans and settings: sign in to it in its window. Its updates come from host-caster.com.": "Host-Caster hat eigene Konten, Tarife und Einstellungen. Melde dich im eigenen Fenster an. Updates kommen von host-caster.com.",
+  "Host-Caster keeps its own account, plans and settings: sign in to it in its window. Its updates come with the office.": "Host-Caster hat eigene Konten, Tarife und Einstellungen. Melde dich im eigenen Fenster an. Updates kommen mit denen des Büros.",
   "Host-Caster updated to {version}": "Host-Caster auf {version} aktualisiert",
   "Host-Caster volume while agents talk": "Lautstärke von Host-Caster, wenn Agenten sprechen",
   "Host-Caster {latest} is ready (you have {current}).": "Host-Caster {latest} ist verfügbar (installiert: {current}).",

@@ -807,7 +807,7 @@
       openBtn.addEventListener('click', function () { toggle(); });
       top.appendChild(openBtn);
       card.appendChild(top);
-      card.appendChild(el('p', 'mm-hint', NAME + ' keeps its own account, plans and settings: sign in to it in its window. Its updates come from host-caster.com.'));
+      card.appendChild(el('p', 'mm-hint', NAME + ' keeps its own account, plans and settings: sign in to it in its window. Its updates come with the office.'));
       if (info && info.installed) card.appendChild(devicesNotice());
       if (!info || !info.installed) {
         card.appendChild(el('p', 'mm-hint vo-app-error', NAME + ' is not installed in this office.'));

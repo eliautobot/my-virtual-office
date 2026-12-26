@@ -1,0 +1,1 @@
+function e(){let e=new Map;return{on(t,n){let r=e.get(t);return r||e.set(t,r=new Set),r.add(n),()=>this.off(t,n)},off(t,n){e.get(t)?.delete(n)},emit(t,n){for(let r of e.get(t)??[])try{r(n)}catch(e){console.error(`[hostcaster] ${String(t)} handler failed`,e)}}}}export{e as t};

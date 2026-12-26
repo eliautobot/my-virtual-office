@@ -18,7 +18,10 @@ and Antigravity) and shows what each agent is really doing, live: the command it
 it reads, the file it edits, the approval it waits for. Click an agent to chat with it, open its
 PC, or change its settings.
 
-**New in [0.23.3](docs/RELEASE-NOTES-0.23.3.md):** Branches and the company are now simply **Teams**.
+**New in [0.23.4](docs/RELEASE-NOTES-0.23.4.md):** The built-in **Host-Caster** radio is now 0.1.30: hosts can
+handle your tasks, look further ahead in your calendar, and Spotify shows the right status on every device.
+
+**In [0.23.3](docs/RELEASE-NOTES-0.23.3.md):** Branches and the company are now simply **Teams**.
 Every agent can start with its own thinking level, limits can be turned off, and phones stay cooler in 3D.
 
 **In [0.23.2](docs/RELEASE-NOTES-0.23.2.md):** Characters have better arms, legs and shoes in 2D and every
@@ -159,12 +162,12 @@ exactly the source you checked out (for example before its image is published), 
 point Compose at it:
 
 ```bash
-docker build -t my-virtual-office:0.23.3 ./app
-VO_IMAGE=my-virtual-office:0.23.3 docker compose up -d virtual-office
+docker build -t my-virtual-office:0.23.4 ./app
+VO_IMAGE=my-virtual-office:0.23.4 docker compose up -d virtual-office
 ```
 
 Check which version is running at `http://localhost:8090/health` (it answers
-`{"ok": true, "status": "running", "version": "0.23.3"}`).
+`{"ok": true, "status": "running", "version": "0.23.4"}`).
 
 The image includes Node.js 24 and the provider layer dependencies. The compose file uses
 Docker's bridge network, so the office reaches OpenClaw on your computer at
@@ -224,7 +227,7 @@ approval" and the `openclaw devices approve <id>` command to run on the OpenClaw
 ### Images and platforms
 
 - `ghcr.io/eliautobot/my-virtual-office:latest`
-- `ghcr.io/eliautobot/my-virtual-office:<version>` for release tags, such as `0.23.3`
+- `ghcr.io/eliautobot/my-virtual-office:<version>` for release tags, such as `0.23.4`
 - `ghcr.io/eliautobot/my-virtual-office:<commit-sha-prefix>` for exact pins
 
 Images are published for `linux/amd64` and `linux/arm64`, so the office itself runs on x86_64
@@ -725,7 +728,7 @@ changing the model in the agent's settings (Agent Studio) replaces the one picke
   Play songs from your phone or computer (connect the office in Host-Caster's **Your devices**) or
   from music folders of the computer the office runs on.
 - The office's music pauses while it plays, and it plays quieter while an agent speaks (how quiet
-  is yours to set). Updates come from host-caster.com. See [Apps](docs/APPS.md).
+  is yours to set). A newer Host-Caster comes with a new version of the office. See [Apps](docs/APPS.md).
 
 ### 📻 Radio Studio and dancing
 - **Edit office > Modules > Radio Studio**: a radio desk for up to four Host-Caster hosts, with turntables, mics,
@@ -1024,8 +1027,8 @@ Or build the source you checked out:
 
 ```bash
 git pull
-docker build -t my-virtual-office:0.23.3 ./app
-VO_IMAGE=my-virtual-office:0.23.3 docker compose up -d virtual-office
+docker build -t my-virtual-office:0.23.4 ./app
+VO_IMAGE=my-virtual-office:0.23.4 docker compose up -d virtual-office
 ```
 
 `docker compose up -d virtual-office` recreates only the office container. The `vo-data` volume,
@@ -1043,6 +1046,7 @@ Checking out an older git tag alone does not change the running image. If the ol
 trouble with data written by the newer one, restore the backup into the volume (stop the
 container first, then extract `vo-data-backup.tgz` into it the same way).
 
+See [0.23.4](docs/RELEASE-NOTES-0.23.4.md) for Host-Caster 0.1.30 in the office.
 See [0.23.3](docs/RELEASE-NOTES-0.23.3.md) for Teams, default thinking levels, No limits and cooler phones.
 See [0.23.2](docs/RELEASE-NOTES-0.23.2.md) for the characters' arms, legs and shoes.
 See [0.23.1](docs/RELEASE-NOTES-0.23.1.md) for conversation lines and the same characters in every style.
@@ -1114,7 +1118,7 @@ are missing. Live tests need `VO_TEST_URL` pointing at a disposable office.
 
 ## Documentation
 
-- [Release notes 0.23.3](docs/RELEASE-NOTES-0.23.3.md), [0.23.2](docs/RELEASE-NOTES-0.23.2.md), [0.23.1](docs/RELEASE-NOTES-0.23.1.md), [0.23.0](docs/RELEASE-NOTES-0.23.0.md), [0.22.0](docs/RELEASE-NOTES-0.22.0.md), [0.21.3](docs/RELEASE-NOTES-0.21.3.md), [0.21.2](docs/RELEASE-NOTES-0.21.2.md), [0.21.1](docs/RELEASE-NOTES-0.21.1.md), [0.21.0](docs/RELEASE-NOTES-0.21.0.md), [0.20.0](docs/RELEASE-NOTES-0.20.0.md), [0.19.0](docs/RELEASE-NOTES-0.19.0.md), [0.18.0](docs/RELEASE-NOTES-0.18.0.md), [0.17.1](docs/RELEASE-NOTES-0.17.1.md), [0.17.0](docs/RELEASE-NOTES-0.17.0.md), [0.16.1](docs/RELEASE-NOTES-0.16.1.md), [0.16.0](docs/RELEASE-NOTES-0.16.0.md), [0.15.1](docs/RELEASE-NOTES-0.15.1.md), [0.15.0](docs/RELEASE-NOTES-0.15.0.md), [0.14.0](docs/RELEASE-NOTES-0.14.0.md), [0.13.1](docs/RELEASE-NOTES-0.13.1.md), [0.13.0](docs/RELEASE-NOTES-0.13.0.md), [0.12.0](docs/RELEASE-NOTES-0.12.0.md) (start here coming from 0.7.x), [0.11.0](docs/RELEASE-NOTES-0.11.0.md), [0.10.1](docs/RELEASE-NOTES-0.10.1.md), [0.10.0](docs/RELEASE-NOTES-0.10.0.md), [0.9.0](docs/RELEASE-NOTES-0.9.0.md),
+- [Release notes 0.23.4](docs/RELEASE-NOTES-0.23.4.md), [0.23.3](docs/RELEASE-NOTES-0.23.3.md), [0.23.2](docs/RELEASE-NOTES-0.23.2.md), [0.23.1](docs/RELEASE-NOTES-0.23.1.md), [0.23.0](docs/RELEASE-NOTES-0.23.0.md), [0.22.0](docs/RELEASE-NOTES-0.22.0.md), [0.21.3](docs/RELEASE-NOTES-0.21.3.md), [0.21.2](docs/RELEASE-NOTES-0.21.2.md), [0.21.1](docs/RELEASE-NOTES-0.21.1.md), [0.21.0](docs/RELEASE-NOTES-0.21.0.md), [0.20.0](docs/RELEASE-NOTES-0.20.0.md), [0.19.0](docs/RELEASE-NOTES-0.19.0.md), [0.18.0](docs/RELEASE-NOTES-0.18.0.md), [0.17.1](docs/RELEASE-NOTES-0.17.1.md), [0.17.0](docs/RELEASE-NOTES-0.17.0.md), [0.16.1](docs/RELEASE-NOTES-0.16.1.md), [0.16.0](docs/RELEASE-NOTES-0.16.0.md), [0.15.1](docs/RELEASE-NOTES-0.15.1.md), [0.15.0](docs/RELEASE-NOTES-0.15.0.md), [0.14.0](docs/RELEASE-NOTES-0.14.0.md), [0.13.1](docs/RELEASE-NOTES-0.13.1.md), [0.13.0](docs/RELEASE-NOTES-0.13.0.md), [0.12.0](docs/RELEASE-NOTES-0.12.0.md) (start here coming from 0.7.x), [0.11.0](docs/RELEASE-NOTES-0.11.0.md), [0.10.1](docs/RELEASE-NOTES-0.10.1.md), [0.10.0](docs/RELEASE-NOTES-0.10.0.md), [0.9.0](docs/RELEASE-NOTES-0.9.0.md),
   [0.8.0](docs/RELEASE-NOTES-0.8.0.md),
   [0.7.4](docs/RELEASE-NOTES-0.7.4.md),
   [0.7.3](docs/RELEASE-NOTES-0.7.3.md), [0.7.2](docs/RELEASE-NOTES-0.7.2.md)
