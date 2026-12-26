@@ -170,7 +170,7 @@
       form.appendChild(msg);
       card.appendChild(form);
       card.appendChild(el('p', { className: 'vo-auth-hint' },
-        'On this computer the office opens without the passcode, for you and for your agents. Only the company and changes to the passcode ask for it here too. ' +
+        'On this computer the office opens without the passcode, for you and for your agents. Only Teams and changes to the passcode ask for it here too. ' +
         'Sessions last 30 days per browser. Changing the passcode signs out every other device.'));
 
       function setMsg(text, kind) {

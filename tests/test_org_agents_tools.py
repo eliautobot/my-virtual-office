@@ -5,6 +5,7 @@ import base64
 import io
 import json
 import os
+import re
 import tempfile
 import threading
 import time
@@ -147,7 +148,7 @@ class WorkTest(ToolCase):
         for kind, on in (("agent", "ada"), ("branch", "eng"), ("human", None), ("time", at)):
             self.use("dee", "update_work", job=job, state="working")
             got = self.use("dee", "update_work", job=job, state="waiting", waiting_kind=kind, waiting_on=on)["job"]
-            self.assertEqual(got["waiting_kind"], kind)
+            self.assertEqual(got["waiting_kind"], "team" if kind == "branch" else kind)
         self.use("dee", "update_work", job=job, state="working")
         self.refused(400, "bad_arguments", "dee", "update_work", job=job, state="waiting")
         self.refused(400, "bad_arguments", "dee", "update_work", job=job, state="waiting", waiting_kind="time", waiting_on="tomorrow")
@@ -172,14 +173,37 @@ class WorkTest(ToolCase):
         big = self.service.share_file(self.me, job, "big.bin", "application/octet-stream", io.BytesIO(b"x" * (actions.FILE_TEXT_MAX + 1)))
         self.assertIn("too many to hand over", self.refused(413, "too_large", "ada", "get_file", file=big["id"]))
 
+    def test_a_team_goes_by_both_names(self):
+        """Agents read and write "team". One that learned "branch" before 0.23.3 is understood all the same, over every way in."""
+        new = self.use("ada", "request_work", title="A", goal="B", to_team="art")["job"]
+        old = self.use("ada", "request_work", title="C", goal="D", to_branch="art")["job"]
+        self.assertEqual([(job["to_team"], job["from_team"]) for job in (new, old)], [("art", "eng")] * 2)
+        self.assertEqual(self.use("dee", "look_around", team="art"), self.use("dee", "look_around", branch="art"))
+        for kind in ("team", "branch"):
+            job = self.use("ada", "request_work", title="Wait", goal="B", to_agent="dee")["job"]
+            self.use("dee", "answer_work", job=job["id"], answer="accept")
+            waits = self.use("dee", "update_work", job=job["id"], state="waiting", waiting_kind=kind, waiting_on="eng")["job"]
+            self.assertEqual((waits["waiting_kind"], waits["waiting_on"]), ("team", "eng"))
+        threads = [self.use("dee", "send_message", to=to, text=to)["thread"] for to in ("art", "team:art", "branch:art")]
+        self.assertEqual(len(set(threads)), 1)
+        self.assertEqual(self.use("dee", "read_thread", thread=threads[0])["thread"]["kind"], "team")
+        everyone = {self.use("dee", "send_message", to=to, text=to)["thread"] for to in ("everyone", "company")}
+        self.assertEqual(len(everyone), 1)
+        self.assertEqual(self.use("dee", "read_thread", thread=everyone.pop())["thread"]["kind"], "everyone")
+        reply = actions.parse('Sure.\n```mvo-actions\n{"actions":[{"do":"request_work","title":"A","goal":"B","to_branch":"art"},{"do":"look_around","team":"art"}]}\n```')
+        self.assertEqual((reply.problem, len(reply.actions)), ("", 2))
+        self.refused(400, "bad_arguments", "ada", "request_work", title="A", goal="B", to_team="art", to_branch="eng")
+        words = json.dumps([tool._asdict() for tool in actions.TOOLS.values()]) + "\n".join(actions.summary()) + json.dumps(self.use("dee", "look_around"))
+        self.assertEqual([words[max(0, hit.start() - 60):hit.end() + 40] for hit in re.finditer(r"branch|company", words, re.I)], [], "nothing an agent reads says the old words")
+
     def test_memory_and_looking(self):
         self.use("dee", "remember", kind="decision", text="Doors are green.")
         self.assertEqual([row["text"] for row in self.use("eve", "recall", search="doors")["memory"]], ["Doors are green."])
         self.assertEqual(self.use("ada", "recall")["memory"], [])
         around = self.use("dee", "look_around")
-        self.assertEqual((around["you"]["key"], around["company"]["name"]), ("dee", "Northwind"))
+        self.assertEqual((around["you"]["key"], around["office"]["name"]), ("dee", "Northwind"))
         self.assertEqual({person["key"] for person in around["people"]}, set(self.roster.homes))
-        self.assertEqual([person["key"] for person in self.use("dee", "look_around", branch="art")["branch"]["people"]], ["dee", "eve"])
+        self.assertEqual([person["key"] for person in self.use("dee", "look_around", team="art")["team"]["people"]], ["dee", "eve"])
         self.assertEqual(self.use("dee", "look_around", search="green")["memory"][0]["text"], "Doors are green.")
         self.refused(400, "bad_arguments", "dee", "look_around", branch="art", search="x")
 

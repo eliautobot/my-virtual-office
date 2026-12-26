@@ -4,6 +4,7 @@ import {remoteAdapter,fail,incompatible} from '../remote.js';
 import {monitor,stop} from './activity.js';
 import {manage} from './manage.js';
 import {PaperChat} from './chat.js';
+import {defaultsOps} from '../defaults.js';
 
 const uuid=id=>typeof id==='string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id);
 const text=(v,n=120)=>typeof v==='string'?v.trim().slice(0,n):'';
@@ -51,6 +52,14 @@ function operation(method) {
   };
 }
 
+// (an agent's own model and thinking level: with management access only, as its other settings)
+const own=defaultsOps('paperclip');
+const managed=fn=>async(l,p)=>{
+  if (l.config.access!=='full') throw fail('forbidden','Choose Chat and management on the Paperclip connection.');
+  await check(l,p.agentKey);
+  return fn(l,p);
+};
+
 export default remoteAdapter('paperclip',{
   prefix:'/api',auth:key=>({Authorization:'Bearer '+key}),
   validate({companyId,agentId}) {
@@ -79,6 +88,7 @@ export default remoteAdapter('paperclip',{
     return {agents:agents.map(a=>({id:a.id,name:a.name,emoji:'📎',role:a.title||a.role||'Paperclip agent'})),defaultId:agents[0]?.id};
   },
   operations:{
+    defaults:managed(own.defaults),setDefaults:managed(own.setDefaults),
     stop:(l,p)=>stop(l.chat,p),approve:operation('approve'),
     sessions:operation('sessions'),history:operation('history'),run:operation('run'),
     async menu(l,{method,params}) {

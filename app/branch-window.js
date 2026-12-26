@@ -9,7 +9,7 @@
     'use strict';
     var ROOM_EMOJI = '💬', EMOJI = ['🏢', '🏠', '💼', '🛠️', '💻', '🎨', '📣', '📚', '🧪', '📦', '📞', '🌱', '💰', '🚚'];
     var COLORS = ['#427bff', '#00a3c4', '#2e9e5b', '#8a9a1f', '#d99a00', '#e8641b', '#d6336c', '#9c4fd6', '#6b7a99', '#8d6e55'];
-    var CLOSED = 'vo-branch-card-closed', GROUPS = [['branch', 'Branch'], ['provider', 'Provider'], ['name', 'Name']], GROUP_KEY = 'vo-branch-window-group';
+    var CLOSED = 'vo-branch-card-closed', GROUPS = [['branch', 'Team'], ['provider', 'Provider'], ['name', 'Name']], GROUP_KEY = 'vo-branch-window-group';
     var office = function () { return root.officeBranches; };
     /** A text in the interface language (vo-i18n.js): always a whole sentence with its {values}. */
     function t(text, values) { var v = values || {}; return root.VOI18n ? root.VOI18n.t(text, v) : text.replace(/\{(\w+)\}/g, function (all, k) { return k in v ? v[k] : all; }); }
@@ -77,7 +77,7 @@
         var ids = inline ? 'vo-bp' : 'vo-bw', by = 'branch', query = inline && inline.carry ? inline.carry.query : '', asking = false, made = null, rows = new Map();
         try { by = GROUPS.some(function (g) { return g[0] === localStorage.getItem(GROUP_KEY); }) ? localStorage.getItem(GROUP_KEY) : by; } catch (e) { /* private mode */ }
 
-        var win = el('div', 'vo-dialog vo-window vo-window--md vo-bw'), head = el('div', 'vo-window-head'), titles = el('div', 'vo-window-titles'), title = el('h2', 'vo-window-title', t(room ? was ? 'Edit group chat' : 'New group chat' : branch ? 'Edit branch' : 'New branch'));
+        var win = el('div', 'vo-dialog vo-window vo-window--md vo-bw'), head = el('div', 'vo-window-head'), titles = el('div', 'vo-window-titles'), title = el('h2', 'vo-window-title', t(room ? was ? 'Edit group chat' : 'New group chat' : branch ? 'Edit team' : 'New team'));
         if (inline) win.className = 'vo-bw vo-bp';
         else { win.id = 'vo-branch-window'; title.id = 'vo-bw-title'; win.setAttribute('role', 'dialog'); win.setAttribute('aria-modal', 'true'); win.setAttribute('aria-labelledby', title.id); }
         var headIcon = icon(was ? 'edit' : 'plus'); headIcon.classList.add('vo-window-icon');
@@ -92,7 +92,7 @@
         name.type = 'text'; name.maxLength = 40; name.value = now.name; name.autocomplete = 'off'; name.placeholder = t(room ? 'For example: Holiday plans' : 'For example: Support'); name.id = ids + '-name';
         wrong.id = ids + '-wrong'; wrong.setAttribute('role', 'alert'); name.setAttribute('aria-describedby', wrong.id);
         name.addEventListener('input', function () { now.name = name.value; say(wrong, ''); name.removeAttribute('aria-invalid'); paint(); });
-        add(nameField, el('span', 'vo-field-label', t(room ? 'Group name' : 'Branch name')), name);
+        add(nameField, el('span', 'vo-field-label', t(room ? 'Group name' : 'Team name')), name);
 
         var emoji = el('input', 'vo-input vo-bw-emoji-own'), emojis = el('div', 'vo-bw-emojis');
         emoji.type = 'text'; emoji.maxLength = 8; emoji.value = known(now.emoji) ? '' : now.emoji; emoji.placeholder = '…'; emoji.setAttribute('aria-label', t('Another emoji')); emoji.title = t('Another emoji');
@@ -112,7 +112,7 @@
 
         // ---- who works there
         var who = el('section', 'vo-bw-who'), whoHead = el('div', 'vo-bw-who-head'), howMany = el('span', 'vo-bw-count'), find = el('input', 'vo-input'), seg = el('div', 'vo-seg vo-bw-seg'), box = el('div', 'vo-bw-people'), none = el('p', 'vo-bw-none', t('No matching agents.'));
-        find.type = 'search'; find.placeholder = t('Find by name, provider or branch'); find.setAttribute('aria-label', t('Find by name, provider or branch')); find.autocomplete = 'off';
+        find.type = 'search'; find.placeholder = t('Find by name, provider or team'); find.setAttribute('aria-label', t('Find by name, provider or team')); find.autocomplete = 'off';
         find.addEventListener('input', function () { query = find.value; fillPeople(); });
         seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', t('Group by'));
         GROUPS.forEach(function (g) { var b = el('button', '', t(g[1])); b.type = 'button'; b.dataset.by = g[0]; b.addEventListener('click', function () { by = g[0]; try { localStorage.setItem(GROUP_KEY, by); } catch (e) { /* private mode */ } fillPeople(); }); seg.appendChild(b); });
@@ -145,21 +145,21 @@
             r.place.className = 'vo-bw-place' + (on && !was ? from ? ' is-move' : ' is-join' : !on && was ? ' is-leave' : '');
             r.place.replaceChildren();
             if (apart) { add(r.place, el('span', '', t('Keeps one single chat'))); r.place.title = t('Its provider gives it one single chat, so it cannot be in a group chat. Talk to it in its own chat.'); }
-            else if (!on && was) add(r.place, icon('minus'), el('span', '', t(room ? 'Leaves this group' : 'Leaves this branch')));
+            else if (!on && was) add(r.place, icon('minus'), el('span', '', t(room ? 'Leaves this group' : 'Leaves this team')));
             else if (room && on) { r.place.className = 'vo-bw-place' + (was ? '' : ' is-join'); add(r.place, icon(was ? 'check' : 'plus'), el('span', '', t(was ? 'In this group' : 'Joins'))); }
             else if (on && !was && from) add(r.place, icon('swap'), el('span', '', t('Moves from {branch}', { branch: from.name })));
             else if (on && !was) add(r.place, icon('plus'), el('span', '', t('Joins')));
             else if (from) { var chip = el('span', '', from.name); if (from.id !== id) add(r.place, dot(O.colorOf(from)), chip); else add(r.place, icon('check'), el('span', '', t('Works here'))); }
-            else add(r.place, dot(''), el('span', '', t('No branch yet')));
+            else add(r.place, dot(''), el('span', '', t('No team yet')));
         }
         function groups() {
             var words = fold(query).split(/\s+/).filter(Boolean), out = new Map();
             people.forEach(function (p) {
-                var place = nameOf(p.branch), text = fold([p.name, p.provider.label, p.role, place || t('No branch yet')].join(' '));
+                var place = nameOf(p.branch), text = fold([p.name, p.provider.label, p.role, place || t('No team yet')].join(' '));
                 if (!words.every(function (w) { return text.indexOf(w) >= 0; })) return;
                 // (by where it was when the window opened: a row never jumps away under the pointer)
                 var mine = first.has(p.key), key = by === 'provider' ? p.provider.kind + '|' + p.provider.label : by === 'name' ? '' : mine ? ' here' : place ? p.branch : ' none';
-                if (!out.has(key)) out.set(key, { key: key, people: [], label: by === 'provider' ? p.provider.label : by === 'name' ? '' : mine ? t(room ? 'In this group' : 'In this branch') : place || t('No branch yet'),
+                if (!out.has(key)) out.set(key, { key: key, people: [], label: by === 'provider' ? p.provider.label : by === 'name' ? '' : mine ? t(room ? 'In this group' : 'On this team') : place || t('No team yet'),
                     order: by === 'branch' ? mine ? 0 : place ? 2 : 1 : 0, provider: by === 'provider' ? p.provider : null, color: by === 'branch' && place ? O.colorOf(list.find(function (b) { return b.id === p.branch; })) : '' });
                 out.get(key).people.push(p);
             });
@@ -186,10 +186,10 @@
         }
 
         // ---- what will happen, and doing it
-        var foot = el('div', 'vo-window-foot vo-bw-foot'), sum = el('p', 'vo-bw-sum'), save = button(t(was ? 'Save' : room ? 'Create group chat' : 'Create branch'), 'vo-btn--primary', store);
+        var foot = el('div', 'vo-window-foot vo-bw-foot'), sum = el('p', 'vo-bw-sum'), save = button(t(was ? 'Save' : room ? 'Create group chat' : 'Create team'), 'vo-btn--primary', store);
         var undo = button(t(inline ? 'Discard' : 'Cancel'), 'vo-btn--secondary', inline ? function () { inline.again(null); } : leave);
         sum.setAttribute('aria-live', 'polite');
-        add(foot, branch ? button(t('Delete branch'), 'vo-btn--ghost vo-bw-delete', function () { asking = true; remove(id).then(function (gone) { asking = false; if (gone && !inline) close(); }); }, 'trash') : null, sum, undo, save);
+        add(foot, branch ? button(t('Delete team'), 'vo-btn--ghost vo-bw-delete', function () { asking = true; remove(id).then(function (gone) { asking = false; if (gone && !inline) close(); }); }, 'trash') : null, sum, undo, save);
         function changed() {
             return ['name', 'emoji', 'color'].some(function (k) { return now[k].trim().toLowerCase() !== start[k].toLowerCase() || (k === 'name' && now[k].trim() !== start[k]); }) || picked.size !== first.size || Array.from(picked).some(function (k) { return !first.has(k); });
         }
@@ -197,13 +197,13 @@
             var joins = 0, moves = 0, leaves = 0, bits = [];
             people.forEach(function (p) { var on = picked.has(p.key), was = first.has(p.key); if (on && !was) { if (!room && nameOf(p.branch)) moves++; else joins++; } else if (!on && was) leaves++; });
             if (joins) bits.push(count(joins, '{n} joins', '{n} join'));
-            if (moves) bits.push(count(moves, '{n} moves here from another branch', '{n} move here from other branches'));
+            if (moves) bits.push(count(moves, '{n} moves here from another team', '{n} move here from other teams'));
             if (leaves) bits.push(count(leaves, '{n} leaves', '{n} leave'));
             say(sum, bits.join(', '));
             sum.classList.toggle('is-move', moves > 0);
             var many = agentsOf(picked.size);
             say(howMany, many); say(signCount, many);
-            say(signName, now.name.trim() || t(room ? 'New group chat' : 'New branch')); say(signEmoji, now.emoji || (room ? ROOM_EMOJI : EMOJI[0]));
+            say(signName, now.name.trim() || t(room ? 'New group chat' : 'New team')); say(signEmoji, now.emoji || (room ? ROOM_EMOJI : EMOJI[0]));
             sign.style.setProperty('--vo-bw-color', now.color);
             emojis.querySelectorAll('.vo-bw-emoji').forEach(function (b) { b.setAttribute('aria-pressed', String(b.textContent === now.emoji)); });
             emoji.classList.toggle('is-on', !!emoji.value && !known(now.emoji));
@@ -217,7 +217,7 @@
         function store() {
             var value = now.name.trim(), twin = room ? room.others.some(function (n) { return fold(n) === fold(value); }) : list.some(function (b) { return b.id !== id && fold(b.name) === fold(value); });
             if (!value || twin) {
-                refuse(t(room ? value ? 'You have a group with this name already.' : 'Give the group a name.' : value ? 'There is a branch with this name already.' : 'Give the branch a name.'), name);
+                refuse(t(room ? value ? 'You have a group with this name already.' : 'Give the group a name.' : value ? 'There is a team with this name already.' : 'Give the team a name.'), name);
                 return;
             }
             if (room) {
@@ -232,8 +232,8 @@
             var saving = Promise.resolve(O.save(id, { name: value, emoji: now.emoji || EMOJI[0], color: now.color, people: stay }));
             if (inline) inline.again(null);
             saving.then(function (ok) {
-                if (ok === false) root._voNotify(t('The branch is not saved on the server yet. The office tries again by itself.'), 'warning');
-                else root._voNotify(branch ? t('Saved: {name}', { name: value }) : t('New branch: {name}', { name: value }) + (many ? ' (' + agentsOf(many) + ')' : ''), 'success');
+                if (ok === false) root._voNotify(t('The team is not saved on the server yet. The office tries again by itself.'), 'warning');
+                else root._voNotify(branch ? t('Saved: {name}', { name: value }) : t('New team: {name}', { name: value }) + (many ? ' (' + agentsOf(many) + ')' : ''), 'success');
             });
         }
         function close() {
@@ -248,7 +248,7 @@
             if (!changed()) { close(); return Promise.resolve(true); }
             if (asking) return Promise.resolve(false);
             asking = true;
-            return root._voConfirm({ title: t(was ? 'Discard your changes?' : room ? 'Discard this group chat?' : 'Discard this branch?'), body: t('Nothing was saved yet.'), okLabel: t('Discard'), danger: true }).then(function (yes) { asking = false; if (yes) close(); return yes; });
+            return root._voConfirm({ title: t(was ? 'Discard your changes?' : room ? 'Discard this group chat?' : 'Discard this team?'), body: t('Nothing was saved yet.'), okLabel: t('Discard'), danger: true }).then(function (yes) { asking = false; if (yes) close(); return yes; });
         }
         function keys(ev) {
             if (asking || !win.isConnected) return;       // (a question stands on top: the keys are its own)
@@ -319,7 +319,7 @@
         var O = office(), branch = O.list().find(function (b) { return b.id === id; });
         if (!branch) return Promise.resolve(false);
         var n = O.people().filter(function (p) { return p.branch === id; }).length;
-        return root._voConfirm({ title: t('Delete branch "{name}"?', { name: branch.name }), body: (!n ? t('Nobody works there.') : count(n, 'Its agent stays in the office, without a branch.', 'Its {n} agents stay in the office, without a branch.')) + ' ' + t('Its group chats are deleted for good.'), okLabel: t('Delete branch'), danger: true }).then(function (yes) {
+        return root._voConfirm({ title: t('Delete team "{name}"?', { name: branch.name }), body: (!n ? t('Nobody works there.') : count(n, 'Its agent stays in the office, without a team.', 'Its {n} agents stay in the office, without a team.')) + ' ' + t('Its group chats are deleted for good.'), okLabel: t('Delete team'), danger: true }).then(function (yes) {
             if (yes) Promise.resolve(O.remove(id)).then(function (ok) { if (ok !== false) forgetChats(id, 4); });
             return yes;
         });
@@ -343,7 +343,7 @@
         var doors = document.getElementById('vo-bc-company');
         if (doors && doors.hidden === !!company()) doors.hidden = !company();
         var O = office(), known = new Map(O.people().map(function (p) { return [p.id, p]; })), list = O.list();
-        var parts = list.map(function (b) { return { id: b.id, name: b.name, emoji: b.emoji || '🏢', color: O.colorOf(b) }; }).concat([{ id: O.none, name: t('No branch yet'), emoji: '', color: '' }]);
+        var parts = list.map(function (b) { return { id: b.id, name: b.name, emoji: b.emoji || '🏢', color: O.colorOf(b) }; }).concat([{ id: O.none, name: t('No team yet'), emoji: '', color: '' }]);
         parts.forEach(function (part) {
             part.people = (byBranch[part.id] || []).filter(function (e) { return known.has(e.agent.id); }).map(function (e) { var p = known.get(e.agent.id); return { key: p.key, id: p.id, name: p.name, emoji: p.emoji, provider: p.provider, state: p.offline ? 'offline' : e.displayState }; })
                 .sort(function (a, b) { return compare(a.name, b.name) || compare(a.provider.label, b.provider.label); });
@@ -361,7 +361,7 @@
             rows.id = 'vo-bc-' + part.id; toggle.type = 'button'; toggle.setAttribute('aria-controls', rows.id);
             add(toggle, icon('chev'), el('span', 'vo-bc-tile'), add(el('span', 'vo-bc-words'), name, el('span', 'vo-bc-sub')));
             toggle.addEventListener('click', function () { if (closed.has(part.id)) closed.delete(part.id); else closed.add(part.id); try { localStorage.setItem(CLOSED, JSON.stringify(Array.from(closed))); } catch (e) { /* not kept */ } card(host, byBranch); });
-            add(top, toggle, part.id === O.none ? null : iconButton('edit', t('Edit branch'), function () { edit(part.id); }));
+            add(top, toggle, part.id === O.none ? null : iconButton('edit', t('Edit team'), function () { edit(part.id); }));
             var choose = el('button', 'vo-link', t('Choose agents')); choose.type = 'button'; choose.addEventListener('click', function () { edit(part.id); });
             add(empty, el('span', '', t('Nobody works here yet.')), choose);
             return add(node, top, rows, empty);
@@ -370,7 +370,7 @@
             node.classList.toggle('is-none', part.id === O.none); node.dataset.branchId = part.id;
             if (part.color) node.style.setProperty('--vo-bw-color', part.color); else node.style.removeProperty('--vo-bw-color');
             toggle.setAttribute('aria-expanded', String(!shut));
-            if (part.emoji) say(toggle.children[1], part.emoji); else if (!toggle.children[1].firstChild) toggle.children[1].appendChild(icon('branch'));
+            if (part.emoji) say(toggle.children[1], part.emoji); else if (!toggle.children[1].firstChild) toggle.children[1].appendChild(icon('teams'));
             say(words.firstChild, part.name);
             say(words.lastChild, agentsOf(n) + (part.working ? ', ' + t('{n} working', { n: part.working }) : ''));
             rows.hidden = shut || !n; node.children[2].hidden = shut || !!n;
@@ -388,12 +388,12 @@
                 var b = li.firstChild, pick = li.lastChild.lastChild, label = p.provider.label;
                 b.children[0].dataset.state = p.state; say(b.children[1], p.emoji || '🤖'); say(b.children[2].firstChild, p.name); say(b.children[3], t(p.state)); b.title = p.name + ' · ' + label + ' · ' + t(p.state);
                 if (b.__from !== label + p.provider.logo) { b.__from = label + p.provider.logo; b.children[2].lastChild.replaceChildren(provider(p.provider)); }
-                pick.setAttribute('aria-label', t('Branch of {name}', { name: p.name })); pick.title = t(part.id === O.none ? 'Put into a branch' : 'Move to another branch');
+                pick.setAttribute('aria-label', t('Team of {name}', { name: p.name })); pick.title = t(part.id === O.none ? 'Put into a team' : 'Move to another team');
                 li.classList.toggle('is-loose', part.id === O.none);
                 var want = JSON.stringify([language(), places]);
                 if (pick.__places !== want) {
                     pick.__places = want; pick.replaceChildren();
-                    [[O.none, t('No branch')]].concat(places).forEach(function (o) { var opt = el('option', '', o[1]); opt.value = o[0]; pick.appendChild(opt); });
+                    [[O.none, t('No team')]].concat(places).forEach(function (o) { var opt = el('option', '', o[1]); opt.value = o[0]; pick.appendChild(opt); });
                 }
                 pick.value = part.id;
             });

@@ -5,6 +5,7 @@ import { LinkChat } from './chat.js';
 import { valid, str } from './translate.js';
 import { fail } from './http.js';
 import { menuCall } from './menu.js';
+import { defaultsOps } from '../defaults.js';
 
 const manifest = BUILTIN_MANIFESTS.find(m => m.id === KIND);
 const defaults = Object.fromEntries(manifest.fields.filter(f => f.default !== undefined).map(f => [f.key, f.default]));
@@ -78,4 +79,5 @@ const adapter = {
 for (const op of ['run', 'stop', 'approve', 'answer', 'history', 'models', 'sessions', 'patchSession', 'deleteSession', 'archive', 'watch', 'unwatch', 'media']) {
   adapter[op] = async p => (await linkFor(p).ready()).chat[op](p);
 }
+for (const [op, fn] of Object.entries(defaultsOps(KIND))) adapter[op] = async p => fn(await linkFor(p).ready(), p);
 export default adapter;

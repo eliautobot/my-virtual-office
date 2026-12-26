@@ -98,7 +98,7 @@ class FlowTest(AgentsCase):
         self.service.post(self.me, "dee", "Hi again")
         self.settle()
         first, second = self.provider.notes("dee")
-        self.assertIn("Eve said to the branch: The kiln is broken.", first)
+        self.assertIn("Eve said to the team: The kiln is broken.", first)
         self.assertNotIn("kiln", second)
         self.assertEqual(self.provider.notes("eve"), [])                    # (ordinary branch talk wakes nobody)
 

@@ -467,3 +467,23 @@ Before enabling a provider:
    meetings, and agent-to-agent communication when declared.
 9. Confirm authentication failures are concise and actionable.
 10. Delete the test agent and verify native cleanup.
+
+## An agent's default model and thinking level
+
+Agent Studio > **Brain** shows both side by side for every kind of agent. `GET /api/providers/agent-defaults?agent=<id>` reads them, `POST
+/api/providers/agent-defaults` `{ agent, model, effort, revision, confirm }` saves them (`null`: the provider's own; a changed `revision` is
+refused with 409; `{ confirm: "question" }` comes back when the provider wants a second yes). Only a manager of the agent and its connection
+may, with the password entered lately, as for every change of a provider.
+
+- **The provider keeps it** where it has such a setting (`server/providers/defaults.js`, one read and one save each): OpenClaw
+  (`agents.update` and `agents.entries.<id>.thinkingDefault`), Hermes (`model.default`, `agent.reasoning_effort` and an exception in
+  `agent.reasoning_overrides` that is in the way), MausBot (`modelSelection`), Letta (what the `model_settings` of the agent's model declare),
+  Paperclip (`adapterConfig`: `modelReasoningEffort`, `effort` or `variant`, by the runner), nanobot (the level, a part of the model preset).
+- **The office keeps it** for the others (`server/agent-defaults.js`, the agent's record): Codex, Claude Code, OpenCode, Antigravity, Agent
+  Zero with its extension (a preset, which holds the level), nanobot's preset, and the level of an OpenClaw whose settings have no place for
+  it. Every new chat starts with it, whoever begins it (a person, a group chat, a job), and has it from then on. A model the person chose
+  counts more; a model or level that the provider no longer offers is left out, and Brain says so.
+
+A new kind of provider: give its models an `effort` list (`[{ id, label }]`) in the adapter's `models` call and the office keeps the default.
+If the provider has a setting of its own, add it to `defaults.js` and to `NATIVE_KINDS`. `tests/test_pl_agent_defaults.mjs` fails while nobody
+decided.

@@ -26,8 +26,8 @@ PREFIX = "/api/org/"
 BODY_MAX = 256 * 1024
 DRAIN_MAX = 4 * 1024 * 1024
 CHUNK = 256 * 1024
-FORBIDDEN = "Only the office owner can change the company (sign in on the office page)."
-SIGN_IN = "Sign in on the office page to see the company."
+FORBIDDEN = "Only the office owner can change the teams (sign in on the office page)."
+SIGN_IN = "Sign in on the office page to see the teams."
 _TOOL = re.compile(r"^[a-z_]{1,40}$")
 _NUMBER = re.compile(r"^\d{1,16}$")
 _KEY_HEADERS = ("X-Virtual-Office-Token", "X-My-Virtual-Office-Token")
@@ -275,6 +275,11 @@ def _pause(space, actor, handler):
     return space.service.pause(actor, body.get("paused"), body.get("stop_running", False))
 
 
+def _limits(space, actor, handler):
+    body = _body(handler, ("branch", "off", "accepted"))
+    return {"settings": space.service.turn_limits(actor, body.get("branch"), body.get("off"), body.get("accepted", False))}
+
+
 def _resend(space, actor, handler, agent):
     _body(handler, ())
     return space.service.invite(actor, [agent], resend=True)
@@ -352,6 +357,7 @@ _POSTS = {
     ("invites", "*", "resend"): _resend,
     ("pause",): _pause,
     ("settings",): lambda space, actor, handler: {"settings": space.service.set_settings(actor, _body(handler))},
+    ("limits",): _limits,
     ("deliveries", "*", "resolve"): lambda space, actor, handler, ident: {"delivery": space.service.resolve_delivery(
         actor, ident, _body(handler, ("action",)).get("action"))},
     ("practice",): _practice,
@@ -407,7 +413,7 @@ def _agent_route(handler, method, parts, query):
         handler._send_json(OrgError(405, "method_not_allowed", "Use POST.").payload(), 405, headers={"Allow": "POST"})
         return
     if _q(query, "space") not in (None, "real"):
-        raise OrgError(400, "invalid", "Agents work in the real company only.", field="space")
+        raise OrgError(400, "invalid", "Agents work in the real teams only.", field="space")
     is_mcp = parts == ["mcp"]
     actor = model.agent_actor(_agent_actor(handler), "mcp" if is_mcp else "http")
     if not is_mcp and (len(parts) != 2 or not _TOOL.match(parts[1])):
@@ -441,7 +447,7 @@ def _human_route(handler, method, parts, query):
     if callee is None and special not in ({("state",), ("stream",), ("files", "*")} if reads else {("files",)} if method == "POST" else ()):
         known = special in _SPECIAL or any(_match(other, parts)[0] for other in (_GETS, _POSTS, _DELETES))
         raise OrgError(405, "method_not_allowed", "This address does not take that method.") if known else \
-            OrgError(404, "not_found", "There is no such address in the organization layer.")
+            OrgError(404, "not_found", "There is no such address in Teams.")
     standing = _standing(handler)
     if not reads and not standing["can_manage"]:
         raise OrgError(403, "forbidden", FORBIDDEN)

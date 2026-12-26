@@ -120,7 +120,7 @@ try {
         // the menu of a job: Escape closes only the menu
         await page.focus('.vo-org-job summary'); await page.keyboard.press('Enter'); await page.waitForSelector('.vo-org-more-list button:visible'); await page.keyboard.press('Tab'); await page.keyboard.press('Escape');
         assert.ok(await page.isVisible('.vo-org-window')); assert.equal((await focus()).tag, 'SUMMARY');
-        await page.keyboard.press('Escape'); assert.ok(!(await page.evaluate(() => VOOrg.isOpen))); assert.match((await focus()).text, /^Company/, 'back on the button that opened it');
+        await page.keyboard.press('Escape'); assert.ok(!(await page.evaluate(() => VOOrg.isOpen))); assert.match((await focus()).text, /^Teams/, 'back on the button that opened it');
         await page.evaluate(() => document.activeElement.blur()); await page.keyboard.press('o'); await page.waitForFunction(() => VOOrg.isOpen); await page.keyboard.press('o'); assert.ok(!(await page.evaluate(() => VOOrg.isOpen)));
         await page.focus('#vo-find-agent'); await page.keyboard.type('o'); assert.ok(!(await page.evaluate(() => VOOrg.isOpen)), 'an o in a text is an o');
         assert.deepEqual(errors, []);
@@ -130,7 +130,7 @@ try {
         const cdp = await context.newCDPSession(page); let named = 0;
         for (const [name, route] of ROUTES) {
             await openCompany(page, route);
-            const { nodes } = await cdp.send('Accessibility.getFullAXTree'), byId = new Map(nodes.map(n => [n.nodeId, n])), inside = n => { for (let p = n; p; p = byId.get(p.parentId)) if (p.role?.value === 'dialog' && /^company$/i.test(p.name?.value)) return true; return false; };
+            const { nodes } = await cdp.send('Accessibility.getFullAXTree'), byId = new Map(nodes.map(n => [n.nodeId, n])), inside = n => { for (let p = n; p; p = byId.get(p.parentId)) if (p.role?.value === 'dialog' && /^teams$/i.test(p.name?.value)) return true; return false; };
             const mine = nodes.filter(n => !n.ignored && inside(n)), roles = new Set(mine.map(n => n.role.value));
             for (const n of mine.filter(x => ['button', 'link', 'textbox', 'searchbox', 'combobox', 'checkbox', 'radio', 'tab', 'slider', 'spinbutton', 'tablist', 'log', 'listbox'].includes(x.role.value))) { assert.ok(n.name?.value?.trim(), name + ': no name for a ' + n.role.value + ' ' + JSON.stringify(n.properties?.slice(0, 3))); named += 1; }
             assert.ok(roles.has('tab') && roles.has('tabpanel') && roles.has('heading'), name + ' ' + [...roles]);

@@ -547,7 +547,7 @@ class HostileWordsTest(ToolsCase):
     def test_a_request_id_belongs_to_the_agent_that_used_it(self):
         self.box.http(self.co.agent("ada"), "remember", {"kind": "fact", "text": "of eng only", "requestId": "1"})
         mine = self.box.http(self.co.agent("dee"), "remember", {"kind": "fact", "text": "of art", "requestId": "1"})
-        self.assertEqual(mine["branch"], "art")
+        self.assertEqual(mine["team"], "art")
 
     def test_a_full_disk_refuses_the_change_and_keeps_the_record(self):
         conn = self.co.store._writer

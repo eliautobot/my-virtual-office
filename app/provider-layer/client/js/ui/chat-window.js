@@ -1472,7 +1472,7 @@ export function create(a, mgr, o = {}) {
     const who = auth.account?.id ?? 'local', preference = {agents:'vo.chat.agent-sort.' + who, groups:'vo.chat.group-sort.' + who};
     const orders = {agents:modes, groups:['branch', 'name']}, order = {agents:sortMode(store.get(preference.agents, 'branch')), groups:store.get(preference.groups, 'branch') === 'name' ? 'name' : 'branch'};
     let tab = groups.on() && (W.group || !list.length) ? 'groups' : 'agents', mode = order.agents;
-    const labels = {branch:'Branch', name:'Name', provider:'Provider'};
+    const labels = {branch:'Team', name:'Name', provider:'Provider'};
     const html = `<div class="cw-directory-tools">
       ${groups.on() ? '<div class="cw-directory-tabs" role="tablist" aria-label="' + trHtml('Whom to chat with') + '">' + [['agents', 'robot', 'Agents'], ['groups', 'users', 'Group chats']].map(([id, ico, text]) => '<button type="button" role="tab" data-tab="' + id + '">' + icon(ico) + '<span>' + trHtml(text) + '</span><small></small></button>').join('') + '</div>' : ''}
       ${list.length > 7 || groups.list().length > 7 ? '<div class="cw-directory-search"><input type="search" autocomplete="off" spellcheck="false"><small aria-live="polite"></small></div>' : ''}
@@ -1501,10 +1501,10 @@ export function create(a, mgr, o = {}) {
       const { all, found, searching } = chatsOf(query);
       const row = g => {
         const on = W.group?.key === g.key, name = esc(g.name);
-        return '<div class="cw-pi-row"><button type="button" class="cw-pi' + (on ? ' on' : '') + '" data-group="' + esc(g.key) + '"' + (on ? ' aria-current="true"' : '') + '><span class="cw-directory-avatar" aria-hidden="true">' + groupFace(g) + '</span><span class="cw-pi-l" data-noicon>' + name + '</span><span class="cw-pi-s"><span>' + trHtml(g.kind === 'branch' ? 'Branch' : 'Your group') + '</span> · <span data-noicon>' + esc(groupLine(g)) + '</span></span>' + (on ? '<span class="cw-pi-ok" aria-hidden="true">✓</span>' : '') + '</button>'
+        return '<div class="cw-pi-row"><button type="button" class="cw-pi' + (on ? ' on' : '') + '" data-group="' + esc(g.key) + '"' + (on ? ' aria-current="true"' : '') + '><span class="cw-directory-avatar" aria-hidden="true">' + groupFace(g) + '</span><span class="cw-pi-l" data-noicon>' + name + '</span><span class="cw-pi-s"><span>' + trHtml(g.kind === 'branch' ? 'Team' : 'Your group') + '</span> · <span data-noicon>' + esc(groupLine(g)) + '</span></span>' + (on ? '<span class="cw-pi-ok" aria-hidden="true">✓</span>' : '') + '</button>'
           + '<button type="button" class="cw-pi-new" data-newgroup="' + esc(g.key) + '" title="' + trHtml(more ? 'Open in a new window' : 'Four chat windows are open: close one first') + '" aria-label="' + trHtml('Open {name} in a new window', { name }) + '"' + (more ? '' : ' disabled') + '>' + icon('newwin') + '</button></div>';
       };
-      const parts = order.groups === 'name' ? [['', found]] : [['Branches', found.filter(g => g.kind === 'branch')], ['Your groups', found.filter(g => g.kind !== 'branch')]].filter(p => p[1].length);
+      const parts = order.groups === 'name' ? [['', found]] : [['Teams', found.filter(g => g.kind === 'branch')], ['Your groups', found.filter(g => g.kind !== 'branch')]].filter(p => p[1].length);
       const create = groups.can() && !searching ? '<button type="button" class="cw-pi cg-pick-new" data-create="1"><span class="cw-directory-avatar" aria-hidden="true"><span class="cg-tile is-plus">' + icon('plus') + '</span></span><span class="cw-pi-l" data-i18n>Create group chat</span><span class="cw-pi-s" data-i18n>Put any agents together</span></button>' : '';
       return create + parts.map(([label, rows]) => label ? '<section role="group" aria-label="' + trHtml(label) + '"><div class="cw-directory-heading"><strong>' + trHtml(label) + '</strong><span>' + rows.length + '</span></div>' + rows.map(row).join('') + '</section>' : rows.map(row).join('')).join('')
         + (!found.length && (searching || !create) ? empty(all.length && searching ? 'No matching group chats' : 'No group chats yet', 'agents', pickerGroups(rows, 'name', query).reduce((n, g) => n + g.rows.length, 0), searching) : '');
@@ -1532,7 +1532,7 @@ export function create(a, mgr, o = {}) {
         if (!search) return;
         search.placeholder = here ? 'Search agents' : 'Search group chats';
         search.setAttribute('aria-label', here ? 'Find an agent' : 'Find a group chat');
-        search.title = here ? 'Search by name, branch or provider' : 'Search by name or by who is in it';
+        search.title = here ? 'Search by name, team or provider' : 'Search by name or by who is in it';
         p.querySelector('.cw-directory-search small').textContent = here ? found + ' / ' + rows.length : chats.found.length + ' / ' + chats.all.length;
       };
       const draw = () => {
@@ -1901,7 +1901,8 @@ export function create(a, mgr, o = {}) {
       return [['', 'Default', 'Hermes\' own setting'], ...hl.map(x => [x.id, x.label || cap1(x.id), x.id === 'none' ? 'Thinking off' : ''])];
     }
     if (!mm || !Array.isArray(mm.effort) || !mm.effort.length) return W.can?.kind === 'openclaw' ? [] : EFFORT;
-    return [['', 'Default', mm.effortDefault ? tr('The model\'s own: {level}', { level: mm.effortDefault }) : 'The model\'s own'], ...mm.effort.map(x => [x.id, cap1(x.label || x.id), x.description || (x.id === 'off' ? 'Answers at once' : '')])];
+    // (effortFrom 'agent': the default the office keeps for this agent, which a new chat starts with)
+    return [['', 'Default', mm.effortDefault ? tr(mm.effortFrom === 'agent' ? 'The agent\'s default: {level}' : 'The model\'s own: {level}', { level: mm.effortDefault }) : 'The model\'s own'], ...mm.effort.map(x => [x.id, cap1(x.label || x.id), x.description || (x.id === 'off' ? 'Answers at once' : '')])];
   }
   function effortMenu(anchor) {
     const list = efforts(), cur = checkedEffort(curEffort() || W.prov?.effort || '', list);

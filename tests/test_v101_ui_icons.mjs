@@ -67,11 +67,11 @@ try {
         const add = document.querySelector('.agent-add-btn');
         const un = document.querySelector('.vo-bc.is-none .vo-bc-head');
         return { addText: add && add.textContent.trim(), addIcon: !!(add && add.querySelector('use[href="#i-plus"]')),
-            unText: un ? un.textContent.trim() : null, unIcon: un ? !!un.querySelector('use[href="#i-branch"]') : null };
+            unText: un ? un.textContent.trim() : null, unIcon: un ? !!un.querySelector('use[href="#i-teams"]') : null };
     });
     assert.equal(s.addText, 'New Agent'); assert.ok(s.addIcon);
     if (s.unText !== null) { assert.ok(!EMOJI.test(s.unText), s.unText); assert.ok(s.unIcon); }
-    r.pass('Studio: New Agent shows a pixel plus' + (s.unText !== null ? '; the group without a branch a pixel branch icon' : ''));
+    r.pass('Studio: New Agent shows a pixel plus' + (s.unText !== null ? '; the group without a team a team icon' : ''));
     assert.deepEqual(errors, []);
     await context.close();
 } finally {

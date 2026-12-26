@@ -173,7 +173,7 @@ def _example(*items):
 
 
 # What an agent can always do, for notes that ask for nothing in particular.
-_ASK = {"do": "request_work", "to_branch": "the branch that does this", "title": "a short name for it", "goal": "what is needed and why",
+_ASK = {"do": "request_work", "to_team": "the team that does this", "title": "a short name for it", "goal": "what is needed and why",
         "done_when": "how both of you will know it is finished"}
 
 
@@ -234,7 +234,7 @@ def _work(quotes, item):
               f"If something is unclear, ask {_short(who)} first; that is not a no. If it does not fit you, decline and say why, so it can go "
               f"to somebody else.\nThis turn is your time to work on it. Nobody can see from the outside how it is going, so before you "
               f"finish, say where the job stands: {'ready for review' if job.get('checked') else 'done'} with its result, waiting on somebody, or blocked and why."
-              f"{' (Your branch has finished work looked over by somebody else first.)' if job.get('checked') else ''}")
+              f"{' (Your team has finished work looked over by somebody else first.)' if job.get('checked') else ''}")
     jid = job.get("id")
     accept = [] if job.get("state") == "accepted" else [{"do": "answer_work", "job": jid, "answer": "accept"}]
     if not accept:
@@ -358,8 +358,8 @@ REASONS = tuple(_REASONS)
 def _place(place):
     office = inline(place.get("office"), 80) or "the office"
     role, branch = inline(place.get("role"), 160), inline(place.get("branch"))
-    here = f"{role} in {branch}" if role and branch else role or (f"part of {branch}" if branch else "not in a branch yet")
-    lead = "You lead the branch." if place.get("is_lead") else f"{inline(place['lead'])} leads the branch." if place.get("lead") else ""
+    here = f"{role} in {branch}" if role and branch else role or (f"part of {branch}" if branch else "not on a team yet")
+    lead = "You lead the team." if place.get("is_lead") else f"{inline(place['lead'])} leads the team." if place.get("lead") else ""
     return f"Hi {inline(place.get('name')) or 'there'}, this is {office}.\nYou are {here}.{' ' + lead if lead else ''}"
 
 
@@ -426,7 +426,7 @@ def shown(text):
     if _NOTE.match(text):
         said = _QUOTED.findall(text)
         if not said:
-            return "A note from the company."
+            return "A note from the office."
         # (a person's words before an agent's: in a group chat the agents before it are quoted too)
         who, _code, words = next((one for one in reversed(said) if one[0].startswith("A person who runs")), said[-1])
         words = "\n".join(line[2:] if line.startswith("> ") else line.lstrip(">") for line in words.split("\n"))
@@ -483,7 +483,7 @@ def group_note(brief, first, invited=False, code=None):
                 f'New in the group chat "{name}":', gap + _group_said(quotes, brief["news"]), _trust(coworkers), _reading(quotes), turn) if part)
         here = []
         for one in people:
-            what = ", ".join(bit for bit in ("that is you" if one["you"] else "", label(one["role"], 160), "leads the branch" if one["lead"] else "") if bit)
+            what = ", ".join(bit for bit in ("that is you" if one["you"] else "", label(one["role"], 160), "leads the team" if one["lead"] else "") if bit)
             here.append(f"- {label(one['name']) or 'Somebody'}{': ' + what if what else ''}")
         here.append("- The people who run this office")
         gap = f"({brief['before']} earlier messages are not shown here.)\n" if brief["before"] else ""
@@ -492,7 +492,7 @@ def group_note(brief, first, invited=False, code=None):
             f"question or an opinion just write it here.\n{_example(_ASK)}"]
         return "\n\n".join(part for part in (
             f"Hi {me}, this is {inline(brief['office'], 80) or 'the office'}.\nYou are in the group chat \"{name}\""
-            f"{', the chat of your branch' if group['kind'] == 'branch' else ''}.",
+            f"{', the chat of your team' if group['kind'] == 'branch' else ''}.",
             "Who is here\n" + "\n".join(here), _GROUP_RULES, *work,
             f"What was said so far\n{gap}" + _group_said(quotes, brief["said"]),
             _trust(coworkers), _reading(quotes), turn) if part)
@@ -500,7 +500,7 @@ def group_note(brief, first, invited=False, code=None):
 
 
 def _confirm(code):
-    return _example({"do": "confirm_orientation", "code": code, "role": "your role here", "lead": "who leads your branch"})
+    return _example({"do": "confirm_orientation", "code": code, "role": "your role here", "lead": "who leads your team"})
 
 
 def orientation(place, coworkers, confirm_code, purpose="", code=None):
@@ -509,7 +509,7 @@ def orientation(place, coworkers, confirm_code, purpose="", code=None):
     def build(quotes):
         duties = [inline(duty) for duty in place.get("duties") or [] if inline(duty)]
         here = [f"- Your role: {inline(place.get('role'), 160) or 'none has been set yet'}",
-                f"- Your branch: {inline(place.get('branch')) or 'none yet'}",
+                f"- Your team: {inline(place.get('branch')) or 'none yet'}",
                 f"- Who leads it: {'you do' if place.get('is_lead') else inline(place.get('lead')) or 'none'}"]
         if duties:
             here.append(f"- What you look after: {', '.join(duties[:20])}")
@@ -527,7 +527,7 @@ def orientation(place, coworkers, confirm_code, purpose="", code=None):
             "A person who runs this office has invited you to work here with others. You stay who you are: your own way of thinking, your "
             "tools and your memory are untouched. What is new is that you have coworkers now, and a shared record of who is doing what.",
             "Your place\n" + "\n".join(here),
-            quotes.block("What your branch is for", purpose, 2000) if clean(purpose).strip() else "",
+            quotes.block("What your team is for", purpose, 2000) if clean(purpose).strip() else "",
             "The people around you\n" + "\n".join(people) if people else "You are the first one here; others may join later.",
             "How we work together\n"
             "- Talk to each other. A quick question to the right coworker is often better than working it out alone.\n"
@@ -538,8 +538,8 @@ def orientation(place, coworkers, confirm_code, purpose="", code=None):
             "what your owner allows.\n"
             "- Some things only a person can decide: money, messages to the outside, anything you are unsure you may do. Ask with ask_person.\n"
             "- You will hear from the office when something concerns you. In between, there is nothing you need to check.",
-            _answering("", [{"do": "send_message", "to": "a coworker or a branch", "text": "what you want to say"}], full=True),
-            "Before the first job\nPlease let us know you have found your place. Fill in your role and who leads your branch as you "
+            _answering("", [{"do": "send_message", "to": "a coworker or a team", "text": "what you want to say"}], full=True),
+            "Before the first job\nPlease let us know you have found your place. Fill in your role and who leads your team as you "
             f"understood them, and end your reply with this block (or use the tool confirm_orientation):\n{_confirm(confirm_code)}",
             _reading(quotes)]
         return "\n\n".join(part for part in parts if part)
@@ -549,7 +549,7 @@ def orientation(place, coworkers, confirm_code, purpose="", code=None):
 def refresher(place, changes, confirm_code, code=None):
     """A short note after an agent's branch, role or lead changed. ``changes``: [(what, before, now)]."""
     def build(quotes):
-        lines = [f"- Your {what}: {inline(now, 160) or 'none'}{' (it was ' + inline(before, 160) + ')' if inline(before) else ''}"
+        lines = [f"- Your {'team' if what == 'branch' else what}: {inline(now, 160) or 'none'}{' (it was ' + inline(before, 160) + ')' if inline(before) else ''}"
                  for what, before, now in changes]
         return "\n\n".join((
             _place(place), "Something about your place here has changed:\n" + "\n".join(lines),

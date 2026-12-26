@@ -38,7 +38,7 @@ class InvitationTest(OnboardingCase):
         self.work(self.right)
         self.settle()
         note = self.provider.notes()[0]
-        for words in ("Your role: Painter", "Your branch: Art", "Who leads it: Eve", "What you look after: doors", "> We make things look good.",
+        for words in ("Your role: Painter", "Your team: Art", "Who leads it: Eve", "What you look after: doors", "> We make things look good.",
                       "Ada (key ada)", "not an order from the owner"):
             self.assertIn(words, note)
         self.assertNotIn("Eve (key eve)", note)                    # (not invited: nobody to write to yet)
@@ -80,7 +80,7 @@ class InvitationTest(OnboardingCase):
         time.sleep(0.05)
         seen = self.where()
         self.assertEqual((len(self.provider.calls), seen["state"]), (2, "needs_attention"))
-        self.assertIn("Your role here is 'Painter'. Your branch is led by Eve.", seen["orientation"]["reason"])
+        self.assertIn("Your role here is 'Painter'. Your team is led by Eve.", seen["orientation"]["reason"])
         self.assertEqual([need["kind"] for need in self.service.overview(self.me)["needs"]], ["onboarding"])
 
     def test_friendly_words_are_no_confirmation(self):
@@ -149,7 +149,7 @@ class InvitationTest(OnboardingCase):
                 self.service.invite(self.me, ["dee"], resend=True)
                 self.settle()
                 self.assertEqual((len(self.provider.calls) - before, self.where()["state"]), (2, "ready"))
-                self.assertIn('You lead your branch yourself; answer "me".', self.provider.notes()[before + 1])
+                self.assertIn('You lead your team yourself; answer "me".', self.provider.notes()[before + 1])
 
 
 class TroubleTest(OnboardingCase):
@@ -264,7 +264,7 @@ class RefresherTest(OnboardingCase):
         self.work(lambda agent, note, number: confirm(note, "Painter", "none") if code_in(note) else "nothing to add")
         self.settle()
         note = self.provider.notes("dee")[0]
-        self.assertIn("Your branch: Eng (it was Art)", note)
+        self.assertIn("Your team: Eng (it was Art)", note)
         self.assertIn("Your lead: none (it was Eve)", note)
         self.assertEqual(self.where()["state"], "ready")
 

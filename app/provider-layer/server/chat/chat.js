@@ -587,6 +587,10 @@ export class Chat {
         ...(recent.some(m => m.role === 'system' && m.status === 'mode') ? { switched: true } : {}),
         history: recent.filter(m => m.role !== 'system').map(m => ({ id: m.id, role: m.role, text: m.text,
           files: (m.meta?.attachments || []).map(f => this.attachments.pathOf(P.account.id, f.id)).filter(Boolean).map(f => ({ id: f.id, name: f.name, mime: f.mime, size: f.size, path: f.path })) })) } : {};
+      // (a chat that begins takes the agent's default model and thinking level where the office keeps them, and has them from
+      // then on: whoever begins it, a person, a group chat, a job or a routine)
+      const begins = s.key === LAZY_KEY && this.defaults && Object.values(this.defaults.kept(a)).some(Boolean) && !this.inproc[c.kind];
+      if (begins) Object.assign(prefs, this.defaults.forNew(a, prefs, await this.call(c, 'models', { agentKey: a.nativeId || a.key }).catch(() => null)));
       // (agent: this installation's key for the agent, which its events carry; agentKey: the provider's own name for it)
       const out = await this.call(c, 'run', { runId, agent: a.key, agentKey: a.nativeId || a.key, sessionKey: s.key, input: text, attachments: files, ...(expect === true && s.key !== LAZY_KEY ? { expect: true } : {}), ...(files.length ? {canStageFiles} : {}), ...prefs, ...inproc, ...(project ? { project } : {}), ...(busy && queue ? { queue } : {}),
         ...(rewind !== null && rewind !== undefined ? { rewind } : {}) }, files.length ? {timeoutMs:150000} : undefined);
@@ -603,6 +607,7 @@ export class Chat {
         }
       }
       if (out && out.sessionKey && s.key === LAZY_KEY) { this.sessions.setKey(s.id, out.sessionKey); this.lazyPrefs.delete(s.id); }
+      if (begins && (prefs.model || prefs.effort)) this.sessions.setPrefs(P.account.id, s.id, { model: prefs.model, effort: prefs.effort });
       this.tellRun(run);
     } catch (e) {
       // ZeroChat.run only rejects during preflight. After dispatch the adapter
@@ -1503,8 +1508,10 @@ export class Chat {
   async models(P, agentId, sessionId = null) {
     const { a, s } = this.need(P, agentId, sessionId);
     const c = this.linkOf(a);
-    return await this.call(c, 'models', { agentKey: a.nativeId || a.key,
+    const out = await this.call(c, 'models', { agentKey: a.nativeId || a.key,
       ...(['openclaw','agent-zero'].includes(c.kind) && s && s.key !== LAZY_KEY ? { sessionKey: s.key } : {}) });
+    // (a chat not begun yet starts with the agent's default, where the office keeps it)
+    return this.defaults && (!s || s.key === LAZY_KEY) ? this.defaults.shown(a, out) : out;
   }
   async openclawInput(P, body) {
     const { a, s } = this.need(P, body.agent, body.session), c = this.linkOf(a);

@@ -1,6 +1,6 @@
 # Office Layout Assets
 
-My Virtual Office layouts are portable JSON assets containing reusable groups of furniture and walls. Placing one adds its objects to the current office without replacing the current canvas, floor, agents, or branches.
+My Virtual Office layouts are portable JSON assets containing reusable groups of furniture and walls. Placing one adds its objects to the current office without replacing the current canvas, floor, agents, or teams.
 
 Use **Edit Office → Layouts** to:
 

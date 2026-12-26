@@ -117,12 +117,12 @@ class Onboarding:
                       if _plain(name) != _plain(office.name(agent))]
             itself = _names(lead, agent, office.name(agent), *_SELF) or _plain(lead) == "i"
             if not itself and (_plain(lead) in _NONE or not _plain(lead) or _names(lead, *others)):
-                wrong.append('You lead your branch yourself; answer "me".')
+                wrong.append('You lead your team yourself; answer "me".')
         elif row["lead"]:
             if not _names(lead, row["lead"], office.name(row["lead"])):
-                wrong.append(f"Your branch is led by {turns.inline(office.name(row['lead']))}.")
+                wrong.append(f"Your team is led by {turns.inline(office.name(row['lead']))}.")
         elif _plain(lead) not in _NONE:
-            wrong.append('Your branch has no lead yet; answer "none".')
+            wrong.append('Your team has no lead yet; answer "none".')
         if not wrong:
             self.service.set_onboarding(agent, "ready", code=None, tries=None, reason=None)
             return {"state": "ready", "message": "Thank you, that is right. You are ready for work."}

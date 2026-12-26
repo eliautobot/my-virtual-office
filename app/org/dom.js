@@ -187,6 +187,7 @@
   function when(ms) { return new Date(ms).toDateString() === new Date(Org.now()).toDateString() ? hour(ms) : clock(ms); }
   function hour(ms) { return new Date(ms).toLocaleTimeString(language(), { hour: '2-digit', minute: '2-digit' }); }
   function day(ms) { return new Date(ms).toLocaleDateString(language(), { weekday: 'long', day: 'numeric', month: 'long' }); }
+  function date(ms) { return new Date(ms).toLocaleDateString(language(), { dateStyle: 'medium' }); }
   function time(cls, ms, style) { var n = el('time', cls); return setTime(n, ms, style); }
   function setTime(node, ms, style) {
     node.hidden = !ms;
@@ -488,7 +489,7 @@
 
   Org.dom = {
     uid: uid, t: t, count: count, number: number, text: text, say: say, sayAttr: sayAttr, sayButton: sayButton, data: data, repaint: repaint, el: el, add: add, icon: icon, setIcon: setIcon,
-    button: button, iconButton: iconButton, busy: busy, empty: empty, chip: chip, setChip: setChip, face: face, setFace: setFace, runsOn: runsOn, time: time, setTime: setTime, clock: clock, when: when, day: day, size: size,
+    button: button, iconButton: iconButton, busy: busy, empty: empty, chip: chip, setChip: setChip, face: face, setFace: setFace, runsOn: runsOn, time: time, setTime: setTime, clock: clock, when: when, day: day, date: date, size: size,
     list: list, only: only, tabs: tabs, rich: rich, drafts: drafts, requestId: requestId, field: field, input: input, area: area, grow: grow, select: select, choices: choices, toggle: toggle, picker: picker
   };
 })(window);

@@ -280,7 +280,7 @@ class Service(Groups):
             return actor
         member = self._member(tx, actor.id)
         if member["state"] == "not_invited":
-            raise OrgError(403, "not_invited", "A person has not invited this agent to the company.")
+            raise OrgError(403, "not_invited", "A person has not invited this agent yet.")
         if write and not model.is_ready(member):
             raise OrgError(403, "not_ready", "Finish your orientation first (confirm_orientation), then you can do this.")
         return actor
@@ -304,22 +304,25 @@ class Service(Groups):
                 return json.loads(known[0]["result"])
             tx.request = (op, request_id, digest)
         if actor.is_agent and not self.store.is_practice:
-            self._may_act(tx, actor)
+            self._may_act(tx, office, actor)
             tx.run("DELETE FROM written WHERE agent = ? AND (at <= ? OR at > ?)", (actor.id, tx.now - model.HOUR_MS, tx.now))
             tx.insert("written", {"agent": actor.id, "at": tx.now})
         return None
 
-    def _may_act(self, tx, actor):
+    def _may_act(self, tx, office, actor):
         """An agent acts while it is not paused and within its budget of changes. The answer to a turn the office gave is
         counted (_begin) but never refused: the office asked for it."""
         if actor.via == model.REPLY:
             return
         settings = self._settings(tx)
-        paused = "The company is" if settings["company"]["paused"] else "You are" if self._member(tx, actor.id)["paused"] else ""
+        paused = "Everybody is" if settings["company"]["paused"] else "You are" if self._member(tx, actor.id)["paused"] else ""
         if paused and not tx.value("SELECT 1 FROM delivery WHERE agent = ? AND state = 'sending' LIMIT 1", (actor.id,)):
             raise OrgError(409, "paused", f"{paused} paused. You can look around, but you cannot change anything until a person "
                                           "lets the work go on.")
-        for most, period, every in ((model.WRITES_PER_MINUTE, 60000, "a minute"), (settings["writesPerHour"], model.HOUR_MS, "an hour")):
+        windows = [(model.WRITES_PER_MINUTE, 60000, "a minute")]        # (a brake against a flood, never off)
+        if not settings["limitsOff"]["office"] and not model.no_limits(settings, office.home.get(actor.id)):
+            windows.append((settings["writesPerHour"], model.HOUR_MS, "an hour"))
+        for most, period, every in windows:
             # (the change that has to leave the window before there is room for another)
             oldest = tx.value("SELECT at FROM written WHERE agent = ? AND at > ? AND at <= ? ORDER BY at DESC LIMIT 1 OFFSET ?",
                               (actor.id, tx.now - period, tx.now, most - 1), None)
@@ -406,7 +409,7 @@ class Service(Groups):
     @staticmethod
     def _branch(office, branch):
         if not isinstance(branch, str) or branch not in office.branches:
-            raise OrgError(404, "unknown_branch", f"There is no branch '{str(branch)[:80]}' in the office.")
+            raise OrgError(404, "unknown_branch", f"There is no team '{str(branch)[:80]}' in the office.")
         return branch
 
     # ── what others see ──────────────────────────────────────────────────
@@ -468,7 +471,7 @@ class Service(Groups):
         policy = self._policy(tx, branch)
         shown = office.branches.get(branch) or {}
         view = {"name": str(shown.get("name") or branch), "emoji": shown.get("emoji") or "", "color": shown.get("color") or "",
-                "exists": branch in office.branches, **policy}
+                "exists": branch in office.branches, **policy, "limits_off": self._settings(tx)["limitsOff"]["branches"].get(branch)}
         if actor.is_agent and office.home.get(actor.id) != branch:
             # (another branch's agent sees the directory entry, not how the branch is run)
             view = {name: view[name] for name in ("id", "name", "emoji", "color", "purpose", "duties", "lead")}
@@ -700,10 +703,10 @@ class Service(Groups):
         if to_agent:
             home = office.home.get(self._agent(office, to_agent))
             if to_branch and to_branch != home:
-                raise OrgError(400, "wrong_branch", f"{office.name(to_agent)} does not work in that branch.", field="to_agent")
+                raise OrgError(400, "wrong_branch", f"{office.name(to_agent)} is not on that team.", field="to_agent")
             to_branch = home
         elif not to_branch:
-            raise OrgError(400, "missing", "Say which branch (to_branch) or which agent (to_agent) the job is for.",
+            raise OrgError(400, "missing", "Say which team (to_team) or which agent (to_agent) the job is for.",
                            field="to_branch")
         if to_branch:
             self._branch(office, to_branch)
@@ -737,7 +740,7 @@ class Service(Groups):
         if needs_ok:
             self._ask(tx, "start", actor, *_worded(f"May {office.name(chosen.agent)} start this job?", title, goal, f"job #{job['number']}"),
                       job=job["id"], thread=thread["id"], branch=to_branch, capped=playbook is None)
-            notices.append("This branch asks a person before new work starts, so the job waits for their OK.")
+            notices.append("This team asks a person before new work starts, so the job waits for their OK.")
         if to_branch:
             tx.touched.add(to_branch)
         view = self._job_view(tx, job)
@@ -757,13 +760,18 @@ class Service(Groups):
                                                 "Ask your lead or a person.")
         settings = self._settings(tx)
         if to_branch:
-            limit = model.effective_limits(policy, settings["limits"])["openJobs"]
+            limit = model.effective_limits(policy, settings)["openJobs"]
+            if limit >= model.NO_LIMIT:
+                return
             count = tx.value(f"SELECT COUNT(*) FROM job WHERE to_branch = ? AND state IN {_OPEN}", (to_branch,))
             if count >= limit:
                 raise OrgError(429, "limit_reached", f"{self._branch_name(office, to_branch)} already has {count} open jobs, "
                                                      "which is its limit. Wait until one is finished, or ask a person.")
-        if tx.value(f"SELECT COUNT(*) FROM job WHERE state IN {_OPEN}") >= settings["limits"]["openJobs"]:
-            raise OrgError(429, "limit_reached", "The company has reached its limit of open jobs. Ask a person.")
+        # (the jobs of a branch without limits do not fill the company's list for the others)
+        free = list(settings["limitsOff"]["branches"])
+        if tx.value(f"SELECT COUNT(*) FROM job WHERE state IN {_OPEN} AND COALESCE(to_branch, '') NOT IN ({', '.join('?' * len(free))})",
+                    free) >= model.office_limits(settings)["openJobs"]:
+            raise OrgError(429, "limit_reached", "The office has reached its limit of open jobs. Ask a person.")
 
     @staticmethod
     def _branch_name(office, branch):
@@ -776,7 +784,7 @@ class Service(Groups):
             return []
         names = ", ".join(office.name(agent) for agent in holders)
         if policy["duty_rule"] == "strict" and actor.is_agent:
-            raise OrgError(409, "duty_elsewhere", f"In this branch only whoever has the duty '{duty}' may do this: {names}.",
+            raise OrgError(409, "duty_elsewhere", f"On this team only whoever has the duty '{duty}' may do this: {names}.",
                            agents=holders)
         return [f"The duty '{duty}' belongs to {names}. Check with them before you start."]
 
@@ -1004,7 +1012,7 @@ class Service(Groups):
                                               "Wait for the answer or take the offer back.")
         owner = job["owner"] if job["owner_kind"] == AGENT else ""
         if not isinstance(to, str):
-            raise OrgError(400, "invalid", "Name the agent or branch that should take the job.", field="to")
+            raise OrgError(400, "invalid", "Name the agent or team that should take the job.", field="to")
         branch = office.home.get(to) if to in office.agents else self._branch(office, to)
         policy = self._policy(tx, branch) if branch else model.default_branch(None)
         if actor.is_agent and branch and not model.may_reach(policy, actor.id, office.home.get(actor.id)):
@@ -1144,7 +1152,7 @@ class Service(Groups):
             self._fresh(job, version)
             branch = job["to_branch"]
             if actor.is_agent and not (branch and self._policy(tx, branch)["lead"] == actor.id):
-                raise OrgError(403, "lead_only", "Only a person or the lead of this branch can give a job to somebody else.")
+                raise OrgError(403, "lead_only", "Only a person or the lead of this team can give a job to somebody else.")
             if job["state"] in model.FINAL_STATES:
                 raise OrgError(409, "bad_move", f"This job is {job['state']}: reopen it first.", state=job["state"], allowed=[])
             kind = AGENT
@@ -1153,7 +1161,7 @@ class Service(Groups):
             if kind == AGENT:
                 self._agent(office, to)
                 if actor.is_agent and office.home.get(to) != branch:
-                    raise OrgError(403, "lead_only", "A lead can give a job to the branch's own members. "
+                    raise OrgError(403, "lead_only", "A lead can give a job to the team's own members. "
                                                      "Use hand_off for somebody else.")
                 model.route(self._staff(tx, office, [to]), None, to_agent=to)
             if (kind, to) == (job["owner_kind"], job["owner"]):
@@ -1317,10 +1325,10 @@ class Service(Groups):
 
     # ── conversations ────────────────────────────────────────────────────
     def _target(self, tx, office, actor, to):
-        """The conversation a message goes to: a thread or job id, ``company``, ``agent:<key>``, ``branch:<id>``,
+        """The conversation a message goes to: a thread or job id, ``company`` (``everyone``), ``agent:<key>``, ``branch:<id>`` (``team:<id>``),
         ``human``, or a bare agent key or branch id."""
         if not isinstance(to, str) or not to.strip():
-            raise OrgError(400, "missing", "Say where the message goes: a thread, a job, a branch or an agent.", field="to")
+            raise OrgError(400, "missing", "Say where the message goes: a thread, a job, a team, everyone or an agent.", field="to")
         to = to.strip()
         if to.startswith("thr_"):
             thread = tx.row("thread", to)
@@ -1339,9 +1347,9 @@ class Service(Groups):
             return self._direct(tx, office, actor, rest if to not in office.agents else to)
         if to in (HUMAN, model.OWNER_ID) and actor.is_agent:
             return self._thread(tx, "direct", sides=(party(AGENT, actor.id), party(HUMAN, model.OWNER_ID)))
-        if to == COMPANY:
+        if to in (COMPANY, "everyone"):
             return self._thread(tx, COMPANY)
-        branch = self._branch(office, rest if kind == "branch" and to not in office.branches else to)
+        branch = self._branch(office, rest if kind in ("branch", "team") and to not in office.branches else to)
         if actor.is_agent and office.home.get(actor.id) != branch:
             lead = self._policy(tx, branch)["lead"]
             raise OrgError(403, "not_your_branch", f"{self._branch_name(office, branch)}'s conversation is for its own members. "
@@ -1354,8 +1362,8 @@ class Service(Groups):
         if actor.is_agent and agent == actor.id:
             raise OrgError(400, "invalid", "You cannot send a message to yourself.", field="to")
         if self._member(tx, agent)["state"] == "not_invited" and not self.store.is_practice:
-            raise OrgError(409, "not_invited", f"{office.name(agent)} has not been invited to the company yet. "
-                                               "A person can invite it on the Company page.")
+            raise OrgError(409, "not_invited", f"{office.name(agent)} has not been invited yet. "
+                                               "A person can invite it in Teams.")
         sides = (party(actor.kind, actor.id), party(AGENT, agent))
         if actor.is_agent:
             self._check_ask(tx, office, actor, agent)
@@ -1363,7 +1371,7 @@ class Service(Groups):
 
     def _check_ask(self, tx, office, actor, agent):
         if not self._may_ask(tx, office, actor.id, agent):
-            raise OrgError(403, "not_accepted", f"{office.name(agent)}'s branch does not take questions from you. "
+            raise OrgError(403, "not_accepted", f"{office.name(agent)}'s team does not take questions from you. "
                                                 "Ask your lead or a person.")
 
     def _may_ask(self, tx, office, agent, other):
@@ -1729,7 +1737,7 @@ class Service(Groups):
     # ── deliveries (signatures: the package's docstring) ─────────────────
     def enqueue(self, agent, reason, thread=None, job=None, message=None, dedupe=None, not_before=0):
         if self.store.is_practice:
-            raise OrgError(409, "practice", "The practice company never contacts an agent.")
+            raise OrgError(409, "practice", "The practice teams never contact an agent.")
         with self._change() as (tx, office):
             self._agent(office, agent)
             if self._member(tx, agent)["state"] == "not_invited":
@@ -1760,7 +1768,7 @@ class Service(Groups):
             for agent in Outbox.due_agents(tx):
                 if len(turns) >= limit:
                     break
-                turn = self._start_turn(tx, office, agent, settings["limits"])
+                turn = self._start_turn(tx, office, agent, settings)
                 if turn:
                     turns.append(turn)
             return turns
@@ -1797,17 +1805,17 @@ class Service(Groups):
                                   "AND json_extract(data, '$.change') = 'moved' ORDER BY seq DESC LIMIT 1", (job["id"],))
         return model.agent_actor(chosen[0]["actor"], "wait") if chosen and chosen[0]["actor_kind"] == AGENT else OFFICE
 
-    def _start_turn(self, tx, office, agent, office_limits):
+    def _start_turn(self, tx, office, agent, settings):
         """The turn this agent gets now, for its work or in one of its groups: first whatever a person waits for, then the oldest."""
         due = sorted(Outbox.due(tx, agent), key=lambda row: (row["cause_kind"] != HUMAN, row["created"]))
         chats = [row for row in due if row["reason"] == groups.REASON]
         for talk in dict.fromkeys(row["reason"] == groups.REASON for row in due):
-            turn = self._group_turn(tx, office, agent, chats, office_limits) if talk else self._start_work(tx, office, agent, office_limits)
+            turn = self._group_turn(tx, office, agent, chats, settings) if talk else self._start_work(tx, office, agent, settings)
             if turn:
                 return turn
         return None
 
-    def _start_work(self, tx, office, agent, office_limits):
+    def _start_work(self, tx, office, agent, settings):
         rows = [row for row in Outbox.due(tx, agent) if row["reason"] != groups.REASON]
         if agent not in office.agents:
             if office.known:
@@ -1825,14 +1833,15 @@ class Service(Groups):
         rows = [row for row in rows if row not in moot]
         branch = office.home.get(agent)
         policy = self._policy(tx, branch) if branch else model.default_branch(None)
-        limits = model.effective_limits(policy, office_limits)
+        limits = model.effective_limits(policy, settings)
+        office_limits = model.UNLIMITED if model.no_limits(settings, branch) else model.office_limits(settings)
         free = [row for row in rows if not self._loop_guard(tx, office, row, limits["turnsPerThread"])]
         if not free:
             return None
         used = []
         for period, name, span in ((model.HOUR_MS, "wakesPerHour", "hour"), (model.DAY_MS, "wakesPerDay", "day")):
             since = tx.now - period
-            used.append((self._turns(tx, since), office_limits[name], f"{span}_limit"))
+            used.append((self._turns(tx, since, without=self._without_limits(office, settings)), office_limits[name], f"{span}_limit"))
             if not any(row["cause_kind"] == HUMAN for row in free):
                 # (what a person started always gets its turn within the office's own limit)
                 used.append((self._turns(tx, since, office.members(branch) if branch else [agent]), limits[name], f"{span}_limit"))
@@ -1849,7 +1858,12 @@ class Service(Groups):
         return {"agent": agent, "batch": batch, "limits": limits, "deliveries": started}
 
     @staticmethod
-    def _turns(tx, since, agents=None, by_person=True):
+    def _without_limits(office, settings):
+        """The agents of the branches without limits: their turns do not use up what the office allows the others."""
+        return [agent for branch in settings["limitsOff"]["branches"] for agent in office.members(branch)]
+
+    @staticmethod
+    def _turns(tx, since, agents=None, by_person=True, without=()):
         """Turns started since then, of these agents or of all; without those that a person started. What lies ahead of now
         does not count: after the clock was set back it would use up every limit until time has caught up."""
         # (a group chat a person writes in is no work the company started: like any chat with an agent it counts nowhere)
@@ -1857,6 +1871,9 @@ class Service(Groups):
         if agents is not None:
             where += f" AND agent IN ({', '.join('?' * len(agents))})"
             args += agents
+        if without:
+            where += f" AND agent NOT IN ({', '.join('?' * len(without))})"
+            args += without
         if not by_person:
             where += " AND batch NOT IN (SELECT batch FROM delivery WHERE sent > ? AND sent <= ? AND cause_kind = 'human')"
             args += [since, tx.now]
@@ -2032,7 +2049,7 @@ class Service(Groups):
                 if model.clean_bool(patch["invited"], "invited"):
                     raise OrgError(400, "invalid", "Use the invitation to invite an agent.", field="invited")
                 values.update(state="not_invited", orientation={}, ready_at=None, invited_at=None)
-                self._cancel_deliveries(tx, office, "agent = ?", (agent,), "The agent left the company.")
+                self._cancel_deliveries(tx, office, "agent = ?", (agent,), "The agent does not take part any more.")
                 if self.identity is not None:
                     self.identity.revoke(tx, agent)
             if values:
@@ -2161,9 +2178,9 @@ class Service(Groups):
 
     def set_branch(self, actor, branch, patch):
         """A person's change to how a branch works. Its name, look and members stay with office-config."""
-        model.require_person(actor, "change a branch")
+        model.require_person(actor, "change a team")
         model.check_fields(patch, ("purpose", "duties", "lead", "accepts", "accepts_list", "autonomy", "review", "duty_rule",
-                                   "limits", "updated"), "a branch")
+                                   "limits", "updated"), "a team")
         with self._change() as (tx, office):
             self._branch(office, branch)
             old = self._policy(tx, branch)
@@ -2176,7 +2193,7 @@ class Service(Groups):
             if "lead" in patch:
                 new["lead"] = patch["lead"] or None
                 if new["lead"] and office.home.get(self._agent(office, new["lead"])) != branch:
-                    raise OrgError(400, "wrong_branch", "The lead has to be a member of the branch.", field="lead")
+                    raise OrgError(400, "wrong_branch", "The lead has to be a member of the team.", field="lead")
             for name, choices in (("accepts", model.ACCEPTS), ("autonomy", model.AUTONOMY), ("review", model.REVIEW),
                                   ("duty_rule", model.DUTY_RULES)):
                 if name in patch:
@@ -2185,7 +2202,7 @@ class Service(Groups):
                 new["accepts_list"] = model.clean_labels(patch["accepts_list"], "accepts_list", "name", model.ACCEPT_LIST_MAX)
                 unknown = [item for item in new["accepts_list"] if item not in office.agents and item not in office.branches]
                 if unknown:
-                    raise OrgError(400, "invalid", f"Not an agent or a branch: {', '.join(unknown[:5])}.", field="accepts_list")
+                    raise OrgError(400, "invalid", f"Not an agent or a team: {', '.join(unknown[:5])}.", field="accepts_list")
             if "limits" in patch:
                 new["limits"] = model.clean_limits(patch["limits"], old["limits"])
             new["updated"] = max(tx.now, old["updated"] + 1)
@@ -2220,10 +2237,55 @@ class Service(Groups):
             self._event(tx, "org.settings", actor, {"changed": changed}, {"settings": new})
             tx.queued = True
 
+    def turn_limits(self, actor, branch, off, accepted=False):
+        """A person turns the limits off, of one branch or (branch None) of the whole office, or on again. Off means off: for a
+        branch the office's limits stop counting too. It needs their word that they carry what the agents then use
+        (``accepted``), which is kept with the day. The numbers stay as they are for when the limits count again."""
+        model.require_person(actor, "turn limits on or off")
+        model.clean_bool(off, "off")
+        with self._change() as (tx, office):
+            if branch is not None:
+                self._branch(office, branch)
+            old = self._settings(tx)
+            state = {"office": old["limitsOff"]["office"],
+                     "branches": {key: row for key, row in old["limitsOff"]["branches"].items() if key in office.branches or not office.known}}
+            was = state["office"] if branch is None else state["branches"].get(branch)
+            if off and accepted is not True:
+                raise OrgError(400, "accept_costs", "Without limits agents can use a lot, and you carry all of it. Confirm that first.",
+                               field="accepted")
+            if off != bool(was):
+                row = {"at": tx.now, "by": actor.id, "accepted": model.COSTS_ACCEPTED} if off else None
+                if branch is None:
+                    state["office"] = row
+                elif off:
+                    state["branches"][branch] = row
+                else:
+                    del state["branches"][branch]
+            self._save_settings(tx, actor, old, {**old, "limitsOff": state})
+            if off and not was and branch is not None:
+                self._let_go_on(tx, office, actor, branch)
+            if branch is not None and off != bool(was):
+                tx.touched.add(branch)
+                self._event(tx, "org.branch", actor, {"changed": ["limits_off"], "off": off, **({"accepted": model.COSTS_ACCEPTED} if off else {})},
+                            {"branch": self._branch_view(tx, office, branch)}, branch=branch)
+            tx.queued = True             # (what a limit held may go now)
+            return self._settings(tx)
+
+    def _let_go_on(self, tx, office, actor, branch):
+        """What waits only because this branch reached a limit goes on: the person just lifted it. A conversation that a person
+        ended stays ended."""
+        for row in tx.rows("approval", "WHERE state = 'open' AND kind IN ('thread', 'pair')"):
+            if row["branch"] == branch or (row["kind"] == "pair" and any(office.home.get(agent) == branch for agent in row["data"]["agents"])):
+                row.update(state="approved", answer="", answered_by=actor.id, answered=tx.now)
+                tx.update("approval", row["id"], {name: row[name] for name in ("state", "answer", "answered_by", "answered")})
+                self._approval_event(tx, row, actor)
+                getattr(self, f"_answered_{row['kind']}")(tx, office, actor, row, tx.row("job", row["job"]) if row["job"] else None, True, "")
+        self._groups_go_on(tx, office, actor, branch)
+
     def pause(self, actor, paused, stop_running=False):
         """Stop every new wake at once, or go on. Queued deliveries stay queued. ``running`` lists the turns under way;
         with ``stop_running`` each is asked to stop and says whether its provider took that."""
-        model.require_person(actor, "pause the company")
+        model.require_person(actor, "pause everyone")
         model.clean_bool(paused, "paused")
         model.clean_bool(stop_running, "stop_running")
         with self._change() as (tx, _office):
@@ -2249,7 +2311,7 @@ class Service(Groups):
             if actor.is_agent:
                 home = office.home.get(actor.id)
                 if home is None or branch not in (None, home):
-                    raise OrgError(403, "not_your_branch", "You can only keep notes for your own branch.")
+                    raise OrgError(403, "not_your_branch", "You can only keep notes for your own team.")
                 branch = home
             elif branch is not None:
                 self._branch(office, branch)
@@ -2273,7 +2335,7 @@ class Service(Groups):
                 raise OrgError(404, "not_found", _GONE.format("note"))
             if actor.is_agent and (row["by_kind"], row["by"]) != (AGENT, actor.id) and not (
                     row["branch"] and self._policy(tx, row["branch"])["lead"] == actor.id):
-                raise OrgError(403, "not_yours", "Only its author, the branch lead or a person can retire this note.")
+                raise OrgError(403, "not_yours", "Only its author, the team lead or a person can retire this note.")
             if row["retired"] is None:
                 row["retired"] = tx.now
                 tx.update("memory", row["id"], {"retired": tx.now})
@@ -2307,7 +2369,7 @@ class Service(Groups):
         with self._view() as (tx, office):
             self._enter(tx, office, actor, write=True)
             if actor.is_agent and not self.store.is_practice:
-                self._may_act(tx, actor)
+                self._may_act(tx, office, actor)
             job = self._find_job(tx, office, actor, ref)
             limits = self._settings(tx)["files"]
             room = limits["totalBytes"] - tx.value("SELECT SUM(size) FROM file")
@@ -2364,7 +2426,7 @@ class Service(Groups):
             elif step.get("to_branch"):
                 row["to_branch"] = self._branch(office, step["to_branch"])
             else:
-                raise OrgError(400, "missing", "Every step needs a branch (to_branch) or an agent (to_agent).", field="steps")
+                raise OrgError(400, "missing", "Every step needs a team or an agent.", field="steps")
             out.append(row)
         return out
 
@@ -2612,7 +2674,7 @@ class Service(Groups):
         """Everything a page needs when it opens, read in one view: ``seq`` is where its stream goes on."""
         with self._view() as (tx, office):
             self._enter(tx, office, actor)
-            model.require_person(actor, "open the Company page")
+            model.require_person(actor, "open Teams")
             asked, total = self._open_approvals(tx, NEEDS_MAX)
             return {**self._overview(tx, office, actor), "seq": tx.last_seq(), "settings": self._settings(tx),
                     "roster_known": office.known,

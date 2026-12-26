@@ -92,6 +92,13 @@ export function addProviderRoutes(router, d) {
     }
     return result;
   }) });
+  // An agent's default model and thinking level (./agent-defaults.js), by the provider or by the office. Changed by whoever
+  // manages the agent and its connection, with the password entered lately, like every change of a provider.
+  router.add({ method: 'GET', path: '/api/providers/agent-defaults', cap: 'connections.use', handler: ({ P, url }) => provCall(async () => ({ defaults: await d.defaults.read(P, url.searchParams.get('agent')) })) });
+  router.add({ method: 'POST', path: '/api/providers/agent-defaults', cap: 'connections.use', handler: ({ P, body }) => provCall(() => {
+    if (!(P.session && Date.now() - P.session.authAt <= LIMITS.reauthMs)) throw new AuthError(403, 'reauth_required', 'Changing the agent platform needs your password: confirm it to continue');
+    return d.defaults.save(P, body, actorOf(P));
+  }) });
   router.add({ method: 'POST', path: '/api/agent-providers/sync', cap: 'connections.use', handler: ({ P, body }) => provCall(async () => {
     const c = d.connections.need(P, connId(body), 'manage');
     await d.agentProviders.syncAgents(c.id);

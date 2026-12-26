@@ -29,7 +29,7 @@ function say(pair) {
         return String(v);
     });
 }
-const ctx = { name: (kind, id, mid) => (kind === 'human' ? [mid ? 'youMid' : 'you'] : kind === 'system' ? ['theOffice'] : 'Agent ' + id), branch: id => 'Branch ' + id, when: ms => new Date(ms).toISOString(), review: () => 'none' };
+const ctx = { name: (kind, id, mid) => (kind === 'human' ? [mid ? 'youMid' : 'you'] : kind === 'system' ? ['theOffice'] : 'Agent ' + id), branch: id => 'Team ' + id, when: ms => new Date(ms).toISOString(), review: () => 'none' };
 
 // ---------------------------------------------------------------- the state machine
 {

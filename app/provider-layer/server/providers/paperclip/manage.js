@@ -17,17 +17,17 @@ const within=(x,options)=>{ if (!options.includes(x)) throw invalid(); return x;
 const revision=x=>typeof x==='string' && /^[a-f0-9]{64}$/.test(x);
 const company=l=>'/companies/'+l.config.companyId;
 const guard=(l,id,row)=>{ if (row?.id!==id || row.companyId!==l.config.companyId) throw incompatible(); return row; };
-async function write(l,path,body,method='POST') {
+export async function write(l,path,body,method='POST') {
   try { return await l.request(path,{method,body,timeoutMs:11000}); }
   catch (e) { if (e.status>=400 && e.status<500) throw e; throw unverified(); }
 }
-async function configuration(l,id) {
+export async function configuration(l,id) {
   const c=guard(l,id,await l.request('/agents/'+id+'/configuration',{timeoutMs:5000}));
   if (!revision(c.configurationRevision) || !string(c.name,500) || !roles.includes(c.role) ||
       !Number.isSafeInteger(c.budgetMonthlyCents) || c.budgetMonthlyCents<0) throw incompatible();
   return c;
 }
-async function catalog(l,c) {
+export async function catalog(l,c) {
   if (!/^[a-z0-9_-]{1,64}$/.test(c.adapterType)) return [];
   const q=new URLSearchParams({agentId:c.id});
   const cfg=c.adapterConfig || {};

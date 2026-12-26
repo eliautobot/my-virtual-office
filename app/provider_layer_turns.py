@@ -126,6 +126,24 @@ def _new_chat(layer, lid, label, group=False):
     return out["session"]["id"], None
 
 
+_TITLED = set()                # (chats looked at once since the office started)
+
+
+def _retitle(layer, lid, sid, label, title):
+    """A chat from before its title changed gets the new one, unless a person gave it a name. Nothing depends on it: a chat that
+    cannot be renamed now keeps the old title."""
+    if label == title or (lid, sid) in _TITLED:
+        return
+    _TITLED.add((lid, sid))
+    try:
+        status, out = _request(layer, "GET", f"/api/chat-sessions?agent={int(lid)}")
+        rows = out.get("sessions") if status == 200 else None
+        if any(isinstance(row, dict) and str(row.get("id")) == str(sid) and row.get("label") == label for row in rows or ()):
+            _request(layer, "POST", "/api/chat-sessions/rename", {"agent": lid, "session": sid, "label": title})
+    except (NotSent, Unknown, ValueError):
+        pass
+
+
 # ── files that go with a message, and what comes back ──
 # (the layer or the provider's connection looked at the files and refused before anything was sent)
 _FILE_CODES = frozenset({"unsupported_file", "too_large", "attachment_gone", "bad_attachments", "attachment_refused", "bad_attachment", "drop_space"})
@@ -224,8 +242,8 @@ class _Work:
 
 
 def run_turn(layer, office_id, text, timeout=600.0, label="Office task", chats=None, on_event=None, stopped=None, first=None, slot=None,
-             files=(), first_files=None):
-    """One turn in the agent's chat for ``label``. ``slot``: the chat behind a group chat, by this name whatever its label; it is in
+             files=(), first_files=None, title=None):
+    """One turn in the agent's chat for ``label``, which people see as ``title`` when one is given. ``slot``: the chat behind a group chat, by this name whatever its label; it is in
     no list of the agent's chats. ``first``: what is sent instead of ``text`` when the chat is new. ``files``: what goes with the text,
     [{id, name, mime, size}] of the office's Library (``first_files``: with ``first``). What the agent's connection does not take is left
     out and named to the agent; the answer lists it in "missing". What the agent sends back is in "files" (kept in the Library)
@@ -265,13 +283,15 @@ def run_turn(layer, office_id, text, timeout=600.0, label="Office task", chats=N
     def again():
         """The same turn in a new chat: what it was sent in is gone, and nothing of it was done."""
         lose()
-        return run_turn(layer, office_id, text, timeout, label, chats, on_event, stopped, first, None if not group else slot[1], files, first_files)
+        return run_turn(layer, office_id, text, timeout, label, chats, on_event, stopped, first, None if not group else slot[1], files, first_files, title)
 
     sid, run, began = chats.get(slot), None, False
+    if sid is not None and title and not group:
+        _retitle(layer, lid, sid, label, str(title)[:60])
     for attempt in (0, 1, 2):
         try:
             if sid is None:
-                sid, failed = _new_chat(layer, lid, label, group)
+                sid, failed = _new_chat(layer, lid, str(title or label)[:80], group)
                 new = True
                 if failed:
                     return failed

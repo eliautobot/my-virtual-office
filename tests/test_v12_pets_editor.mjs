@@ -55,7 +55,7 @@ try {
       const s = document.getElementById('pet-favorite-select');
       return { opts: [...s.options].map(x => x.value + '=' + x.textContent), value: s.value };
     });
-    assert.deepEqual(r.opts, ['=Nobody', 'auto=Picked from the team', 'ava=Ava', 'bo=Bo', 'cyd=Cyd']);
+    assert.deepEqual(r.opts, ['=Nobody', 'auto=Picked from everyone', 'ava=Ava', 'bo=Bo', 'cyd=Cyd']);
     assert.equal(r.value, 'bo');
   });
 

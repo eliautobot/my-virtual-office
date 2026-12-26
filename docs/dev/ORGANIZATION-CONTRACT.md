@@ -3,6 +3,11 @@
 Status: build contract for feature/organization-layer (base v0.22.0). Owner of this file: the integrator.
 Change it only through the integrator; build against it exactly.
 
+Words: since 0.23.3 people and agents read **team** where this contract, the code, the record and the office's own routes say `branch`,
+**Teams** (the window) and **everyone** where they say `company`, and **Settings > Teams** where they say `organization`. The identifiers stay, so
+that older data, going back a version and the office's routes keep working. The agents' tools (actions.py) speak the new words and accept
+the old ones.
+
 ## 1. What it is
 
 MVO becomes the workplace above agent providers. People and agents from any provider belong to branches, talk,
@@ -109,6 +114,13 @@ accepts: 'anyone' | 'members' | 'listed' (+ list). Questions may go to anyone th
 autonomy: 'ask' (every job from another branch or agent waits for a person's OK before the owner is woken), 'limits' (default: runs
 inside the limits), 'free' (no per-job OK; money, outside messages and anything the agent flags still ask).
 limits: { wakesPerHour, wakesPerDay, turnsPerThread, openJobs, maxMinutesPerTurn }. Office-wide ceilings apply on top.
+No limits: setting limitsOff { office: row or null, branches: { id: row } }, row { at, by, accepted: 'costs-1' }; a branch's view has
+limits_off (its row or null). Changed only by POST limits { branch (null: the whole office), off, accepted }, by a person, and off only
+with accepted: true (400 accept_costs without). A new text of the agreement gets a new name for accepted. A branch in it has neither its
+own limits nor the office's, and its turns and jobs are not counted for the others; the office's row lifts the office's limits, writesPerHour
+and turnsAtOnce only. The numbers stay stored. What waited for a limit goes on at once, except a conversation a person ended. Never lifted:
+company.paused, the 60 writes a minute, file sizes, quietMinutes. A deleted branch takes its row along. Code compares with model.NO_LIMIT,
+never with a missing value.
 company.paused stops every new wake at once and offers to stop running turns. Pausing never loses a queued delivery.
 While the company or an agent is paused, that agent can look but not act: a write over HTTP or MCP is refused with 409 paused, unless a
 turn the office gave it is still under way (it may finish what it was doing).
@@ -141,7 +153,7 @@ own requests. Only "state" answers them, with nothing but {available, can_manage
 everybody who reaches the office may read and change, except that the office-wide token changes nothing. "state" always carries can_manage,
 sign_in and passcode; other reads answer 403 sign_in_needed, changes 403 forbidden. The page shows a sign-in when sign_in is true and, when
 passcode is false, says plainly that anybody (an agent included) who can reach the office can answer approvals. The routes: state, directory, overview, branches/<id>, members/<key>, threads, threads/<id>, messages, jobs, jobs/<id>, jobs/<id>/move,
-/handoff, /takeover, jobs/<id>/events, approvals/<id>, files, memory, playbooks, invites, invites/<key>/resend, pause, settings, catchup,
+/handoff, /takeover, jobs/<id>/events, approvals/<id>, files, memory, playbooks, invites, invites/<key>/resend, pause, settings, limits, catchup,
 search, deliveries, deliveries/<id>/resolve, groups, groups/<id>, groups/<key>/sessions, sessions/<id> (section 12). Stream: GET /api/org/stream (provider_hub.serve_sse; ring, since, resync).
 A browser has six connections to one address (HTTP/1.1), so its tabs share: one of them holds this stream, the others get the news since
 their place from the same address at once and a frame {type: "later", retry} that says when to ask again. An agent's key is made by a

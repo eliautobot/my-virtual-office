@@ -84,6 +84,14 @@ try {
   check('a new chat answers, streamed', r.end?.status === 'ok' && r.end.text === 'hello from the office' && r.evs.filter(e => e.type === 'run.delta').length >= 2, JSON.stringify(r.end));
   check('the context meter', r.evs.some(e => e.type === 'usage.update' && e.size > 0));
   const S = r.sessionKey;
+  {
+    // (an agent's default model and thinking level come with the first message of a new chat: server/agent-defaults.js)
+    const m = await a.models({ ...P, agentKey: 'main' }), other = m.models.find(x => x.id !== m.default && x.effort?.length > 1), level = other?.effort.find(e => e.id !== other.effortDefault)?.id;
+    r = await run('MOCK level', { model: other?.id, effort: level });
+    check('a new chat starts with the model and thinking level it is given', !!level && r.end?.text === other.id + ' at ' + level, JSON.stringify([other?.id, level, r.end]));
+    const kept = await run('MOCK level', { sessionKey: r.sessionKey });
+    check('and keeps both', kept.end?.text === other.id + ' at ' + level, JSON.stringify(kept.end));
+  }
   r = await run('MOCK think', { sessionKey: S });
   check('reasoning streams as thinking', r.evs.some(e => e.type === 'run.delta' && e.thinking) && r.end?.thinking);
   r = await run('MOCK goal Ship the office fix', { sessionKey: S });

@@ -44,7 +44,14 @@ ASK_MIN_SEC = 60               # with less of its time left a turn gets no quest
 PARTS_MAX = 10                 # messages one long reply may become
 SWEEP_SEC = 600.0              # how often to look for private chats of group chats that were deleted (a failed try: sooner)
 SWEEP_AGAIN_SEC = 60.0
-GENERAL_CHAT = "Company"       # the agent's chat for everything that is not about one job
+GENERAL_CHAT = "Company"       # the agent's chat for everything that is not about one job. The name it is found by, so that
+                               # agents keep their chats; what people read is shown_chat()
+
+
+def shown_chat(name):
+    """The title people see of one of these chats."""
+    return "Teams" + name[len(GENERAL_CHAT):] if name == GENERAL_CHAT or name.startswith(GENERAL_CHAT + " job #") else name
+
 UNSETTLED = ("requested", "accepted", "working")     # an owner has the next step here
 JOB_REASONS = frozenset(("job_requested", "job_handed_over", "review_wanted"))
 MESSAGE_REASONS = frozenset(("direct", "mention", "answer"))
@@ -137,7 +144,7 @@ class Briefing:
         if thread["kind"] == "branch":
             return f"the {(office.branches.get(thread['branch']) or {}).get('name') or thread['branch']} conversation"
         if thread["kind"] == "company":
-            return "the company conversation"
+            return "the conversation with everyone"
         other = next((side for side in (thread["a"], thread["b"]) if side != f"{AGENT}:{agent}"), "")
         kind, _, ident = other.partition(":")
         return f"your conversation with {office.name(ident) if kind == AGENT else 'the people who run this office'}"
@@ -304,13 +311,13 @@ class Briefing:
             if job["id"] not in told_jobs and (job["owner_kind"], job["owner"]) != (AGENT, agent):
                 owner = f", with coworker {turns.inline(office.name(job['owner']))}" if job["owner_kind"] == AGENT else ""
                 lines.append((job["updated"], f"Job #{job['number']} is {job['state']}{owner}: {job['title']}"))
-        places = {"branch": " to the branch", "company": " to everybody", "job": " about a job", "direct": " to you"}
+        places = {"branch": " to the team", "company": " to everybody", "job": " about a job", "direct": " to you"}
         for row in news["messages"]:
             if row["id"] not in told_messages:
                 # (what somebody is comes before what they are called: a name can be anything)
                 who = f"Coworker {turns.inline(office.name(row['author']))}" if row["author_kind"] == AGENT else "A person who runs this office"
                 lines.append((row["at"], f"{who} said{places.get(row['kind'], '')}: {row['text']}"))
-        lines += [(row["created"], f"Noted for the branch by "
+        lines += [(row["created"], f"Noted for the team by "
                    f"{'coworker ' + turns.inline(office.name(row['by'])) if row['by_kind'] == AGENT else 'a person'} ({row['kind']}): {row['text']}")
                   for row in news["memory"]]
         return [line for _at, line in sorted(lines, key=lambda line: line[0])]
@@ -458,7 +465,8 @@ class Worker:
         return self._setting("company")["paused"] or bool(member and member["paused"])
 
     def _start_due(self):
-        free = self._setting("turnsAtOnce") - len(self.turns())
+        # (no limits for the office: as many as the outbox hands out at once)
+        free = (1000 if self._setting("limitsOff")["office"] else self._setting("turnsAtOnce")) - len(self.turns())
         if self._turn is None or free < 1:
             return
         for entry in self.service.claim(free):
@@ -734,7 +742,7 @@ class Worker:
                 except OrgError as exc:    # (the turn itself goes on; only a restart would have used this)
                     print(f"[organization] the run of {turn.agent} could not be noted: {exc.message}")
         if self._stop.is_set() or self._held(turn.agent):
-            return {"ok": False, "sent": False, "waits": True, "error": "The company or this agent is paused."}
+            return {"ok": False, "sent": False, "waits": True, "error": "Everybody or this agent is paused."}
         turn.sent = True
         self._talking(turn, "think")
         result = self._turn(turn.agent, text, seconds, chat, on_event, **private)

@@ -3805,3 +3805,13 @@ html.vo-offline .vo-brand-sub [data-vo-online]::before {background:var(--vo-text
 @media(max-width:360px){.vo-stat {padding:7px 4px}.vo-stat span {font-size:11px}.vo-peek-stats {gap:6px}.vo-brand-sub {gap:4px}}
 .vo-sidebar .vo-dash-views button {border-radius:0}
 .vo-person .vo-agent-row:hover {background:none}
+/* a sentence to agree to before a dialog's main button works */
+.vo-dialog-check { display: flex; align-items: flex-start; gap: var(--vo-space-3); margin-top: var(--vo-space-3); padding: var(--vo-space-3); border: 1px solid var(--vo-border-strong); border-radius: var(--vo-radius-sm); color: var(--vo-text-1); font-weight: var(--vo-weight-medium); cursor: pointer; }
+.vo-dialog .vo-dialog-check input[type="checkbox"] { flex: none; width: 20px; min-width: 20px; height: 20px; min-height: 20px; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; accent-color: var(--vo-accent); }
+/* Scroll boxes inside a page that scrolls. While things change above what you read, browsers keep a page still by holding on to
+   something they see on it. A line inside such a box is no place to hold: the page then jumped back down by as much as the box
+   had been scrolled, and its top could not be reached. (Not here: lists that grow at their top, where holding on is right.) */
+.vo-org-invites, .vo-org-join, .vo-org-pick-list, .vo-org-ask .vo-org-text, .vo-org-result .vo-org-text, .vo-bw-people, .vo-check-list, .ah-page .ah-log,
+.agent-workspace-activity-item, .skill-workshop-list, .skill-form-textarea, .bio-content, .bio-editor, .mtg-response-text, .task-progress-body, .cron-page .cron-raw pre,
+.op-secs, .oc-settings nav, .oc-ws-list, .maus-feed, .hp-approval-command, .hp-plan-card, .hp-queue-chips, .chat-tool-section pre, .chat-thinking-body pre,
+.chat-approval-command, .chat-attachments-preview, .chat-panel .chat-envelope-details pre { overflow-anchor: none; }

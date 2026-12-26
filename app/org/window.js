@@ -19,7 +19,7 @@
   if (Org.open) return;
   var M = Org.model, D = Org.dom, el = D.el, add = D.add;
   var REOPEN = 'vo-org-reopen', GEOM = 'vo-org-window', ROUTE = 'vo-org-route', MIN_W = 360, MIN_H = 380, PHONE = '(max-width: 640px)', TICK_MS = 30000;
-  var TABS = [{ id: 'company', text: 'tabCompany', icon: 'office' }, { id: 'branches', text: 'tabBranches', icon: 'branch' }, { id: 'jobs', text: 'tabJobs', icon: 'list' }, { id: 'inbox', text: 'tabInbox', icon: 'chat' }];
+  var TABS = [{ id: 'company', text: 'tabCompany', icon: 'office' }, { id: 'branches', text: 'tabBranches', icon: 'teams' }, { id: 'jobs', text: 'tabJobs', icon: 'list' }, { id: 'inbox', text: 'tabInbox', icon: 'chat' }];
   var win = null, parts = {}, frame = null, opener = null, release = null, tick = 0, full = false, folded = null, launchers = [];
   var clients = {}, apps = {}, kind = 'office', closedNotes = {};
 
@@ -101,7 +101,7 @@
       can: function () { return S.canManage === true && S.status !== 'missing' && S.status !== 'unavailable'; },
       draft: function (key) { return which + ':' + key; },
       failed: Org.failed, tell: function (key, vars) { toast(D.t(key, vars), 'success'); },
-      confirm: function (o) { return root.VOUI.confirm({ title: D.t(o.title, o.vars), body: D.t(o.body, o.vars), okLabel: D.t(o.ok), cancelLabel: D.t('never'), danger: !!o.danger }); },
+      confirm: function (o) { return root.VOUI.confirm({ title: D.t(o.title, o.vars), body: [].concat(o.body).map(function (k) { return D.t(k, o.vars); }).join('\n\n'), check: o.check ? D.t(o.check) : '', icon: o.icon, okLabel: D.t(o.ok), cancelLabel: D.t('never'), danger: !!o.danger }); },
       /** People for a picker, whoever can start at once first. */
       workers: function (branch, ready) {
         return c.members().filter(function (m) { return !ready || m.state === 'ready'; }).sort(function (a, b) { return (b.branch === branch) - (a.branch === branch) || a.name.localeCompare(b.name); })
@@ -159,7 +159,7 @@
     parts.live = live;
     parts.max = D.iconButton('maximize', 'windowFull', function () { full = !full; place(); });
     parts.max.classList.add('vo-org-max');
-    add(head, D.icon('office', 'vo-window-icon'), title, live, D.iconButton('gear', 'openSettings', function () { app().settings(); }), parts.max, D.iconButton('close', 'windowClose', function () { close(); }));
+    add(head, D.icon('teams', 'vo-window-icon'), title, live, D.iconButton('gear', 'openSettings', function () { app().settings(); }), parts.max, D.iconButton('close', 'windowClose', function () { close(); }));
     parts.notice = el('div', 'vo-org-notice'); parts.notes = el('div'); parts.practice = practiceBar();
     add(parts.notice, parts.practice.node, parts.notes);
     parts.problem = el('div', 'vo-org-problem');
@@ -390,7 +390,7 @@
     if (inMenu) b.setAttribute('role', 'menuitem');
     var badge = el('span', 'vo-badge vo-badge--count vo-org-badge');
     badge.hidden = true;
-    add(b, D.icon('office'), bare ? null : el('span', inMenu ? '' : 'vo-btn-label', 'companyTitle'), badge);
+    add(b, D.icon('teams'), bare ? null : el('span', inMenu ? '' : 'vo-btn-label', 'companyTitle'), badge);
     b.hidden = true;
     b.addEventListener('click', function () { if (inMenu) open(); else toggle(); });
     host.insertBefore(b, before || null);

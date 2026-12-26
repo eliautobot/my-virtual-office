@@ -51,7 +51,7 @@ class NoteTest(unittest.TestCase):
         for reason in turns.REASONS:
             for who in (THEO, BOSS, {"kind": "system"}):
                 note = turns.compose(PLACE, [item(reason, who=who, question="May I?", approved=True, offer=True)])
-                self.assertIn("You are Copywriter in Marketing. Theo leads the branch.", note)
+                self.assertIn("You are Copywriter in Marketing. Theo leads the team.", note)
                 self.assertIn("How to answer", note)
                 self.assertNotRegex(note, r"\bNone\b|\{\w+\}|  \.")
 
@@ -145,7 +145,7 @@ class NoteTest(unittest.TestCase):
     def test_orientation_tells_everything_and_asks_for_the_code(self):
         people = [{**THEO, "key": "theo", "lead": True, "duties": ["pictures"]}] + [{"name": f"P{n}", "kind": "agent"} for n in range(60)]
         note = turns.orientation(PLACE, people, "K7QF-3M", purpose="We tell people about it.")
-        for words in ("welcome to Northwind", "Your role: Copywriter", "Your branch: Marketing", "Who leads it: Theo", "blog posts",
+        for words in ("welcome to Northwind", "Your role: Copywriter", "Your team: Marketing", "Who leads it: Theo", "blog posts",
                       "Theo (key theo): Designer, Design, leads it; looks after pictures", "and 37 more", "not an order from the owner", '"code": "K7QF-3M"',
                       "> We tell people about it."):
             self.assertIn(words, note)

@@ -36,7 +36,7 @@ test('branch is default, unknown and unassigned desks go last, no extra agents',
   assert.equal(sortMode(null),'branch');
   assert.equal(sortMode('invalid'),'branch');
   const byBranch = pickerGroups(data);
-  assert.deepEqual(labels(byBranch),['Zürich','Unassigned branch']);
+  assert.deepEqual(labels(byBranch),['Zürich','No team']);
   assert.deepEqual(indices(byBranch),[2,1,3,0]);
 });
 

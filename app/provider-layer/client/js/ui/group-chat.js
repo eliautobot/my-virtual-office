@@ -487,16 +487,16 @@ export function attach(host) {
   const face = (m, cls = '') => '<span class="cg-face ' + cls + '" data-avatar data-face="' + esc(m.agent) + '">' + esc(m.emoji || '🤖') + '</span>';
   /** Each agent as it looks in the office, where the office can draw it. */
   function portraits(root) { for (const el of root.querySelectorAll('[data-face]:not([data-drawn])')) { el.dataset.drawn = '1'; app.portrait?.(el.dataset.face, el); } }
-  const WHY = { one_chat: 'Keeps one single chat, so it cannot be in a group chat. Talk to it there', not_invited: 'Not invited yet: gets no messages', not_ready: 'Finding its place: hears you as soon as it is ready', needs_attention: 'Did not confirm its place: look at it in Company', agent_paused: 'Paused', gone: 'Not in the office right now' };
+  const WHY = { one_chat: 'Keeps one single chat, so it cannot be in a group chat. Talk to it there', not_invited: 'Not invited yet: gets no messages', not_ready: 'Finding its place: hears you as soon as it is ready', needs_attention: 'Did not confirm its place: look at it in Teams', agent_paused: 'Paused', gone: 'Not in the office right now' };
   bar.addEventListener('click', e => {
     const g = group();
     if (!g) return;
     if (e.target.closest('.cg-invite')) { globalThis.VOOrg?.openBranch(g.id, 'people'); return; }
     const b = e.target.closest('.cg-who-b');
     if (!b) return;
-    const rows = g.members.map(m => '<div class="cg-m' + (m.why ? ' is-out' : '') + '">' + face(m) + '<span class="cg-m-w"><b data-noicon>' + esc(m.name) + '</b><span class="cg-m-s">' + provider(m) + (m.lead ? '<span>' + tHtml('Leads the branch') + '</span>' : '') + '</span>'
+    const rows = g.members.map(m => '<div class="cg-m' + (m.why ? ' is-out' : '') + '">' + face(m) + '<span class="cg-m-w"><b data-noicon>' + esc(m.name) + '</b><span class="cg-m-s">' + provider(m) + (m.lead ? '<span>' + tHtml('Leads the team') + '</span>' : '') + '</span>'
       + (m.why ? '<span class="cg-m-why">' + (WHY[m.why] ? tHtml(WHY[m.why]) : '') + '</span>' : m.role ? '<span class="cg-m-why" data-noicon>' + esc(m.role) + '</span>' : '') + (!m.why && limits(m).length ? '<span class="cg-m-no">' + esc(limits(m).join(' · ')) + '</span>' : '') + '</span><span class="cg-m-b"><button type="button" class="btn small" data-ask="' + esc(m.agent) + '"' + (m.why ? ' hidden' : '') + ' data-i18n title="Ask only this one, here">Ask</button><button type="button" class="btn small" data-own="' + esc(m.agent) + '"' + (layerId(m.agent) === null ? ' hidden' : '') + ' data-i18n title="Its own chat, with its model and effort">Chat</button></span></div>').join('');
-    const act = groups.can() ? (g.kind === 'branch' ? '<button type="button" class="cw-pi" data-do="branch"><span class="cw-pi-l" data-i18n>Edit branch</span></button><button type="button" class="cw-pi" data-do="company"><span class="cw-pi-l" data-i18n>Open in Company</span><span class="cw-pi-s" data-i18n>Jobs, people and rules of this branch</span></button>'
+    const act = groups.can() ? (g.kind === 'branch' ? '<button type="button" class="cw-pi" data-do="branch"><span class="cw-pi-l" data-i18n>Edit team</span></button><button type="button" class="cw-pi" data-do="company"><span class="cw-pi-l" data-i18n>Open in Teams</span><span class="cw-pi-s" data-i18n>Jobs, people and rules of this team</span></button>'
       : '<button type="button" class="cw-pi" data-do="edit"><span class="cw-pi-l" data-i18n>Edit group</span><span class="cw-pi-s" data-i18n>Name, look and who is in it</span></button><button type="button" class="cw-pi danger" data-do="delete"><span class="cw-pi-l" data-i18n>Delete group</span></button>') : '';
     host.popup(b, null, { cls: 'cg-pop', html: '<div class="cg-ms">' + (rows || '<div class="cw-empty">' + tHtml('Nobody works here yet.') + '</div>') + '</div>' + (act ? '<div class="cw-sep"></div>' + act : ''), wire: p => {
       portraits(p);
@@ -551,8 +551,8 @@ export function attach(host) {
   }
   function helloLine(g) {
     const here = g.members.filter(m => !m.why);
-    if (!g.members.length) return tHtml(g.kind === 'branch' ? 'Nobody works in this branch yet. Put agents into it first.' : 'There is nobody in this group.');
-    if (!here.length) return tHtml(g.kind === 'branch' ? 'Nobody in this branch is invited to the company yet, so nobody would answer.' : 'Nobody in this group can be reached right now.');
+    if (!g.members.length) return tHtml(g.kind === 'branch' ? 'Nobody works on this team yet. Put agents into it first.' : 'There is nobody in this group.');
+    if (!here.length) return tHtml(g.kind === 'branch' ? 'Nobody on this team is invited yet, so nobody would answer.' : 'Nobody in this group can be reached right now.');
     const apart = g.members.filter(m => m.why === 'one_chat').map(m => m.name), some = here.slice(0, 4).map(m => m.name).concat(here.length > 4 ? [more(here.length - 4)] : []);
     return (here.length === 1 ? tHtml('{name} answers here.', { name: esc(here[0].name) }) : tHtml('Write to all of them at once. {names} answer one after another, and each reads what the others said.', { names: esc(names(some)) }))
       + (apart.length ? ' ' + tHtml(apart.length === 1 ? '{names} keeps one single chat, so it is not part of this.' : '{names} keep one single chat each, so they are not part of this.', { names: esc(names(apart)) }) : '');
@@ -630,8 +630,8 @@ export function attach(host) {
     const next = [];
     if (wait.length) next.push('<div class="cg-next">' + tHtml(now.length ? 'Then {names}' : 'Next {names}', { names: '<span data-noicon>' + esc(names(wait.map(x => nameOf(x.agent)))) + '</span>' }) + '</div>');
     for (const x of late) next.push(line(x, about(x, '{name} cannot be reached. The office keeps trying.') + '<span class="cg-err" data-noicon>' + esc(String(x.error).split('\n')[0].slice(0, 300)) + '</span>', '', 'is-bad'));
-    for (const x of held) next.push(line(x, about(x, { agent_paused: '{name} is paused and answers when it goes on', not_ready: '{name} answers as soon as it has found its place', needs_attention: '{name} did not confirm its place, so it cannot answer yet. Look at it in Company', gone: '{name} is not in the office right now' }[x.held] || '{name} waits: {why}', { why: esc(said(x.held_why || '')) }), '', 'is-quiet'));
-    if (groups.ready() && G.paused && (wait.length || now.length)) next.push('<div class="cg-pause">' + tHtml('The company is paused, so nobody answers until you go on.') + '</div>');
+    for (const x of held) next.push(line(x, about(x, { agent_paused: '{name} is paused and answers when it goes on', not_ready: '{name} answers as soon as it has found its place', needs_attention: '{name} did not confirm its place, so it cannot answer yet. Look at it in Teams', gone: '{name} is not in the office right now' }[x.held] || '{name} waits: {why}', { why: esc(said(x.held_why || '')) }), '', 'is-quiet'));
+    if (groups.ready() && G.paused && (wait.length || now.length)) next.push('<div class="cg-pause">' + tHtml('Everyone is paused, so nobody answers until you go on.') + '</div>');
     if (V.session?.paused) next.push('<div class="cg-pause"><span>' + tHtml('They talked for a while without you, so the office stopped them here.') + '</span><button type="button" class="btn small" data-go="1">' + tHtml('Let them go on') + '</button></div>');
     for (const x of now) liveOf(x);
     const changed = [put(before, past), put(after, next)].some(Boolean), drew = drawLive();

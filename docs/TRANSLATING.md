@@ -33,7 +33,7 @@ notes are in English.
 2. Keep placeholders such as `{name}` and `{n}` intact. They may move within a sentence.
    Use plain text, not HTML or JavaScript. Preserve literal command names and keyboard
    shortcuts. A prefix such as `providers::` allows context-specific translations:
-   a Git branch and an office branch are different things.
+   `Open` on a button and a job that is `Open` are different words in most languages.
 3. For a new language, add its tag and direction to `languages` in `app/vo-i18n.js`
    (also `regionalDefaults` if it should be a regional fallback), its native
    name as a fixed-value option in `#mm-language` in `app/index.html` (keep

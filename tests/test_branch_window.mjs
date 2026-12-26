@@ -32,7 +32,7 @@ try {
         const o = await office(), p = o.page;
         await p.evaluate(() => branchEditPrompt('LAB'));
         assert.deepEqual(await o.look('Alpha'), { on: false, provider: 'OpenClaw', place: 'Headquarters', kind: '' });
-        assert.deepEqual(await o.look('Beta'), { on: false, provider: 'Hermes', place: 'No branch yet', kind: '' });
+        assert.deepEqual(await o.look('Beta'), { on: false, provider: 'Hermes', place: 'No team yet', kind: '' });
         assert.equal((await o.look('Gamma')).provider, 'OpenCode');
         assert.equal(await o.dialog().locator('.vo-btn--primary').isDisabled(), true, 'nothing to save yet');
         r.pass('every row says what the agent runs on and where it belongs now');
@@ -40,7 +40,7 @@ try {
         await o.row('Alpha').click(); await o.row('Beta').click();
         assert.deepEqual(await o.look('Alpha'), { on: true, provider: 'OpenClaw', place: 'Moves from Headquarters', kind: 'is-move' });
         assert.deepEqual(await o.look('Beta'), { on: true, provider: 'Hermes', place: 'Joins', kind: 'is-join' });
-        assert.equal(await o.dialog().locator('.vo-bw-sum').textContent(), '1 joins, 1 moves here from another branch');
+        assert.equal(await o.dialog().locator('.vo-bw-sum').textContent(), '1 joins, 1 moves here from another team');
         await o.row('Alpha').click();
         assert.equal((await o.look('Alpha')).place, 'Headquarters', 'taken back');
         await o.row('Alpha').click();
@@ -68,7 +68,7 @@ try {
         const o = await office(), p = o.page;
         await p.evaluate(() => branchCreatePrompt());
         await p.fill('#vo-bw-name', 'Support'); await o.row('Gamma').click();
-        await p.keyboard.press('Escape'); await p.waitForSelector('.vo-dialog >> text=Discard this branch?');
+        await p.keyboard.press('Escape'); await p.waitForSelector('.vo-dialog >> text=Discard this team?');
         await p.keyboard.press('Escape'); await p.waitForTimeout(200);
         assert.equal(await o.dialog().count(), 1, 'Escape in the question goes back to the window');
         await o.dialog().getByRole('button', { name: 'Cancel' }).click(); await p.getByRole('button', { name: 'Discard' }).click(); await p.waitForTimeout(900);
@@ -78,8 +78,8 @@ try {
 
         await p.evaluate(() => branchCreatePrompt());
         const create = o.dialog().locator('.vo-btn--primary'), wrong = o.dialog().locator('.vo-bw-wrong');
-        await create.click(); assert.equal(await wrong.textContent(), 'Give the branch a name.');
-        await p.fill('#vo-bw-name', '  lab '); await create.click(); assert.equal(await wrong.textContent(), 'There is a branch with this name already.'); assert.ok(await wrong.isVisible());
+        await create.click(); assert.equal(await wrong.textContent(), 'Give the team a name.');
+        await p.fill('#vo-bw-name', '  lab '); await create.click(); assert.equal(await wrong.textContent(), 'There is a team with this name already.'); assert.ok(await wrong.isVisible());
         await p.fill('#vo-bw-name', 'Lab?'); assert.equal(await wrong.textContent(), ''); await o.row('Gamma').click(); await o.dialog().locator('.vo-bw-emoji').nth(3).click(); await o.dialog().locator('.vo-bw-color').nth(4).click();
         await create.click();
         const c = await o.saved(x => x.branches.length === 3), made = c.branches[2];
@@ -87,8 +87,8 @@ try {
         assert.equal(branchOf(c, 'gamma'), 'LAB_2');
         r.pass('no name and a name that is taken are told; a branch is made once, with everything chosen');
 
-        await p.evaluate(() => branchEditPrompt('LAB_2')); await o.dialog().getByRole('button', { name: 'Delete branch' }).click();
-        await p.locator('.vo-dialog', { hasText: 'Its agent stays in the office' }).getByRole('button', { name: 'Delete branch' }).click();
+        await p.evaluate(() => branchEditPrompt('LAB_2')); await o.dialog().getByRole('button', { name: 'Delete team' }).click();
+        await p.locator('.vo-dialog', { hasText: 'Its agent stays in the office' }).getByRole('button', { name: 'Delete team' }).click();
         const d = await o.saved(x => x.branches.length === 2);
         assert.equal(branchOf(d, 'gamma'), 'UNASSIGNED'); assert.equal(await o.dialog().count(), 0);
         assert.deepEqual(o.errors, []); await o.context.close();
@@ -98,7 +98,7 @@ try {
         const o = await office(), p = o.page;
         await p.evaluate(() => branchEditPrompt('HQ'));
         const names = () => p.locator('.vo-bw-row strong').allTextContents(), heads = () => p.locator('.vo-bw-group-head').evaluateAll(a => a.map(n => n.textContent));
-        assert.deepEqual(await heads(), ['In this branch1', 'No branch yet2']);
+        assert.deepEqual(await heads(), ['On this team1', 'No team yet2']);
         await o.dialog().getByRole('button', { name: 'Provider' }).click(); assert.deepEqual(await heads(), ['Hermes1', 'OpenClaw1', 'OpenCode1']);
         await o.row('Beta').click();
         await p.fill('.vo-bw input[type=search]', 'hermes'); assert.deepEqual(await names(), ['Beta']); assert.equal((await o.look('Beta')).on, true, 'searching keeps the choice');
@@ -116,7 +116,7 @@ try {
         const card = () => p.locator('.vo-bc').evaluateAll(a => a.map(n => [n.querySelector('.vo-bc-toggle strong').textContent, n.querySelector('.vo-bc-sub').textContent, [...n.querySelectorAll('.vo-bc-row')].map(x => x.querySelector('strong').textContent + '/' + x.querySelector('.vo-bw-provider').textContent)]));
         await p.waitForSelector('.vo-bc');
         const first = await card();
-        assert.deepEqual(first.map(x => [x[0], x[2]]), [['Headquarters', ['Alpha/OpenClaw']], ['Lab', []], ['No branch yet', ['Beta/Hermes', 'Gamma/OpenCode']]]);
+        assert.deepEqual(first.map(x => [x[0], x[2]]), [['Headquarters', ['Alpha/OpenClaw']], ['Lab', []], ['No team yet', ['Beta/Hermes', 'Gamma/OpenCode']]]);
         assert.match(first[2][1], /^2 agents/); assert.equal(first[1][1], 'Nobody yet');
         await p.locator('.vo-bc-row', { hasText: 'Beta' }).locator('select').selectOption('LAB');
         const c = await o.saved(x => branchOf(x, 'beta') === 'LAB'); assert.equal(branchOf(c, 'alpha'), 'HQ');

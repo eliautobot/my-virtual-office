@@ -81,7 +81,7 @@ class Context:
         self.fns = {}
         self.actions = {}            # name -> callable, registered by the parts that reach agents
         self.started = False
-        self.problem = "The organization layer has not started."
+        self.problem = "Teams has not started."
         self._spaces = {}
         self._lock = threading.RLock()
         self._logged = {}
@@ -122,7 +122,7 @@ class Context:
         found = self._spaces.get(name)
         if found is None:
             if name == PRACTICE and self.started:
-                raise OrgError(404, "no_practice", "There is no practice company yet.")
+                raise OrgError(404, "no_practice", "There are no practice teams yet.")
             raise OrgError(503, "unavailable", self.problem)
         return found
 
@@ -149,7 +149,7 @@ class Context:
     def open_spaces(self):
         folder = self.data_dir()
         if not folder:
-            self.problem = "The office did not say where its data is, so the organization layer is off."
+            self.problem = "The office did not say where its data is, so Teams is off."
             print(f"[organization] {self.problem}")
             return
         real = Space(REAL, folder, self.call, life=lambda event: self.call("publish_life", event), clock=self.now)
@@ -403,7 +403,7 @@ def shutdown():
             print(f"[organization] {name} did not stop: {type(exc).__name__}: {exc}")
     CTX.close()
     CTX.started = False
-    CTX.problem = "The organization layer has stopped."
+    CTX.problem = "Teams has stopped."
 
 
 __all__ = ["CTX", "Context", "OrgError", "PracticeCompany", "Space", "shutdown", "start"]

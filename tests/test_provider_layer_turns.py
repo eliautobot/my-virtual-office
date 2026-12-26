@@ -24,6 +24,7 @@ class FakeLayer:
         self.interrupt, self.sent, self.chats, self.stops, self.up = interrupt, [], 0, 0, True
         self.library, self.keep, self.kept, self.files = library, list(keep or []), [], []
         self.stopping, self.asked, self.expects = list(stopping or []), [], []      # stopping: what each request to stop gets
+        self.created, self.listed, self.renamed, self.rename = [], [], [], (200, {})       # listed: the agent's chats as the layer has them
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -46,7 +47,11 @@ class FakeLayer:
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
                 if self.path == "/api/chat-sessions/create":
                     fake.chats += 1
+                    fake.created.append(body)
                     return self.reply(fake.create or (200, {"session": {"id": fake.chats}}))
+                if self.path == "/api/chat-sessions/rename":
+                    fake.renamed.append(body)
+                    return self.reply(fake.rename)
                 if self.path == "/api/providers/interrupt":
                     fake.stops += 1
                     fake.asked.append(body)
@@ -71,6 +76,8 @@ class FakeLayer:
                 return self.reply(fake.runs.pop(0) if fake.runs else (200, {"runId": "r1"}))
 
             def do_GET(self):
+                if self.path.startswith("/api/chat-sessions?"):
+                    return self.reply((200, {"sessions": fake.listed}))
                 if urlsplit(self.path).path == "/api/chat/attachments":
                     return self.reply((200, {"attachments": [{"id": ident} for ident in fake.library]}))
                 parse_qs(urlsplit(self.path).query)
@@ -479,3 +486,22 @@ def test_only_a_group_s_own_chats_are_forgotten_and_a_provider_that_is_away_is_a
     assert not turns.forget(fake, chats, SLOT) and chats.of(SLOT) == [("7", 97)]
     assert turns.forget(fake, chats, SLOT) and chats.of("Company") == [("7", 97)]
     assert all(body["group"] is True for body in fake.asked) and len(fake.asked) == 3
+
+
+def test_a_chat_is_found_by_its_label_and_shown_by_its_title(layer):
+    chats = turns.Chats()
+    fake = layer(polls=[end()])
+    assert turn(fake, chats=chats, label="Company", title="Teams")["ok"]
+    assert chats.names() == ["Company"] and fake.created[-1]["label"] == "Teams" and fake.renamed == []
+
+
+@pytest.mark.parametrize("label, renamed", [("Company", True), ("My own name for it", False)])
+def test_an_older_chat_gets_the_title_once_unless_a_person_named_it(layer, label, renamed):
+    turns._TITLED.clear()
+    chats = turns.Chats()
+    chats.set(("7", "Company"), 41)
+    fake = layer(polls=[end(), end()])
+    fake.listed, fake.rename = [{"id": 40, "label": "Company"}, {"id": 41, "label": label}], (502, {"error": "not now"})
+    for _ in range(2):
+        assert turn(fake, chats=chats, label="Company", title="Teams")["ok"], "a title that cannot be changed stops nothing"
+    assert [(body["session"], body["label"]) for body in fake.renamed] == ([(41, "Teams")] if renamed else []) and fake.chats == 0

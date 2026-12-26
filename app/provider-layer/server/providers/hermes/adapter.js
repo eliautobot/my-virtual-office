@@ -8,6 +8,7 @@ import dns from 'node:dns/promises';
 import net from 'node:net';
 import { BUILTIN_MANIFESTS } from '../manifest.js';
 import { privateAddress } from '../models.js';
+import { defaultsOps } from '../defaults.js';
 import { HermesLink, KIND, probe } from './link.js';
 import { LinkChat } from './chat.js';
 import { LinkActivity } from './activity.js';
@@ -20,6 +21,7 @@ const manifest = BUILTIN_MANIFESTS.find(m => m.id === KIND);
 const DEFAULTS = Object.fromEntries(manifest.fields.filter(f => f.type !== 'secret' && f.default !== undefined).map(f => [f.key, f.default]));
 /** The largest medium an answer's media are fetched up to (Hermes' own file route caps its own size too). */
 export const MEDIA_MAX = 40 * 1024 * 1024;
+const own = defaultsOps('hermes');
 const links = new Map();   // connectionId → HermesLink
 let host = { emit: () => {}, persist: () => {} };
 const fail = (code, message, extra = {}) => Object.assign(new Error(message), { code, ...extra });
@@ -114,6 +116,9 @@ const adapter = {
   async answer(p) { return (await linkFor(p)).chat.answer(p); },
   async history(p) { return (await linkFor(p)).chat.history(p); },
   async models(p) { return (await linkFor(p)).chat.models(p); },
+  /** The agent's own default model and thinking level (../defaults.js); a change needs Full access. */
+  async defaults(p) { return own.defaults(await linkFor(p), p); },
+  async setDefaults(p) { if ((p.config || {}).access === 'chat') throw fail('forbidden', 'This connection has no management access: its agents are not changed from here'); return own.setDefaults(await linkFor(p), p); },
   async sessions(p) { return (await linkFor(p)).chat.sessions(p); },
   async patchSession(p) { return (await linkFor(p)).chat.patchSession(p); },
   async deleteSession(p) { return (await linkFor(p)).chat.deleteSession(p); },

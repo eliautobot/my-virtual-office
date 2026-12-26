@@ -1791,10 +1791,20 @@
         return n + 1;
     }
 
+    // Who is well outside the view (a phone shows a part of the office): the classic drawing, which only keeps their state
+    // going here, runs every tenth picture for them, a different one for each. The classic look leaves them out as well.
+    function outside(e, i) {
+        if ((st0.frame + i) % 10 === 0 || typeof S.project !== 'function' || (typeof editMode !== 'undefined' && editMode)) return false;
+        var p = S.project(e.x, e.y, 20), m = 260, low = typeof _coverTop === 'function' ? _coverTop() : displayH;
+        if (p.x > -m && p.x < displayW + m && p.y > -m && p.y < low + m) return false;
+        e.characterRect = null; e.nameTagRect = null;
+        return true;
+    }
     // ---------- the frame ----------
-    var lastNow = 0;
+    var lastNow = 0, st0 = { frame: 0 };
     S.peopleItems = function (out, idFor, now, runLegacy) {
         var g = G();
+        st0.frame++;
         var dt = lastNow ? Math.max(1, Math.min(100, now - lastNow)) : 16;
         lastNow = now;
         drawn = new Map();
@@ -1803,14 +1813,14 @@
         for (i = 0; i < ag.length; i++) {
             var a = ag[i];
             if (!a || !isFinite(a.x) || !isFinite(a.y)) continue;
-            if (runLegacy && typeof a.draw === 'function') runLegacy(a);
+            if (runLegacy && typeof a.draw === 'function' && !outside(a, i)) runLegacy(a);
             try { pushPerson(a, out, idFor('agent', i, a), now, dt, sitters, 'agent'); } catch (e) { warnOnce('agent', e); }
         }
         var pets = typeof g.officePets !== 'undefined' ? g.officePets || [] : [];
         for (i = 0; i < pets.length; i++) {
             var p = pets[i];
             if (!p || !isFinite(p.x) || !isFinite(p.y)) continue;
-            if (runLegacy && typeof p.draw === 'function') runLegacy(p);
+            if (runLegacy && typeof p.draw === 'function' && !outside(p, i)) runLegacy(p);
             try { pushPet(p, out, idFor('pet', i, p), now, dt); } catch (e) { warnOnce('pet', e); }
         }
         // v0.16 the radio hosts (radio-office.js): people of their own, drawn like the agents
@@ -1818,14 +1828,14 @@
         for (i = 0; i < rh.length; i++) {
             var h = rh[i];
             if (!h || !isFinite(h.x) || !isFinite(h.y)) continue;
-            if (runLegacy && typeof h.draw === 'function') runLegacy(h);
+            if (runLegacy && typeof h.draw === 'function' && !outside(h, i)) runLegacy(h);
             try { pushPerson(h, out, idFor('host', i, h), now, dt, sitters, 'host'); } catch (e) { warnOnce('host', e); }
         }
         var ex = typeof g._lifeExtras !== 'undefined' ? g._lifeExtras || [] : [];
         for (i = 0; i < ex.length; i++) {
             var x = ex[i];
             if (!x || !isFinite(x.x) || !isFinite(x.y)) continue;
-            if (runLegacy && typeof x.draw === 'function') runLegacy(x);
+            if (runLegacy && typeof x.draw === 'function' && !outside(x, i)) runLegacy(x);
             if (typeof x.getAppearance !== 'function') continue;
             try { pushPerson(x, out, idFor('extra', i, x), now, dt, sitters, 'extra'); } catch (e) { warnOnce('extra', e); }
         }

@@ -253,8 +253,7 @@
       }).catch(()=>{});
       const c = await x.connection();
       if (c && body.isConnected) {
-        const m = await modelFor(x,c,false);
-        setBrain(label(a),m.display);
+        setBrain(label(a),summary(await x.defaults()));
       }
     }).catch(()=>{});
   }
@@ -267,45 +266,134 @@
   }
   const getWork = a => data('agent-workspace',a);
   const getPC = a => data('agent-pc',a);
-  const canManage = (x,c) => c?.level === 'manage' && x.level === 'manage' && c.config?.access === 'full';
-  const ref = m => typeof m === 'string' ? m : m?.primary || '';
-  async function modelFor(x,c,full) {
-    if (c.status?.state !== 'connected') return {display:'Connection offline'};
-    if (c.level !== 'manage') return {display:'Provider default'};
-    if (c.kind === 'openclaw') {
-      const r = await x.menu('agents.list');
-      const item = r.agents?.find(v => v.id === x.native);
-      if (!item) throw new Error('This agent is no longer listed by OpenClaw.');
-      const own = ref(item.model), model = own || ref(item.effectiveModel);
-      const result = {display:model || 'Provider default', effort:item.thinkingDefault, selected:own};
-      if (full && canManage(x,c)) {
-        const list = await x.menu('models.list');
-        result.options = [{label:'Use provider default',value:''}, ...(list.models || []).filter(m=>m.available!==false).map(m=>{
-          const value = m.provider ? m.provider + '/' + m.id : m.id;
-          return {label:value,value};
-        })];
+  // ---- the default model and thinking level
+  // One shape for every provider: the provider layer's (server/agent-defaults.js), or the office's own Claude Code agents'.
+  async function defaultsOf(x,a) {
+    if (x && x.provider.kind !== 'office') return {read:() => x.defaults(),save:change => x.setDefaults(change)};
+    if (a.providerKind !== 'claude-code') return null;
+    const url = '/api/agent-run-options', at = {kind:a.providerKind,agent:key(a)};
+    const view = d => ({kind:a.providerKind,by:'office',model:d.model || null,effort:d.effort || null,inherit:true,
+      fallback:d.agentModel || d.models.find(m=>m.isDefault)?.id || null,models:d.models,can:{model:d.canChange,effort:d.canChange},
+      ...(d.canChange ? {} : {why:'manager'})});
+    const ask = async (path,options) => {
+      const r = await fetch(path,options), d = await r.json();
+      if (!r.ok || d.ok === false) throw new Error(d.error || 'Unavailable');
+      return d;
+    };
+    const first = await ask(url + '?' + new URLSearchParams(at),{cache:'no-store'});
+    if (!first.models?.length) return null;            // (its program names no models: the plain field below)
+    return {read:async () => view(first),save:async ({model,effort}) => ({defaults:view(await ask(url,{method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({...at,model:model || '',effort:effort || ''})}))})};
+  }
+  const LEVELS = {off:'Off',none:'Off',minimal:'Minimal',low:'Low',medium:'Medium',high:'High',xhigh:'Extra high',max:'Max',ultra:'Ultra'};
+  const levelName = (id,row) => { const s = LEVELS[id] || row?.effort?.find(e=>e.id === id)?.label || id; return s[0].toUpperCase() + s.slice(1); };
+  const WHY = {
+    manager:'Only a manager of this agent can see and change its defaults.', offline:'Connection offline',
+    access:'This connection may only chat. Give it management access in Agent Providers to change the defaults.',
+    pairing:'MausBot gave this office chat access only. Pair it again as an administrator to change the defaults.',
+    none:'This connection offers no models to choose from. The provider manages the default.',
+  };
+  function scopeText(d) {
+    const out = [d.by === 'office' ? 'This office keeps these defaults and starts every new chat with them. Chats that exist already and the provider\'s own settings stay as they are.' :
+      'The provider keeps these defaults. They count wherever this agent works, also outside this office. Chats that exist already can keep their own model.'];
+    if (d.kind === 'nanobot') out.push('The thinking level belongs to the model preset and counts for every chat that uses it.');
+    if (d.kind === 'agent-zero') out.push('In Agent Zero the thinking level is a part of the model preset.');
+    if (d.kind === 'openclaw' && d.effortBy === 'office') out.push('This OpenClaw version cannot keep a thinking level for one agent. This office keeps it and starts new chats with it.');
+    if (d.kind === 'paperclip') out.push('Some models take more levels. You can set those in Paperclip.');
+    return out;
+  }
+  const rowOf = (d,id) => d.models.find(m=>m.id === (id || d.fallback));
+  const modelText = (d,id) => id ? rowOf(d,id)?.label || id : rowOf(d,'') ? say('Provider default') + ': ' + rowOf(d,'').label : say('Provider default');
+  const levelText = (d,id,effort) => effort ? say(levelName(effort,rowOf(d,id))) : say('The model\'s own level');
+  const summary = d => d.why && !d.model && !d.fallback ? say(d.why === 'offline' ? WHY.offline : 'Provider default') :
+    [rowOf(d,d.model)?.label || d.model || say('Provider default'),...(d.effort || d.effortNow ? [say(levelName(d.effort || d.effortNow,rowOf(d,d.model)))] : [])].join(' · ');
+  function field(name,control) {
+    const l = el('label','ah-field');
+    l.append(el('span','',name),control);
+    return l;
+  }
+  /** The two choices and their one Save. saved(): the page is drawn again. */
+  function defaultsForm(panel,a,src,d,saved) {
+    panel.replaceChildren(el('h3','','Default model and thinking level'),el('p','ah-help','Every new conversation with this agent starts with these.'));
+    const scope = scopeText(d);
+    if (d.gone) panel.append(el('p','ah-help ah-warn','The saved model is no longer offered. New chats use the provider\'s own default until you choose another one.'));
+    if (!d.can.model && !d.can.effort) {
+      if (d.model || d.fallback || d.effort) {
+        panel.append(el('strong','ah-model',modelText(d,d.model)));
+        panel.append(el('p','ah-help',say('Thinking level: {level}',{level:levelText(d,d.model,d.effort || d.effortNow)})));
       }
-      return result;
+      return panel.append(el('p','ah-help',WHY[d.why] || WHY.none));
     }
-    if (c.kind === 'hermes') {
-      if (!full) {
-        const r = await x.menu('profiles.list');
-        return {display:r.profiles?.find(p=>p.name === x.native)?.model || 'Profile default'};
+    const model = el('select','ah-select'), effort = el('select','ah-select'), hint = el('p','ah-help');
+    hint.setAttribute('role','status');
+    if (d.inherit || !d.model) model.add(new Option(say('Use provider default') + (rowOf(d,'') ? ': ' + rowOf(d,'').label : ''),''));
+    for (const m of d.models) model.add(new Option(m.label,m.id));
+    model.value = d.model || '';
+    model.disabled = !d.can.model;
+    const now = () => ({model:model.value || null,effort:effort.value || null});
+    const setOf = id => { const r = rowOf(d,id); return r && 'effortSet' in r ? r.effortSet || null : (id || null) === (d.model || null) ? d.effort : null; };
+    function levels(want) {
+      const row = rowOf(d,model.value), list = row?.effort || [], same = (model.value || null) === d.model;
+      effort.replaceChildren();
+      if (!row?.fixed || !want) effort.add(new Option(row?.effortDefault && row.effortDefault !== want ? say('The model\'s own: {level}',{level:say(levelName(row.effortDefault,row))}) : say('The model\'s own level'),''));
+      for (const e of list) effort.add(new Option(say(levelName(e.id,row)),e.id));
+      // (a level set elsewhere that this model does not name: shown as it is, never dropped in silence)
+      if (want && same && !list.some(e=>e.id === want)) effort.add(new Option(levelName(want,row),want));
+      effort.value = want && [...effort.options].some(o=>o.value === want) ? want : '';
+      effort.disabled = !d.can.effort && !(row?.effort?.length && d.can.model) || !list.length;
+      const text = !row?.effort && d.later && !same ? 'Save the model first. Its thinking levels appear afterwards.' :
+        !list.length ? 'This model has no thinking levels to choose from.' :
+        same && !d.effort && d.effortNow ? say('In use now: {level}',{level:say(levelName(d.effortNow,row))}) : '';
+      hint.textContent = text ? say(text) : '';
+      hint.hidden = !text;
+    }
+    const dirty = () => now().model !== (d.model || null) || now().effort !== setOf(model.value);
+    const save = btn('Save defaults','check',async () => {
+      const next = now(), lines = [];
+      if (next.model !== (d.model || null)) lines.push(say('Model: {from} → {to}',{from:modelText(d,d.model),to:modelText(d,next.model)}));
+      if (next.effort !== setOf(next.model) || lines.length) lines.push(say('Thinking level: {from} → {to}',{from:levelText(d,d.model,d.effort),to:levelText(d,next.model,next.effort)}));
+      const all = [model,effort,save], was = all.map(n=>n.disabled);
+      all.forEach(n=>{n.disabled = true;});
+      let done = false;
+      try {
+        if (!await _voConfirm({title:say('Change the defaults of {name}?',{name:a.name}),body:lines.join('\n') + '\n\n' + scope.map(t=>say(t)).join(' '),okLabel:'Save defaults'}) || !panel.isConnected) return;
+        const change = {...next,revision:d.revision};
+        let r = await src.save(change);
+        if (r?.confirm) {
+          if (!await _voConfirm({title:'Confirm this model',body:r.confirm,okLabel:'Save defaults'}) || !panel.isConnected) return;
+          r = await src.save({...change,confirm:true});
+        }
+        done = true;
+        _voNotify(say('Defaults saved for {name}',{name:a.name}),'success');
+        for (const w of r?.warnings || []) _voNotify(w,'warning');
+      } catch(e) {
+        if (!e?.quiet) _voNotify(explain(e),'error');
+        // (changed elsewhere, or the first half saved: what is true now is read again)
+        done = ['conflict','unconfirmed','stale'].includes(e?.code) || /^The model is saved/.test(e?.message || '');
+      } finally {
+        all.forEach((n,i)=>{n.disabled = was[i];});
+        if (done && panel.isConnected) saved();
       }
-      const r = await x.menu('models.options',{profile:x.native});
-      const result = {display:r.model || 'Profile default',selected:r.provider+'/'+r.model};
-      if (canManage(x,c)) result.options = (r.providers || []).filter(p=>p.authenticated!==false || p.is_current)
-        .flatMap(p=>(p.models||[]).map(model=>({label:(p.name||p.slug)+' / '+model,value:p.slug+'/'+model,provider:p.slug,model})));
-      return result;
-    }
-    if (c.kind === 'codex') {
-      const r = await x.menu('config.read');
-      return {display:r.settings?.model || 'Codex default',effort:r.settings?.model_reasoning_effort};
-    }
-    return {display:'Provider default'};
+    },'ah-primary');
+    const update = () => {save.disabled = !dirty();};
+    model.onchange = () => {
+      const kept = effort.value, row = rowOf(d,model.value);
+      levels((model.value || null) === d.model || (row && 'effortSet' in row) ? setOf(model.value) : row?.effort?.some(e=>e.id === kept) ? kept : null);
+      update();
+    };
+    effort.onchange = update;
+    levels(setOf(model.value));
+    update();
+    const fields = el('div','ah-fields');
+    fields.append(field('Model',model),field('Thinking level',effort));
+    const row = el('div','ah-row');
+    row.append(save);
+    panel.append(fields,hint,row);
+    for (const text of scope) panel.append(el('p','ah-help',text));
+    if (d.why) panel.append(el('p','ah-help',WHY[d.why]));
   }
   async function brain(body,a) {
-    heading(body,'Brain','Provider and default model for new conversations.');
+    heading(body,'Brain','Provider, default model and thinking level for new conversations.');
     const x = profile(a);
     const card = el('div','ah-block');
     const p = el('div','ah-row');
@@ -334,42 +422,15 @@
         const jump = btn('Manage connection','window',()=>exitTo(()=>window.voPL?.openProviders(c?.id || a.providerKind)),'ah-quiet');
         p.append(jump);
       }
-      const m = c ? await modelFor(x,c,true) : {display:a.model || x?.provider.model || 'Provider managed'};
+      const src = managed && !c ? null : await defaultsOf(managed ? x : null,a);
       if (!body.isConnected) return;
-      panel.replaceChildren(el('h3','','Default model'),el('strong','ah-model',m.display === 'inherit' ? 'Provider default' : m.display));
-      if (m.effort) panel.append(el('p','ah-help',say('Thinking level: {level}',{level:m.effort})));
-      if (m.options?.length) {
-        const select = el('select','ah-select');
-        select.setAttribute('aria-label','Default model');
-        if (!m.options.some(o=>o.value === m.selected)) m.options.unshift({value:m.selected,label:m.display});
-        for (const o of m.options) select.add(new Option(o.label,o.value,false,o.value === m.selected));
-        const save = btn('Apply model','check',async()=>{
-          const next = m.options.find(o=>o.value===select.value);
-          if (!next || next.value === m.selected) return;
-          save.disabled = select.disabled = true;
-          try {
-            const yes = await _voConfirm({title:say('Change the live model for {name}?',{name:a.name}),body:connection + ' / ' + x.native + ': ' + m.display + ' → ' + next.label + '. ' + say('This changes the provider, including other offices using this agent. Existing chats can keep their own model.'),okLabel:'Change model'});
-            if (!yes || !body.isConnected) return;
-            if (kind === 'openclaw') await x.menu('agents.update',{agentId:x.native,model:next.value || null});
-            else {
-              const change = {profile:x.native,provider:next.provider,model:next.model};
-              const r = await x.menu('model.default',change);
-              if (r?.confirm_required) {
-                if (!await _voConfirm({title:'Confirm Hermes model',body:r.confirm_message || 'This model is expensive.',okLabel:'Change model'}) || !body.isConnected) return;
-                await x.menu('model.default',{...change,confirm:true});
-              }
-            }
-            if (body.isConnected) { _voNotify(say('Model saved for {name}',{name:a.name}),'success'); show('brain'); }
-          } catch(e) { _voNotify(explain(e),'error'); }
-          finally { select.disabled=false; save.disabled = select.value === m.selected; }
-        },'ah-primary');
-        save.disabled = true;
-        select.onchange = () => {save.disabled=select.value === m.selected;};
-        const row = el('div','ah-row');
-        row.append(select,save);
-        panel.append(row,el('p','ah-help','Changes apply to the live provider, not just this office.'));
+      if (src) {
+        const d = await src.read();
+        if (!body.isConnected) return;
+        defaultsForm(panel,a,src,d,()=>show('brain'));
       } else if (!managed && (await getWork(a)).settings?.modelEditable) {
         if (!body.isConnected) return;
+        panel.replaceChildren(el('h3','','Default model'));
         const input = el('input','ah-select');
         input.type = 'text';
         input.placeholder = 'Use provider default';
@@ -396,9 +457,8 @@
         row.append(input,apply);
         panel.append(row,el('p','ah-help','Use a model ID supported by this provider. Changes apply to the live agent.'));
       } else {
-        panel.append(el('p','ah-help',c?.config?.access === 'chat' ? 'Chat-only connection. A manager controls the default model.' :
-          kind === 'codex' ? 'Codex defaults apply to the entire machine. Choose a different model in a chat without changing other agents.' :
-          'This provider manages the default outside the office.'));
+        panel.replaceChildren(el('h3','','Default model'),el('strong','ah-model',a.model && a.model !== 'inherit' ? a.model : 'Provider default'),
+          el('p','ah-help','This provider manages the default outside the office.'));
       }
     } catch(e) { message(panel,explain(e)); }
     const scope = el('div','ah-block');

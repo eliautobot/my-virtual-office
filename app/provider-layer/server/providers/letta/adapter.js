@@ -1,7 +1,8 @@
 // My Virtual Office. Copyright (c) 2026 My Virtual Office. Licensed under the GNU AGPL-3.0 (see LICENSE).
 import {remoteAdapter,fail,incompatible} from '../remote.js';
 import {agentId,sessions,history} from './sessions.js';
-import {manage,monitor,models,removeConversation} from './management.js';
+import {full,manage,monitor,models,removeConversation} from './management.js';
+import {defaultsOps} from '../defaults.js';
 import {LettaChat} from './chat.js';
 
 const text=(s,n=120)=>typeof s==='string'?s.trim().slice(0,n):'';
@@ -70,6 +71,10 @@ async function menu(l,{method,params}) {
   return {blocks:data.filter(b=>b?.hidden!==true).slice(0,100).map(b=>({label:text(b?.label,128),...(b?.label!==text(b?.label,128)?{unavailable:true}:{}),description:text(b?.description,350),
     limit:Number.isSafeInteger(b?.limit)?b.limit:null,readOnly:b?.read_only===true,length:typeof b?.value==='string'?b.value.length:0}))};
 }
+// (an agent's own model and thinking level: with management access only, as its other settings)
+const own=defaultsOps('letta');
+const managed=fn=>scoped((l,p)=>{ full(l); return fn(l,p); });
+
 export default remoteAdapter('letta',{
   prefix:'/v1',auth:key=>({Authorization:'Bearer '+key}),
   validate({agentId:id}) {
@@ -93,5 +98,6 @@ export default remoteAdapter('letta',{
     return {agents:list.map(({id,name})=>({id,name,emoji:'🧠',role:'Letta agent'})),defaultId:list[0]?.id};
   },
   monitor,
-  operations:{menu,models:scoped(models),stop:scoped((l,p)=>l.chat.stop(p)),deleteSession:scoped(removeConversation),approve:(l,p)=>l.chat.approve(p),sessions:scoped(sessions),history:scoped(history),run:scoped((l,p)=>l.chat.run(p))},
+  operations:{menu,models:scoped(models),stop:scoped((l,p)=>l.chat.stop(p)),deleteSession:scoped(removeConversation),approve:(l,p)=>l.chat.approve(p),sessions:scoped(sessions),history:scoped(history),run:scoped((l,p)=>l.chat.run(p)),
+    defaults:managed(own.defaults),setDefaults:managed(own.setDefaults)},
 });

@@ -31,6 +31,7 @@ import { ProviderHost } from './server/providers/host.js';
 import { Connections } from './server/connections.js';
 import { Agents, peopleResolver } from './server/agents.js';
 import { AgentProviders, isProviderKey } from './server/agent-providers.js';
+import { AgentDefaults } from './server/agent-defaults.js';
 import { Attachments } from './server/chat/attachments.js';
 import { References } from './server/chat/references.js';
 import { ProviderMedia } from './server/chat/provider-media.js';
@@ -161,6 +162,8 @@ export async function createHost({ data, secret, keyFile = null, officeDir = nul
   // Keep a manual reconnect from cutting off a live reply, or starting a new one mid-handshake.
   connections.isAnswering = agentProviders.isAnswering = id => [...chat.runs.values()].some(r => r.connectionId === String(id) && !r.done && !r.uncertain);
   chat.reconnecting = agentProviders.reconnecting;
+  // each agent's default model and thinking level (Agent Studio > Brain)
+  const defaults = chat.defaults = new AgentDefaults({ agents, connections, registry, agentProviders, audit, log });
   // the voice (My Virtual World's server/voice/, vo-voice.mjs): Settings → Voice's services, each agent's own voice. As for
   // chat, every agent may be heard by whoever may chat (agentOk above); only the office's owners manage an agent's voice.
   const voiceAgents = { get: id => agents.get(id), list: () => agents.list(), update: (id, patch, actor) => agents.update(id, patch, actor),
@@ -186,7 +189,7 @@ export async function createHost({ data, secret, keyFile = null, officeDir = nul
   // ---------------------------------------------------------------- routes
   const router = new Router();
   const ok = (json, status = 200) => ({ status, json });
-  addProviderRoutes(router, { registry, host, connections, agentProviders, chat, references, attachments, agents });
+  addProviderRoutes(router, { registry, host, connections, agentProviders, chat, references, attachments, agents, defaults });
   addVoiceRoutes(router, voice);
   addOfficeVoiceRoutes(router, { voice, perms, connections });
   const health = () => ({ ok: true, host: host.status(), helperPid: host.child?.pid ?? null, pid: process.pid, kinds: registry.list().filter(m => m.implemented).map(m => m.id),

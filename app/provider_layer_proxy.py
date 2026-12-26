@@ -10,6 +10,7 @@ byte for byte. The layer's event bus arrives here as server-sent events (counted
 """
 
 import base64
+import gzip
 import hashlib
 import hmac
 import http.client
@@ -480,6 +481,25 @@ class ProviderLayer:
         if handler.command != "HEAD":
             handler.wfile.write(body)
 
+    @staticmethod
+    def _packed(handler, resp):
+        """A finished JSON or text answer (a chat's history, the events of a run) compressed for a browser that takes it: a
+        quarter of the size on a phone's line. None: as it comes (streams, files, parts of files, small answers)."""
+        if handler.command != "GET" or resp.status != 200 or resp.getheader("Content-Encoding") or resp.getheader("Content-Range"):
+            return None
+        if "gzip" not in str(handler.headers.get("Accept-Encoding") or "").lower():
+            return None
+        kind = str(resp.getheader("Content-Type") or "").split(";")[0].strip().lower()
+        if kind not in {"application/json", "text/plain", "text/html"}:
+            return None
+        try:
+            size = int(resp.getheader("Content-Length") or 0)
+        except ValueError:
+            return None
+        if not 1400 <= size <= 16 * 1024 * 1024:
+            return None
+        return gzip.compress(resp.read(), compresslevel=5, mtime=0)
+
     def proxy(self, handler, access, store, timeout=180.0):
         """Forwards this request to vo-host and streams the answer back, unbuffered."""
         if not self.ready():
@@ -508,6 +528,7 @@ class ProviderLayer:
             return self._unavailable(handler)
         raw = getattr(handler, "_vo_raw_wfile", None) or handler.wfile
         handler._vo_committed = True  # (streamed as it comes: the office's buffer stays out of it)
+        packed = self._packed(handler, resp)
         head = [f"{handler.protocol_version} {resp.status} {resp.reason}\r\n",
                 f"Server: {handler.version_string()}\r\n", f"Date: {handler.date_time_string()}\r\n"]
         has_length = False
@@ -516,7 +537,11 @@ class ProviderLayer:
             if low in _HOP and low != "content-length":
                 continue
             has_length = has_length or low == "content-length"
+            if packed is not None and low == "content-length":
+                value = str(len(packed))
             head.append(f"{key}: {value}\r\n")
+        if packed is not None:
+            head.append("Content-Encoding: gzip\r\nVary: Accept-Encoding\r\n")
         if not has_length:
             handler.close_connection = True
             head.append("Connection: close\r\n")
@@ -525,7 +550,10 @@ class ProviderLayer:
             raw.write("".join(head).encode("latin-1"))
             raw.flush()
             handler.log_request(resp.status)
-            if handler.command != "HEAD":
+            if packed is not None:
+                raw.write(packed)
+                raw.flush()
+            elif handler.command != "HEAD":
                 while True:
                     chunk = resp.read1(65536) if hasattr(resp, "read1") else resp.read(65536)
                     if not chunk:

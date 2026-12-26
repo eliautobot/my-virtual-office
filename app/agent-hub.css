@@ -87,6 +87,10 @@
 .ah-doc-editor .ah-row>strong { margin:0 auto 0 0; }
 .ah-page .ah-select { flex:1 1 210px; min-width:0; font-size:14px; height:42px; max-width:100%; }
 .ah-model { display:block; font-size:17px; }
+.ah-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr)); gap:12px; }
+.ah-field { display:grid; gap:6px; min-width:0; font-size:13px; font-weight:600; color:var(--vo-text-2); }
+.ah-page .ah-field .ah-select { width:100%; font-weight:500; color:var(--vo-text-1); }
+.ah-page .ah-warn { padding:8px 12px; border:1px solid color-mix(in srgb,var(--vo-warning) 50%,transparent); border-radius:var(--vo-radius-sm); background:var(--vo-warning-soft); color:var(--vo-text-1); }
 .ah-page .ah-log { white-space:pre-wrap; padding-top:10px; border-top:1px solid var(--ah-edge); font-size:13px; max-height:300px; overflow:auto; }
 .ah-overview .ah-body { display:flex; flex-direction:column; gap:16px; padding:24px; }
 /* Tint only the text scrim, never the office painting or the agent's colors. */

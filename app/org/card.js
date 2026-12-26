@@ -20,7 +20,7 @@
     var node = el('button', 'vo-org-cardline'), words = el('span', 'vo-org-cardline-text'), chip = D.chip(M.MEMBER_LOOK.ready, 'is-small'), seen = false;
     node.type = 'button';
     node.setAttribute('data-i18n-skip', '');
-    add(node, D.icon('office'), words, chip);
+    add(node, D.icon('teams'), words, chip);
     node.addEventListener('click', function (ev) {
       ev.stopPropagation();
       var m = Org.client('office').member(key);

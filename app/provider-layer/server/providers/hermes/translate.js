@@ -427,10 +427,15 @@ export function effortChoices(cap, ladder = EFFORT_LEVELS) {
   const levels = ladder.filter(l => (!declared || declared.includes(l)) && (l !== 'persistent' || c.persistent_reasoning === true));
   return [...(c.can_disable_reasoning === false ? [] : ['none']), ...levels].map(id => ({ id, label: EFFORT_LABEL[id] }));
 }
-export const modelRef = (provider, model) => `${provider}:${model}`;
+/** A model of a provider in one word, 'provider:model'. A provider somebody added has a colon in its name (custom:api.example.com),
+ *  as a model may have (qwen3.6:27b): the provider's is written %3A, so that the first colon always ends its name. */
+export const modelRef = (provider, model) => str(provider).replaceAll('%', '%25').replaceAll(':', '%3A') + ':' + model;
 export function parseModelRef(ref) {
   const s = str(ref), i = s.indexOf(':');
-  return i > 0 ? { provider: s.slice(0, i), model: s.slice(i + 1) } : { provider: '', model: s };
+  if (i <= 0) return { provider: '', model: s };
+  const provider = s.slice(0, i).replace(/%3A/gi, ':').replaceAll('%25', '%'), model = s.slice(i + 1), j = model.indexOf(':');
+  // (one kept in a chat before: custom:api.example.com:model)
+  return provider === 'custom' && j > 0 ? { provider: 'custom:' + model.slice(0, j), model: model.slice(j + 1) } : { provider, model };
 }
 /** Hermes' model inventory (model.options) as the model picker's: the providers signed in (and the one in use) — each
  *  with the names Hermes knows it by (slug, display name, custom-provider aliases), so a session's provider finds its row

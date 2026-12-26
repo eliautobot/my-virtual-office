@@ -42,6 +42,7 @@
     stuck: { text: 'healthStuck', icon: 'warn', tone: 'bad' },
     needs: { text: 'healthNeeds', icon: 'wave', tone: 'wait' }
   };
+  var NO_LIMITS_LOOK = { text: 'noLimits', icon: 'warn', tone: 'wait' };
   var MEMBER_LOOK = {
     not_invited: { text: 'memberNotInvited', icon: 'plus', tone: 'off' },
     invited: { text: 'memberInvited', icon: 'paper', tone: 'info' },
@@ -65,7 +66,7 @@
     return {
       id: str(o.id), name: str(o.name) || str(o.id), emoji: str(o.emoji), color: str(o.color), purpose: str(o.purpose),
       duties: list(o.duties).map(str), lead: str(o.lead), accepts: str(o.accepts) || 'anyone', listed: list(o.accepts_list).map(str),
-      autonomy: str(o.autonomy) || 'limits', review: str(o.review) || 'none', strict: o.duty_rule === 'strict', limits: isObj(o.limits) ? o.limits : {},
+      autonomy: str(o.autonomy) || 'limits', review: str(o.review) || 'none', strict: o.duty_rule === 'strict', limits: isObj(o.limits) ? o.limits : {}, noLimits: isObj(o.limits_off) ? num(o.limits_off.at) : 0,
       health: HEALTH_LOOK[health.level] ? health.level : '', open: num(health.open), working: num(health.working),
       waiting: num(health.waiting) + num(health.review), stuck: num(health.blocked) + num(health.failed), quiet: num(health.quiet), done: num(health.done), updated: num(o.updated)
     };
@@ -334,7 +335,7 @@
   }
 
   var api = {
-    MOVES: MOVES, STATES: STATES, FINAL: FINAL, STATE_LOOK: STATE_LOOK, HEALTH_LOOK: HEALTH_LOOK, MEMBER_LOOK: MEMBER_LOOK, QUIET_LOOK: QUIET_LOOK, look: look,
+    MOVES: MOVES, STATES: STATES, FINAL: FINAL, STATE_LOOK: STATE_LOOK, HEALTH_LOOK: HEALTH_LOOK, NO_LIMITS_LOOK: NO_LIMITS_LOOK, MEMBER_LOOK: MEMBER_LOOK, QUIET_LOOK: QUIET_LOOK, look: look,
     normalize: { branch: branch, member: member, job: job, thread: thread, message: message, file: file, memory: memory, playbook: playbook, delivery: delivery, event: event, need: need },
     canMove: canMove, isOpen: isOpen, needsYou: needsYou, isQuiet: isQuiet, unassigned: unassigned, facts: facts, jobLine: jobLine, eventLine: eventLine,
     replay: replay, stepMs: stepMs

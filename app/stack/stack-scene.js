@@ -664,7 +664,7 @@
         if (hi) {
             for (i = 0; i < list.length; i++) hi.push(list[i]);
             if (S.decals) S.decals(R, now);
-            img = hi.render(camU, env, floorRect, [0, 0, -20, W, H, 320], { dof: hiDof(cam, s, fboScale) });
+            img = hi.render(camU, env, floorRect, [0, 0, -20, W, H, 320], { dof: hiDof(cam, s, fboScale), low: coveredPx(k) });
             if (hi.nextGPU) {
                 hi.prepare(list);
                 if (typeof _markSceneDirty === 'function') _markSceneDirty();
@@ -676,7 +676,7 @@
             casters = R.count;
             for (i = 0; i < list.length; i++) { if (list[i].shadow === false) R.push(list[i]); }
             if (S.decals) S.decals(R, now);
-            img = R.render(camU, env, floorRect, casters);
+            img = R.render(camU, env, floorRect, casters, { low: coveredPx(k) });
         }
 
         g.save();
@@ -688,6 +688,12 @@
         g.drawImage(img, (fx - 1) * k, (fy - 1) * k, fw * k, fh * k);
         g.restore();
     };
+
+    // How much of the picture's lower edge a phone's sheet hides (game.js _coverSheet), in fbo px.
+    function coveredPx(k) {
+        var top = typeof _coverTop === 'function' ? _coverTop() : displayH;
+        return top < displayH ? (displayH - top) * (DPR || 1) / k : 0;
+    }
 
     // ---------- 3D High ----------
     // Same scene, rig and picking IDs. Voxel reads the atlas faces; Smooth

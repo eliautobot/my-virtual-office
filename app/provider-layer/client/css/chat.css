@@ -1102,3 +1102,5 @@ details.hv-tool.edit > .hv-tb { padding: 0; }
 html[data-ui-font-style=pixel] .cw-directory-sort>span { display:none; }
 html[data-ui-font-style=pixel] .cw-directory-sort button { font-size:10px!important; }
 html[data-ui-font-style=pixel] .cw-pop-agents :is(.cw-pi-l,.cw-pi-s,.cw-directory-heading) { font-size:10px; line-height:1.5; }
+/* (scroll boxes inside the conversation are no place for the browser to hold it by: see "Scroll boxes inside a page" in ui-modern.css) */
+.cw-think-t, .cw-tout, .cw-card-sc, .cw-files, .hv-think-t, .hv-tb pre, .hv-appr-cmd, .hv-dlg-f pre, .hv-dlg-code, .hv-sec-b, .cw-scroll .md-table { overflow-anchor: none; }

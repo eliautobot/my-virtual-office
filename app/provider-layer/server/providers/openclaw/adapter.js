@@ -14,6 +14,7 @@ import net from 'node:net';
 import WebSocket from 'ws';
 import { BUILTIN_MANIFESTS } from '../manifest.js';
 import { privateAddress } from '../models.js';
+import { defaultsOps } from '../defaults.js';
 import { GatewayLink, KIND, dialUrl } from './link.js';
 import { LinkChat } from './chat.js';
 import { canReview } from './reviews.js';
@@ -40,6 +41,7 @@ async function pooled(calls, n) {
   return out;
 }
 const VERSION = (() => { try { return JSON.parse(fs.readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')).version || '0.0.0'; } catch { return '0.0.0'; } })();
+const own = defaultsOps('openclaw');
 const links = new Map();   // connectionId → GatewayLink
 let host = { emit: () => {}, persist: () => {} };
 const fail = (code, message, extra = {}) => Object.assign(new Error(message), { code, ...extra });
@@ -190,6 +192,9 @@ const adapter = {
   async approve(p) { return (await linkFor(p)).chat.approve(p); },
   async history(p) { return (await linkFor(p)).chat.history(p); },
   async models(p) { return (await linkFor(p)).chat.models(p); },
+  /** The agent's own default model and thinking level (../defaults.js); a change needs Full access. */
+  async defaults(p) { return own.defaults(await linkFor(p), p); },
+  async setDefaults(p) { if ((p.config || {}).access === 'chat') throw fail('forbidden', 'This connection has no management access: its agents are not changed from here'); return own.setDefaults(await linkFor(p), p); },
   async branch(p) { return (await linkFor(p)).chat.branch(p); },
   async archive(p) { return (await linkFor(p)).chat.archive(p); },
   async stopObserved(p) { return (await linkFor(p)).chat.stopObserved(p); },

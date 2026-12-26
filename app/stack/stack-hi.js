@@ -115,6 +115,7 @@
         'uniform vec3 u_tint;\n' +
         'uniform float u_screen;\n' +
         'uniform float u_time;\n' +
+        'uniform float u_tick;\n' +                 // how many lines a working screen has moved on
         'uniform float u_night;\n' +
         'uniform vec3 u_ambient;\n' +                // the hour's tint (night is blue)
         'uniform vec4 u_sky0;\n' +
@@ -168,15 +169,15 @@
         '    if (u_screen < 1.5) {\n' +
         '      float zr = floor(v_world.z - 0.001);\n' +
         '      float idn = floor(u_obj.x);\n' +
-        '      float tick = floor(u_time * 0.9 + h21(vec2(idn, 7.0)) * 10.0);\n' +
+        '      float tick = u_tick;\n' +
         '      float line = floor(zr * 0.5) - tick;\n' +
         '      float len = h21(vec2(line, idn)) * 0.7 + 0.25;\n' +
         '      float colx = fract(abs(v_world.x + v_world.y) / 26.0);\n' +
         '      bool on = mod(zr, 2.0) < 1.0 && colx < len && h21(vec2(line, idn + 5.0)) > 0.12;\n' +
         '      sc = vec3(0.07, 0.12, 0.26);\n' +
         '      if (on) sc = mix(vec3(0.45, 0.85, 1.0), vec3(0.6, 1.0, 0.6), step(0.6, h21(vec2(line, 3.0))));\n' +
-        '    } else if (u_screen < 2.5) sc = vec3(0.16, 0.30, 0.55) + 0.05 * sin(u_time + v_world.x * 0.2);\n' +
-        '    else { float k = 0.5 + 0.5 * sin(u_time * 0.7 + v_world.x * 0.15 + v_world.z * 0.2); sc = mix(vec3(0.95, 0.45, 0.25), vec3(0.25, 0.55, 0.95), k); }\n' +
+        '    } else if (u_screen < 2.5) sc = vec3(0.16, 0.30, 0.55) + 0.05 * sin(u_tick / ' + S.changed.DISPLAY_HZ.toFixed(2) + ' + v_world.x * 0.2);\n' +
+        '    else { float k = 0.5 + 0.5 * sin(u_tick / ' + S.changed.TV_HZ.toFixed(2) + ' * 0.7 + v_world.x * 0.15 + v_world.z * 0.2); sc = mix(vec3(0.95, 0.45, 0.25), vec3(0.25, 0.55, 0.95), k); }\n' +
         '    rgb = lin(sc) * (1.6 + u_night * 1.2);\n' +
         '    glow = true;\n' +
         '  } else if (v_mat == 1) {\n' +              // lamp shades, LEDs
@@ -574,7 +575,7 @@
         this.retro = retro;
         var canvas = this.canvas = document.createElement('canvas');
         canvas.width = 4; canvas.height = 4;
-        var gl = this.gl = canvas.getContext('webgl2', { alpha: true, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false });
+        var gl = this.gl = canvas.getContext('webgl2', { alpha: true, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: true });   // (only what changed is drawn again)
         if (!gl) throw new Error('[stack-hi] no WebGL2');
         this.hdr = !!gl.getExtension('EXT_color_buffer_float');
         gl.getExtension('OES_texture_float_linear');
@@ -597,7 +598,10 @@
         this.nextGPU = null;             // only during a direct switch between High styles
         this.lastGood = new Map();       // item key -> geometry (a pose still being built shows the last one)
         this.queue = []; this.queued = new Set();
-        this.items = [];
+        this._idSeen = new Map();
+        this.items = []; this.prev = []; this.spare = [];   // the pieces of this picture, of the last one, records to use again
+        this.fresh = true; this.full = false;               // nothing drawn yet; full: draw everything every time (tests compare with it)
+        this.view = null; this.light = null; this.late = { L: [], T: [] };
         this.frame = 0;
         this.fw = 0; this.fh = 0;
         this.floorTex = gl.createTexture(); this.floorVer = -1;
@@ -623,7 +627,6 @@
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         this.topFbo = fboOf(gl, [], this.topTex);
-        this.topSig = '';
         this.max3d = gl.getParameter(gl.MAX_3D_TEXTURE_SIZE) || 256;
         this.emptyTex3 = gl.createTexture();
         gl.bindTexture(gl.TEXTURE_3D, this.emptyTex3);
@@ -638,10 +641,10 @@
         if (this.fw === w && this.fh === h && this.fbo) return;
         var del = function (list) { list.forEach(function (t) { if (t) gl.deleteTexture(t); }); };
         if (this.fbo) {
-            del([this.tCol, this.tId, this.tDepth, this.tLdr, this.tB1, this.tB2]);
-            [this.fbo, this.fboLdr, this.fboB1, this.fboB2].forEach(function (f) { gl.deleteFramebuffer(f); });
+            del([this.tCol, this.tId, this.tDepth, this.tLdr].concat(this.tB));
+            [this.fbo, this.fboLdr].concat(this.fboB).forEach(function (f) { gl.deleteFramebuffer(f); });
         }
-        this.fw = w; this.fh = h;
+        this.fw = w; this.fh = h; this.fresh = true;
         this.canvas.width = w; this.canvas.height = h;
         var hdr = this.hdr;
         this.tCol = tex2d(gl, w, h, hdr ? gl.RGBA16F : gl.RGBA8, gl.RGBA, hdr ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, gl.LINEAR);
@@ -652,10 +655,12 @@
         this.fboLdr = fboOf(gl, [this.tLdr], null);
         var bw = Math.max(1, Math.ceil(w / 4)), bh = Math.max(1, Math.ceil(h / 4));
         this.bw = bw; this.bh = bh;
-        this.tB1 = tex2d(gl, bw, bh, hdr ? gl.RGBA16F : gl.RGBA8, gl.RGBA, hdr ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, gl.LINEAR);
-        this.tB2 = tex2d(gl, bw, bh, hdr ? gl.RGBA16F : gl.RGBA8, gl.RGBA, hdr ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, gl.LINEAR);
-        this.fboB1 = fboOf(gl, [this.tB1], null);
-        this.fboB2 = fboOf(gl, [this.tB2], null);
+        // bright part, then across / down twice: each step keeps its own picture
+        this.tB = []; this.fboB = [];
+        for (var i = 0; i < 5; i++) {
+            this.tB.push(tex2d(gl, bw, bh, hdr ? gl.RGBA16F : gl.RGBA8, gl.RGBA, hdr ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, gl.LINEAR));
+            this.fboB.push(fboOf(gl, [this.tB[i]], null));
+        }
     };
 
     // GPU geometry of an atlas mesh cut to `lim` slices (built now, or queued
@@ -736,11 +741,21 @@
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, data.idx, gl.STATIC_DRAW);
         gl.bindVertexArray(null);
         var g = { vao: vao, bufs: nb ? [vb, cb, ib, nb] : [vb, cb, ib], curved: !!nb, count: data.idx.length, oz: m.oz, n: m.n, tex3: tex3, label:!!data.label, origin: [m.ox, m.oy, m.oz] };
+        boundsOf(data.pos, g);
         e.cuts[lim] = g;
         this.stats.built++;
         this._budget -= performance.now() - t0;
         return g;
     };
+    // The box round a geometry, and whether it has a display or window glass in it.
+    function boundsOf(p, g) {
+        var b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], mats = 0;
+        for (var i = 0; i < p.length; i += 4) {
+            for (var k = 0; k < 3; k++) { var v = p[i + k]; if (v < b[k]) b[k] = v; if (v > b[k + 3]) b[k + 3] = v; }
+            mats |= 1 << ((p[i + 3] + 0.5 | 0) >> 3);
+        }
+        g.box = b; g.display = !!(mats & 4); g.glass = !!(mats & 8);
+    }
     H._free = function (e) {
         var gl = this.gl;
         Object.keys(e.cuts).forEach(function (k) {
@@ -764,11 +779,13 @@
     // step of its own toward the viewer, far below a pixel (a step is STEP / 1024 world px): the same one of two always wins.
     var STEP = 3, KIND = { slab: 0, wall: 1, f: 4, kitchen: 9, studio: 9, decor: 10, org: 11, chair: 12, pl: 14, ps: 15, pt: 16, pb: 17, pa: 17, phip: 18, ph: 19, pp: 20, pdi: 21, pm: 22 };
     H.stepOf = function (it, m) {
-        var k = String(m.owner || '').split('|'), base = KIND[k[0]];
-        if (base == null) base = 13;
-        if (k[0] === 'wall') base += k[1] === 'post' ? 2 : k[1] === 'part' && k[2] === 'v' ? 1 : 0;
-        else if (k[0] === 'f') base += (it.id || 0) % 5;      // (neighbours: by their place in the office)
-        return base;
+        if (m._stepOwner !== m.owner) {      // (worked out once per model)
+            var k = String(m.owner || '').split('|'), base = KIND[k[0]];
+            if (base == null) base = 13;
+            if (k[0] === 'wall') base += k[1] === 'post' ? 2 : k[1] === 'part' && k[2] === 'v' ? 1 : 0;
+            m._stepOwner = m.owner; m._step = base; m._stepById = k[0] === 'f';
+        }
+        return m._stepById ? m._step + (it.id || 0) % 5 : m._step;      // (neighbours: by their place in the office)
     };
     function sliceLimit(it, m) {
         return it.maxZ != null ? Math.max(0, Math.min(m.n, Math.floor(it.maxZ - m.oz))) : m.n;
@@ -782,10 +799,10 @@
         this.nextReady = false;
     };
     H.begin = function (smooth) {
-        this.items.length = 0;
+        while (this.items.length) this.spare.push(this.items.pop());
         this.frame++;
         this._budget = 10;
-        this._idSeen = Object.create(null);
+        this._idSeen.clear();
         if (this.smooth === smooth) {
             if (this.nextGPU) this.cancelSwitch();
         } else if (!this.gpu.size || this.nextReady) {
@@ -794,7 +811,6 @@
             this.nextGPU = null;
             this.nextReady = false;
             this.smooth = smooth;
-            this.topMat = null; // redraw contact shadows using the new silhouettes
             this.queue.length = 0;
             this.queued.clear();
             this.lastGood.clear();
@@ -829,25 +845,26 @@
         if (lim <= 0) return;
         var g = this._geom(m, lim);
         // a person's part / a pose being built keeps its last look (nobody blinks out)
-        var idn = it.id || 0, seen = this._idSeen[idn] = (this._idSeen[idn] || 0) + 1, lk = idn + '#' + seen;
-        if (g) this.lastGood.set(lk, { g: g, f: this.frame, m: m });
-        else {
-            var lg = this.lastGood.get(lk);
-            if (lg && lg.g.vao && lg.m.alive) g = lg.g;
-        }
+        var idn = it.id || 0, seen = (this._idSeen.get(idn) || 0) + 1, lk = idn * 256 + seen, lg = this.lastGood.get(lk);
+        this._idSeen.set(idn, seen);
+        if (g) { if (lg) { lg.g = g; lg.f = this.frame; lg.m = m; } else this.lastGood.set(lk, { g: g, f: this.frame, m: m }); }
+        else if (lg && lg.g.vao && lg.m.alive) g = lg.g;
         if (!g) return;
-        var sw = null;
+        var r = this.spare.pop() || { arr: new Float32Array(96) };
+        r.ns = 0; r.reach = 0;
         if (it.sway) {
-            var ns = Math.min(48, n), arr = new Float32Array(96);
+            var ns = r.ns = Math.min(48, n), arr = r.arr;
             for (var i = 0; i < ns; i++) {
                 var k = ns > 1 ? Math.round(i / (ns - 1) * (n - 1)) : 0, v = it.sway(k, n) || [0, 0];
                 arr[i * 2] = v[0] || 0; arr[i * 2 + 1] = v[1] || 0;
+                r.reach = Math.max(r.reach, Math.abs(arr[i * 2]), Math.abs(arr[i * 2 + 1]));
             }
-            sw = { arr: arr, ns: ns, oz: m.oz, n: n };
+            r.oz = m.oz; r.n = n;
         }
-        this.items.push({ g: g, step: this.stepOf(it, m), x: it.x, y: it.y, z: (it.z || 0), turn: it.turn || 0, id: it.id || 0,
-            alpha: it.alpha == null ? 1 : it.alpha, tint: it.tint || null, tintAmt: it.tintAmt || 0, desat: it.desat || 0,
-            screen: it.screen || 0, shadow: it.shadow !== false, sway: sw });
+        r.g = g; r.step = this.stepOf(it, m); r.x = it.x; r.y = it.y; r.z = it.z || 0; r.turn = it.turn || 0; r.id = idn;
+        r.alpha = it.alpha == null ? 1 : it.alpha; r.tint = it.tint || null; r.tintAmt = it.tintAmt || 0; r.desat = it.desat || 0;
+        r.screen = it.screen || 0; r.shadow = it.shadow !== false; r.anim = 0;
+        this.items.push(r);
     };
 
     H.setFloorFrom = function (retro) {
@@ -931,10 +948,59 @@
         };
     }
 
+    // ---------------------------------------------------------------- only what changed
+    // Between two pictures of an office most of it stands still. The last picture is kept (colour, ids, depth, the sun's
+    // shadow map, the map from above, every step of the glow), the pieces of this one are compared with it, and only the
+    // rectangles a changed piece can reach are drawn again: its own, its shadow's down to the floor, the shade round its
+    // feet, and round all that the width of the filters. Pieces outside such a rectangle, and outside the view, are left
+    // out. The result is the picture a complete redraw gives, to the pixel (tests/test_stack_power.mjs compares them).
+    // The camera, the hour or the floor art changed: everything in view is drawn, the two maps still only where needed.
+    var GLOW = 13;                         // how far the glow's filter reaches (quarter px): 4 + 8 across and down, + 1
+
+    var C = S.changed, area = C.area, add = C.add, span = C.span, sameList = C.sameList;
+    // Where a piece is in the two maps (kept with it: neither depends on the camera).
+    function placeInMaps(r, V) {
+        var m = V.light, t = V.top, n = V.size / 2, q = V.topSize / 2;
+        span(r, m[0] * n, m[4] * n, m[8] * n, (m[12] + 1) * n); r.lx0 = C.lo - 2; r.lx1 = C.hi + 2;
+        span(r, m[1] * n, m[5] * n, m[9] * n, (m[13] + 1) * n); r.ly0 = C.lo - 2; r.ly1 = C.hi + 2;
+        span(r, t[0] * q, 0, 0, (t[12] + 1) * q); r.tx0 = C.lo - 2; r.tx1 = C.hi + 2;
+        span(r, 0, t[5] * q, 0, (t[13] + 1) * q); r.ty0 = C.lo - 2; r.ty1 = C.hi + 2;
+    }
+    // Where it is in the picture (s), and everything there that it can change (i).
+    function placeInView(r, V) {
+        var X = V.X, Y = V.Y;
+        span(r, X[0], X[1], X[2], X[3]); r.sx0 = C.lo - 2; r.sx1 = C.hi + 2;
+        span(r, Y[0], Y[1], Y[2], Y[3]); r.sy0 = C.lo - 2; r.sy1 = C.hi + 2;
+        r.ix0 = r.sx0; r.ix1 = r.sx1; r.iy0 = r.sy0; r.iy1 = r.sy1;
+        if (!r.shadow) return;
+        var L = V.L, p = V.pad, x, y;
+        if (V.sun) {                       // its box pushed along the light down to the lowest floor
+            x = (X[0] * L[0] + X[1] * L[1]) / L[2]; y = (Y[0] * L[0] + Y[1] * L[1]) / L[2];
+            span(r, X[0], X[1], -x, X[3] + (x + X[2]) * V.zLo); r.ix0 = Math.min(r.ix0, C.lo - p); r.ix1 = Math.max(r.ix1, C.hi + p);
+            span(r, Y[0], Y[1], -y, Y[3] + (y + Y[2]) * V.zLo); r.iy0 = Math.min(r.iy0, C.lo - p); r.iy1 = Math.max(r.iy1, C.hi + p);
+            r.ix0 = Math.min(r.ix0, r.sx0 - p); r.ix1 = Math.max(r.ix1, r.sx1 + p); r.iy0 = Math.min(r.iy0, r.sy0 - p); r.iy1 = Math.max(r.iy1, r.sy1 + p);
+        }
+        // the shade on the floor round its feet (FS_FLOOR floorAO looks 16 world px far)
+        x = 18 * (Math.abs(X[0]) + Math.abs(X[1])); y = 18 * (Math.abs(Y[0]) + Math.abs(Y[1]));
+        span(r, X[0], X[1], 0, X[3]); r.ix0 = Math.min(r.ix0, C.lo - x); r.ix1 = Math.max(r.ix1, C.hi + x);
+        span(r, Y[0], Y[1], 0, Y[3]); r.iy0 = Math.min(r.iy0, C.lo - y); r.iy1 = Math.max(r.iy1, C.hi + y);
+    }
+    // 0: the same; 1: other colours in the same place; 2: another shape or place
+    function differs(a, b) {
+        if (a.g !== b.g || a.x !== b.x || a.y !== b.y || a.z !== b.z || a.turn !== b.turn || a.alpha !== b.alpha || a.shadow !== b.shadow || a.step !== b.step || a.ns !== b.ns) return 2;
+        if (a.ns) { for (var i = a.ns * 2 - 1; i >= 0; i--) if (a.arr[i] !== b.arr[i]) return 2; if (a.oz !== b.oz || a.n !== b.n) return 2; }
+        if (a.id !== b.id || a.desat !== b.desat || a.screen !== b.screen || a.anim !== b.anim || a.tintAmt !== b.tintAmt) return 1;
+        return a.tint === b.tint || (a.tint && b.tint && a.tint[0] === b.tint[0] && a.tint[1] === b.tint[1] && a.tint[2] === b.tint[2]) ? 0 : 1;
+    }
+    function takePlace(r, o) {
+        r.cs = o.cs; r.sn = o.sn; r.lx0 = o.lx0; r.lx1 = o.lx1; r.ly0 = o.ly0; r.ly1 = o.ly1; r.tx0 = o.tx0; r.tx1 = o.tx1; r.ty0 = o.ty0; r.ty1 = o.ty1;
+        r.sx0 = o.sx0; r.sx1 = o.sx1; r.sy0 = o.sy0; r.sy1 = o.sy1; r.ix0 = o.ix0; r.ix1 = o.ix1; r.iy0 = o.iy0; r.iy1 = o.iy1;
+    }
+
     // cam: as stack-gl.js render(); env: stack-scene.js lightEnv; opts: { dof }
     H.render = function (cam, env, floorRect, box, opts) {
         var t0 = performance.now();
-        var gl = this.gl, self = this;
+        var gl = this.gl, self = this, i, j, r, q;
         opts = opts || {};
         // the queue of big pieces: a few per frame
         while (this.queue.length && this._budget > 0) {
@@ -947,59 +1013,96 @@
         this.stats.pending = this.queue.length;
         if (this.frame % 120 === 0) this._sweep();
         this._ensureTargets(cam.fw, cam.fh);
+        var fw = cam.fw, fh = cam.fh;
         var hasFloor = this.setFloorFrom(this.retro);
         var E = hiEnv(env);
         var cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
-        var camU = [cam.cx, cam.cy, cy, sy], projU = [cam.squash, cam.spacing, cam.scale, 0], viewU = [cam.fw, cam.fh, cam.ox, cam.oy];
+        var camU = [cam.cx, cam.cy, cy, sy], projU = [cam.squash, cam.spacing, cam.scale, 0], viewU = [fw, fh, cam.ox, cam.oy];
         // toward the viewer (world): the direction that keeps the screen point
         var vv = nrm([cam.spacing * sy, cam.spacing * cy, cam.squash]);
         var lights = env.lights || [], nL = Math.min(16, lights.length), LP = new Float32Array(64), LC = new Float32Array(64);
-        for (var i = 0; i < nL; i++) {
+        for (i = 0; i < nL; i++) {
             var Lt = lights[i];
             LP.set([Lt.x, Lt.y, Lt.z, Lt.r * 1.35], i * 4);
             LC.set([Math.pow(Lt.c[0], 2.2), Math.pow(Lt.c[1], 2.2), Math.pow(Lt.c[2], 2.2), Lt.k * 2.6], i * 4);
         }
-        var lightMat = lightMatrix(E.L, box);
-        var items = this.items;
+        var lightMat = lightMatrix(E.L, box), topMat = topMatrix(box), zLo = box[2], zHi = box[5], sun = E.night < 0.97;
+        // what lies under a phone's sheet is left out (but for what the filters bring up from there); it comes with the next
+        // complete picture, when the sheet moves
+        var low = opts.low > 90 ? Math.min(fh, Math.floor(opts.low / 8) * 8 - 80) : 0;
+        var dof = opts.dof || null, dofU = dof ? [dof.focus, dof.range, dof.perDepth, dof.max] : [0, 0, 0, 0];
+        var raining = !!(env.sky0 && env.sky0[3] > 0.5), time = env.time;
 
-        // 1. shadow map
-        gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFbo);
-        gl.viewport(0, 0, this.shadowSize, this.shadowSize);
-        gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT);
+        // ---- what changed
+        var items = this.items, old = this.prev, n = items.length, m = old.length;
+        var lightKey = [sun ? 1 : 0].concat(Array.from(lightMat), Array.from(topMat));
+        var viewKey = camU.concat(projU, viewU, dofU, vv, E.sunCol, E.sky, E.gnd, E.fill, E.ambient, [E.night, env.floorMul || 1, nL, hasFloor ? 1 : 0, this.floorVer, this.decalVer, low], env.sky0, env.sky1,
+            floorRect ? [floorRect.x, floorRect.y, floorRect.w, floorRect.h, floorRect.tx, floorRect.ty, floorRect.tw, floorRect.th] : [], Array.from(LP), Array.from(LC));
+        var mapsNew = this.fresh || this.full || !sameList(this.light, lightKey), all = mapsNew || !sameList(this.view, viewKey);
+        this.fresh = false; this.light = lightKey; this.view = viewKey;
+        var sc = cam.scale, V = { light: lightMat, size: this.shadowSize, top: topMat, topSize: this.topSize, L: E.L, zLo: zLo, sun: sun, pad: 5 * sc + 2,
+            X: [cy * sc, -sy * sc, 0, cam.ox - (cam.cx * cy - cam.cy * sy) * sc],
+            Y: [-sy * cam.squash * sc, -cy * cam.squash * sc, cam.spacing * sc, fh - cam.oy + (cam.cx * sy + cam.cy * cy) * cam.squash * sc] };   // (from the bottom, as the graphics card counts)
+        for (i = 0; i < n; i++) {
+            r = items[i];
+            if (r.screen > 0.5 && r.g.display) r.anim = C.screenStep(r.screen, r.id, env.time);
+            else if (raining && r.g.glass) r.anim = time;
+        }
+        var S2 = [], ML = this.late.L, MT = this.late.T, NL = [], NT = [], size = this.shadowSize, tsize = this.topSize;
+        var touch = function (p, d) {
+            var seen = add(S2, d > 1 ? p.ix0 : p.sx0, d > 1 ? p.iy0 : p.sy0, d > 1 ? p.ix1 : p.sx1, d > 1 ? p.iy1 : p.sy1, fw, fh, low);
+            if (d < 2 || !p.shadow || mapsNew) return;
+            // (out of view: its shadow waits until the camera moves)
+            add(seen || all ? NL : ML, p.lx0, p.ly0, p.lx1, p.ly1, size, size);
+            add(seen || all ? NT : MT, p.tx0, p.ty0, p.tx1, p.ty1, tsize, tsize);
+        };
+        C.compare(items, old, differs, function (r, o, d) {
+            if (d < 2 && !mapsNew) takePlace(r, o);
+            else { r.cs = Math.cos(r.turn); r.sn = Math.sin(r.turn); placeInMaps(r, V); }
+            if (d > 1 || all) placeInView(r, V);
+            if (d) { touch(r, d); if (o && d > 1) touch(o, d); }
+        }, function (o) { touch(o, 2); });
+        if (mapsNew) { NL = [[0, 0, size, size]]; NT = [[0, 0, tsize, tsize]]; ML.length = MT.length = 0; }
+        else if (all) { while ((q = ML.pop())) add(NL, q[0], q[1], q[2], q[3], size, size); while ((q = MT.pop())) add(NT, q[0], q[1], q[2], q[3], tsize, tsize); }
+        S2 = C.regions(S2, all, fw, fh, low);
+        this.prev = items; this.items = [];
+        for (i = 0; i < m; i++) this.spare.push(old[i]);
+        var draws = 0, tris = 0, share = 0;
+        S2.forEach(function (a) { share += area(a) / (fw * fh); });
+        this.stats.draws = 0; this.stats.tris = 0; this.stats.share = share; this.stats.maps = NL.length + NT.length;
+        if (!S2.length && !NL.length && !NT.length) { this.stats.ms = performance.now() - t0; return this.canvas; }
+
+        gl.enable(gl.SCISSOR_TEST);
         gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
         gl.disable(gl.BLEND);
-        gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2.0);
-        var ps = this.pShadow;
-        gl.useProgram(ps.p);
-        gl.uniform1i(ps.u.u_shadowPass, 1);
-        gl.uniformMatrix4fv(ps.u.u_lightMat, false, lightMat);
-        gl.uniform4fv(ps.u.u_cam, camU); gl.uniform4fv(ps.u.u_proj, projU); gl.uniform4fv(ps.u.u_view, viewU);
-        if (E.night < 0.97) {
-            for (i = 0; i < items.length; i++) {
-                var it = items[i];
-                if (!it.shadow) continue;
-                this._drawItem(ps, it, true);
+        gl.clearDepth(1);
+        // 1. the sun's shadow map, 1b. the office from straight above (floor contact shade)
+        if (NL.length || NT.length) {
+            var ps = this.pShadow;
+            gl.useProgram(ps.p);
+            gl.uniform1i(ps.u.u_shadowPass, 1);
+            gl.uniform4fv(ps.u.u_cam, camU); gl.uniform4fv(ps.u.u_proj, projU); gl.uniform4fv(ps.u.u_view, viewU);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFbo);
+            gl.viewport(0, 0, size, size);
+            gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2.0);
+            gl.uniformMatrix4fv(ps.u.u_lightMat, false, lightMat);
+            for (j = 0; j < NL.length; j++) {
+                q = NL[j]; gl.scissor(q[0], q[1], q[2] - q[0], q[3] - q[1]); gl.clear(gl.DEPTH_BUFFER_BIT);
+                if (sun) for (i = 0; i < n; i++) { r = items[i]; if (r.shadow && r.lx1 > q[0] && r.lx0 < q[2] && r.ly1 > q[1] && r.ly0 < q[3]) { this._drawItem(ps, r, true); draws++; tris += r.g.count / 3; } }
             }
-        }
-        gl.disable(gl.POLYGON_OFFSET_FILL);
-        // 1b. the office from straight above (floor contact shade), every few frames
-        var topMat = this.topMat = this.topMat && this.frame % 4 !== 1 ? this.topMat : null;
-        var zLo = box[2], zHi = box[5];
-        if (!topMat) {
-            topMat = this.topMat = topMatrix(box);
+            gl.disable(gl.POLYGON_OFFSET_FILL);
             gl.bindFramebuffer(gl.FRAMEBUFFER, this.topFbo);
-            gl.viewport(0, 0, this.topSize, this.topSize);
-            gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT);
+            gl.viewport(0, 0, tsize, tsize);
             gl.uniformMatrix4fv(ps.u.u_lightMat, false, topMat);
-            for (i = 0; i < items.length; i++) { if (items[i].shadow && items[i].alpha > 0.5) this._drawItem(ps, items[i], true); }
+            for (j = 0; j < NT.length; j++) {
+                q = NT[j]; gl.scissor(q[0], q[1], q[2] - q[0], q[3] - q[1]); gl.clear(gl.DEPTH_BUFFER_BIT);
+                for (i = 0; i < n; i++) { r = items[i]; if (r.shadow && r.alpha > 0.5 && r.tx1 > q[0] && r.tx0 < q[2] && r.ty1 > q[1] && r.ty0 < q[3]) { this._drawItem(ps, r, true); draws++; tris += r.g.count / 3; } }
+            }
         }
 
         // 2. the scene: floor, then every item, depth tested (HDR colour + ids)
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
-        gl.viewport(0, 0, cam.fw, cam.fh);
-        gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
-        gl.clearBufferfv(gl.COLOR, 1, [0, 0, 0, 0]);
-        gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT);
+        gl.viewport(0, 0, fw, fh);
         var setLighting = function (pr) {
             gl.uniform4fv(pr.u.u_cam, camU); gl.uniform4fv(pr.u.u_proj, projU); gl.uniform4fv(pr.u.u_view, viewU);
             gl.uniformMatrix4fv(pr.u.u_lightMat, false, lightMat);
@@ -1011,8 +1114,8 @@
             gl.uniform3fv(pr.u.u_ambient, E.ambient);
             gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, self.shadowTex); gl.uniform1i(pr.u.u_shadow, 3);
         };
-        if (hasFloor && floorRect) {
-            var pf = this.pFloor;
+        var floor = hasFloor && floorRect && S2.length, pf = this.pFloor, pm = this.pMesh;
+        if (floor) {
             gl.useProgram(pf.p);
             setLighting(pf);
             gl.uniform4f(pf.u.u_rect, floorRect.x, floorRect.y, floorRect.w, floorRect.h);
@@ -1024,90 +1127,112 @@
             gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.topTex); gl.uniform1i(pf.u.u_height, 2);
             gl.uniformMatrix4fv(pf.u.u_topMat, false, topMat);
             gl.uniform2f(pf.u.u_topZ, zHi, zHi - zLo);
-            gl.bindVertexArray(this.vaoQuad);
-            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         }
-        var pm = this.pMesh;
-        gl.useProgram(pm.p);
-        setLighting(pm);
-        gl.uniform1i(pm.u.u_shadowPass, 0);
-        gl.uniform1f(pm.u.u_time, env.time); gl.uniform1f(pm.u.u_night, E.night);
-        gl.uniform4fv(pm.u.u_sky0, env.sky0); gl.uniform4fv(pm.u.u_sky1, env.sky1);
-        var tris = 0;
-        gl.enable(gl.POLYGON_OFFSET_FILL);
-        for (i = 0; i < items.length; i++) { gl.polygonOffset(0, -STEP * items[i].step); this._drawItem(pm, items[i], false); tris += items[i].g.count / 3; }
-        gl.disable(gl.POLYGON_OFFSET_FILL);
+        if (S2.length) {
+            gl.useProgram(pm.p);
+            setLighting(pm);
+            gl.uniform1i(pm.u.u_shadowPass, 0);
+            gl.uniform1f(pm.u.u_time, time); gl.uniform1f(pm.u.u_night, E.night);
+            gl.uniform4fv(pm.u.u_sky0, env.sky0); gl.uniform4fv(pm.u.u_sky1, env.sky1);
+            gl.uniform1i(pm.u.u_vox, 4);
+        }
+        for (j = 0; j < S2.length; j++) {
+            q = S2[j];
+            gl.scissor(q[0], q[1], q[2] - q[0], q[3] - q[1]);
+            gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
+            gl.clearBufferfv(gl.COLOR, 1, [0, 0, 0, 0]);
+            gl.clear(gl.DEPTH_BUFFER_BIT);
+            if (floor) {
+                gl.useProgram(pf.p);
+                gl.bindVertexArray(this.vaoQuad);
+                gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+                gl.useProgram(pm.p);
+            }
+            gl.enable(gl.POLYGON_OFFSET_FILL);
+            for (i = 0; i < n; i++) {
+                r = items[i];
+                if (r.sx1 <= q[0] || r.sx0 >= q[2] || r.sy1 <= q[1] || r.sy0 >= q[3]) continue;
+                gl.polygonOffset(0, -STEP * r.step); this._drawItem(pm, r, false); draws++; tris += r.g.count / 3;
+            }
+            gl.disable(gl.POLYGON_OFFSET_FILL);
+        }
         gl.bindVertexArray(null);
         gl.disable(gl.DEPTH_TEST);
-        this.stats.draws = items.length; this.stats.tris = tris | 0;
+        this.stats.draws = draws; this.stats.tris = tris | 0;
 
-        // 3. bloom (quarter size)
+        // 3. bloom (quarter size), 4. compose: depth of field, bloom, tone map, grade, 5. FXAA to the canvas
+        var bw = this.bw, bh = this.bh, glow = [], lens = [], edge = [], reach = Math.max(4 * GLOW + 8, Math.ceil(dofU[3]) + 3);
+        S2.forEach(function (a) {
+            add(glow, (a[0] - 2) / 4 - GLOW, (a[1] - 2) / 4 - GLOW, (a[2] + 2) / 4 + GLOW, (a[3] + 2) / 4 + GLOW, bw, bh, low >> 2);
+            add(lens, a[0] - reach, a[1] - reach, a[2] + reach, a[3] + reach, fw, fh, low);
+            add(edge, a[0] - reach - 7, a[1] - reach - 7, a[2] + reach + 7, a[3] + reach + 7, fw, fh, low);
+        });
         var post = function (pr, fbo, w, h) {
             gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
             gl.viewport(0, 0, w, h);
             gl.useProgram(pr.p);
         };
+        var paint = function (list, wipe) {
+            for (var k = 0; k < list.length; k++) {
+                var a = list[k];
+                gl.scissor(a[0], a[1], a[2] - a[0], a[3] - a[1]);
+                if (wipe) gl.clear(gl.COLOR_BUFFER_BIT);
+                gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+            }
+        };
         gl.bindVertexArray(this.vaoQuad);
-        post(this.pBright, this.fboB1, this.bw, this.bh);
+        post(this.pBright, this.fboB[0], bw, bh);
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tCol); gl.uniform1i(this.pBright.u.u_src, 0);
         gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.tId); gl.uniform1i(this.pBright.u.u_id, 1);
-        gl.uniform2f(this.pBright.u.u_px, 1 / cam.fw, 1 / cam.fh);
+        gl.uniform2f(this.pBright.u.u_px, 1 / fw, 1 / fh);
         gl.uniform1f(this.pBright.u.u_thresh, this.hdr ? 0.85 : 0.7);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        for (var pass = 0; pass < 2; pass++) {
-            post(this.pBlur, this.fboB2, this.bw, this.bh);
-            gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tB1); gl.uniform1i(this.pBlur.u.u_src, 0);
-            gl.uniform2f(this.pBlur.u.u_dir, (1 + pass) / this.bw, 0);
-            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-            post(this.pBlur, this.fboB1, this.bw, this.bh);
-            gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tB2); gl.uniform1i(this.pBlur.u.u_src, 0);
-            gl.uniform2f(this.pBlur.u.u_dir, 0, (1 + pass) / this.bh);
-            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        paint(glow);
+        for (var pass = 0; pass < 4; pass++) {
+            post(this.pBlur, this.fboB[pass + 1], bw, bh);
+            gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tB[pass]); gl.uniform1i(this.pBlur.u.u_src, 0);
+            var wide = pass < 2 ? 1 : 2;
+            gl.uniform2f(this.pBlur.u.u_dir, pass % 2 ? 0 : wide / bw, pass % 2 ? wide / bh : 0);
+            paint(glow);
         }
-
-        // 4. compose: depth of field, bloom, tone map, grade
         var pc = this.pCompose;
-        post(pc, this.fboLdr, cam.fw, cam.fh);
+        post(pc, this.fboLdr, fw, fh);
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tCol); gl.uniform1i(pc.u.u_col, 0);
         gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.tDepth); gl.uniform1i(pc.u.u_depth, 1);
-        gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.tB1); gl.uniform1i(pc.u.u_bloom, 2);
-        gl.uniform2f(pc.u.u_px, 1 / cam.fw, 1 / cam.fh);
-        var dof = opts.dof || null;
-        if (dof) gl.uniform4f(pc.u.u_dof, dof.focus, dof.range, dof.perDepth, dof.max);
-        else gl.uniform4f(pc.u.u_dof, 0, 0, 0, 0);
+        gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.tB[4]); gl.uniform1i(pc.u.u_bloom, 2);
+        gl.uniform2f(pc.u.u_px, 1 / fw, 1 / fh);
+        gl.uniform4fv(pc.u.u_dof, dofU);
         gl.uniform1f(pc.u.u_bloomK, 0.55 + 0.6 * E.night);
         gl.uniform1f(pc.u.u_exposure, 1.05);
         gl.uniform1f(pc.u.u_vignette, 0.22);
         gl.uniform3f(pc.u.u_grade, 0.96, 0.93, 1.0);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-
-        // 5. FXAA to the canvas
+        paint(lens);
         var pa = this.pFxaa;
-        post(pa, null, cam.fw, cam.fh);
-        gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+        post(pa, null, fw, fh);
+        gl.clearColor(0, 0, 0, 0);
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tLdr); gl.uniform1i(pa.u.u_src, 0);
-        gl.uniform2f(pa.u.u_px, 1 / cam.fw, 1 / cam.fh);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        gl.uniform2f(pa.u.u_px, 1 / fw, 1 / fh);
+        paint(edge, true);
         gl.bindVertexArray(null);
+        gl.disable(gl.SCISSOR_TEST);
         this.stats.ms = performance.now() - t0;
         return this.canvas;
     };
     H._drawItem = function (pr, it, shadowPass) {
         var gl = this.gl, u = pr.u;
         gl.uniform4f(u.u_item, it.x, it.y, it.z, it.turn);
-        if (it.sway) {
-            gl.uniform4f(u.u_swayInfo, it.sway.oz, it.sway.n, it.sway.ns, 1);
-            gl.uniform2fv(u.u_sway, it.sway.arr);
+        if (it.ns) {
+            gl.uniform4f(u.u_swayInfo, it.oz, it.n, it.ns, 1);
+            gl.uniform2fv(u.u_sway, it.arr);
         } else gl.uniform4f(u.u_swayInfo, 0, 1, 1, 0);
         if (shadowPass) gl.uniform4f(u.u_obj, it.id, it.alpha, 0, 0);
         else {
             gl.uniform4f(u.u_obj, it.id, it.alpha, it.tint ? Math.min(0.999, it.tintAmt) : 0, Math.min(1, it.desat * 1));
             if (it.tint) gl.uniform3f(u.u_tint, it.tint[0] / 255, it.tint[1] / 255, it.tint[2] / 255);
             gl.uniform1f(u.u_screen, it.screen || 0);
+            if (it.screen > 0.5) gl.uniform1f(u.u_tick, it.anim);        // (how far its picture has moved on)
             var g3 = it.g;
             gl.activeTexture(gl.TEXTURE4);
             gl.bindTexture(gl.TEXTURE_3D, g3.tex3 || this.emptyTex3);
-            gl.uniform1i(u.u_vox, 4);
             gl.uniform4f(u.u_voxOrigin, g3.origin[0], g3.origin[1], g3.origin[2], g3.tex3 && !g3.label ? 1 : 0);
         }
         gl.bindVertexArray(it.g.vao);

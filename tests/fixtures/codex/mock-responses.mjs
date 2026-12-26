@@ -3,7 +3,7 @@
 // server whose model provider is this server answers turns without an account or any cost. What it answers depends on the
 // last thing the person said: "MOCK say <words>", "MOCK think", "MOCK shell <command>", "MOCK escalate <command>" (a
 // command outside the sandbox: Codex asks first), "MOCK patch <file>", "MOCK goal <objective>", "MOCK ask" (Plan mode),
-// "MOCK slow <ms per piece>", "MOCK fail". Codex 0.174 gives its model its tools through "code mode" (one exec tool that
+// "MOCK slow <ms per piece>", "MOCK level" (the model and level it was asked with), "MOCK fail". Codex 0.174 gives its model its tools through "code mode" (one exec tool that
 // runs JavaScript calling tools.exec_command, tools.apply_patch, tools.create_goal …): those are what this calls.
 // Run: PORT=<port> LOG=<file> node mock-responses.mjs
 import http from 'node:http';
@@ -79,6 +79,7 @@ http.createServer(async (req, res) => {
     ev('response.output_item.done', { output_index: 0, item: { type: 'reasoning', id: rid, summary: [{ type: 'summary_text', text: '**Considering** the question carefully.' }] } });
     await say('Thought about it: 42.'); return done();
   }
+  if (verb === 'level') { await say(j.model + ' at ' + (j.reasoning && j.reasoning.effort)); return done(); }
   if (verb === 'slow') { await say(`Slow answer ${'word '.repeat(60)}end.`, { slow: Number(arg) || 120, chunks: 60 }); return done(); }
   if (verb === 'fail') { ev('response.failed', { response: { id, error: { code: 'server_error', message: 'Mock failure' } } }); res.end(); return; }
   await say(verb === 'say' ? (arg || 'ok') : `Echo: ${t.slice(0, 200)}`); return done();

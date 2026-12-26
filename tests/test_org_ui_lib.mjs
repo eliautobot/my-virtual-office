@@ -29,8 +29,8 @@ export const INTEGRATION = [
     { file: 'index.html', after: '<script src="ui-modern.js?v=20261217-v0210"></script>', add: ['text', 'model', 'dom', 'client', 'card', 'window'].map(n => '\n    <script src="org/' + n + '.js' + V + '"></script>').join('') +
         ['thread', 'replay', 'job', 'jobs', 'inbox', 'company', 'branches', 'settings'].map(n => '\n    <link rel="x-vo-lazy" data-part="org" href="org/' + n + '.js' + V + '">').join('') +
         "\n    <script>\n      VOOrg.mountLauncher(document.querySelector('.vo-dock-primary'), 'dock');\n      VOOrg.mountLauncher(document.querySelector('.vo-topbar'), 'bar', document.querySelector('.vo-topbar [data-vo-open-settings]'));\n    </script>" },
-    { file: 'index.html', after: '<div class="mm-section" data-category="apps"><section id="voAppsSettings" aria-label="Apps"></section></div>', add: '\n            <div class="mm-section" data-category="organization"><section id="voOrgSettings" aria-label="Organization"></section></div>' },
-    { file: 'ui-modern.js', after: "{ id: 'life', label: 'Office life', icon: 'sparkle' },", add: "\n        { id: 'organization', label: 'Organization', icon: 'branch' }," },
+    { file: 'index.html', after: '<div class="mm-section" data-category="apps"><section id="voAppsSettings" aria-label="Apps"></section></div>', add: '\n            <div class="mm-section" data-category="organization"><section id="voOrgSettings" aria-label="Teams"></section></div>' },
+    { file: 'ui-modern.js', after: "{ id: 'life', label: 'Office life', icon: 'sparkle' },", add: "\n        { id: 'organization', label: 'Teams', icon: 'teams' }," },
     { file: 'ui-modern.js', after: "if (category === 'life') mountLifeSettings();", add: "\n        if (category === 'organization' && window.VOOrg) window.VOOrg.mountSettings(document.getElementById('voOrgSettings'));" },
     { file: 'ui-modern.js', after: "node.id === 'voLifeSettings' ||", add: " node.id === 'voOrgSettings' ||" },
     { file: 'vo-window-stack.js', after: '.chat-back, .vo-app-window', add: ', .vo-org-window' },
@@ -63,11 +63,11 @@ export class OrgFixture {
     constructor({ practice = false } = {}) {
         Object.assign(this, { practice, seq: 0, ids: 0, events: [], ring: [], streams: new Set(), requests: new Map(), branches: new Map(), members: new Map(), jobs: new Map(), threads: new Map(), messages: [],
             approvals: [], files: [], memory: [], playbooks: [], deliveries: [], canManage: true, log: [], clock: 0, step: 0, base: 0,
-            settings: { company: { paused: false }, limits: { wakesPerHour: 120, wakesPerDay: 1000, turnsPerThread: 40, openJobs: 500, maxMinutesPerTurn: 120 }, turnsAtOnce: 4, quietMinutes: 15, writesPerHour: 300, files: { maxBytes: 25 * 1024 * 1024, totalBytes: 5 * 1024 ** 3 } } });
+            settings: { company: { paused: false }, limits: { wakesPerHour: 120, wakesPerDay: 1000, turnsPerThread: 40, openJobs: 500, maxMinutesPerTurn: 120 }, turnsAtOnce: 4, quietMinutes: 15, writesPerHour: 300, files: { maxBytes: 25 * 1024 * 1024, totalBytes: 5 * 1024 ** 3 }, limitsOff: { office: null, branches: {} } } });
     }
     now() { return this.clock || Date.now(); }
     id(prefix) { this.ids += 1; return prefix + '_' + String(this.ids).padStart(6, '0'); }
-    addBranch(id, name, more = {}) { this.branches.set(id, { id, name, emoji: '', color: '', purpose: '', duties: [], lead: null, accepts: 'anyone', accepts_list: [], autonomy: 'limits', review: 'none', duty_rule: 'inform', limits: { ...LIMITS }, updated: 0, ...more }); }
+    addBranch(id, name, more = {}) { this.branches.set(id, { id, name, emoji: '', color: '', purpose: '', duties: [], lead: null, accepts: 'anyone', accepts_list: [], autonomy: 'limits', review: 'none', duty_rule: 'inform', limits: { ...LIMITS }, limits_off: null, updated: 0, ...more }); }
     addMember(agent, name, branch, more = {}) { this.members.set(agent, { agent, name, branch, emoji: '', providerKind: 'openclaw', role: '', duties: [], state: 'ready', paused: false, in_office: true, orientation: {}, updated: 0, ...more }); }
     party(kind, id) { return kind + ':' + id; }
 
@@ -256,7 +256,7 @@ function read(o, parts, q) {
         const words = q.get('q').toLowerCase().split(/\s+/), hit = s => words.every(w => s.toLowerCase().includes(w));
         return { query: q.get('q'), jobs: [...o.jobs.values()].filter(j => hit('#' + j.number + ' ' + j.title + ' ' + j.goal)).slice(0, limit).map(j => o.jobView(j)), messages: o.messages.filter(m => hit(m.text)).slice(-20), memory: o.memory.filter(m => hit(m.text)), files: o.files.filter(f => hit(f.name)), members: [...o.members.values()].filter(m => hit(m.name)).slice(0, 20).map(m => o.memberView(m)) };
     }
-    throw new Refusal(404, 'not_found', 'There is no such address in the organization layer.');
+    throw new Refusal(404, 'not_found', 'There is no such address in Teams.');
 }
 const office_ = { brokenGroups: false };
 /** While on, the list of a branch's chats cannot be read. */
@@ -278,7 +278,7 @@ function change(o, parts, body) {
         const to = body.thread || body.to || '';
         const t = to.startsWith('thr_') ? found(o.threads.get(to), 'conversation') : to.startsWith('job_') ? o.thread('job', { job: found(o.jobs.get(to), 'job').id }) : to.startsWith('branch:') ? o.thread('branch', { branch: found(o.branches.get(to.slice(7)), 'branch').id }) : (() => {
             const m = found(o.members.get(to.replace(/^agent:/, '')), 'agent');
-            if (m.state === 'not_invited') throw new Refusal(409, 'not_invited', m.name + ' has not been invited to the company yet.');
+            if (m.state === 'not_invited') throw new Refusal(409, 'not_invited', m.name + ' has not been invited yet.');
             return o.thread('direct', { a: 'agent:' + m.agent, b: 'human:owner' });
         })();
         t.paused = false;
@@ -318,7 +318,7 @@ function change(o, parts, body) {
     if (a === 'playbooks' && c === 'delete') { o.playbooks = o.playbooks.filter(x => x.id !== b); o.event('org.playbook', PERSON, { id: b, change: 'deleted' }, {}); return wrap('playbook', { id: b }); }
     if (a === 'playbooks') {
         only(body, ['branch', 'name', 'steps', 'enabled', 'version']);
-        for (const s of body.steps) { only(s, ['title', 'goal', 'done_when', 'to_branch', 'to_agent', 'duty', 'priority']); if (!s.to_branch && !s.to_agent) throw new Refusal(400, 'missing', 'Every step needs a branch or an agent.'); }
+        for (const s of body.steps) { only(s, ['title', 'goal', 'done_when', 'to_branch', 'to_agent', 'duty', 'priority']); if (!s.to_branch && !s.to_agent) throw new Refusal(400, 'missing', 'Every step needs a team or an agent.'); }
         let p = b && found(o.playbooks.find(x => x.id === b), 'playbook');
         if (p) { if (body.version !== p.version) throw new Refusal(409, 'stale', 'This playbook changed since you looked.'); Object.assign(p, body, { version: p.version + 1 }); }
         else { p = { id: o.id('pbk'), enabled: true, created: o.now(), updated: o.now(), ...body, version: 1 }; o.playbooks.push(p); }
@@ -326,9 +326,17 @@ function change(o, parts, body) {
         return wrap('playbook', p);
     }
     if (a === 'pause') { only(body, ['paused', 'stop_running']); o.settings.company.paused = body.paused; o.event('org.settings', PERSON, { changed: ['company'] }, {}, { settings: o.settings }); return { paused: body.paused, running: [] }; }
+    if (a === 'limits') {
+        only(body, ['branch', 'off', 'accepted']);
+        if (body.off && body.accepted !== true) throw new Refusal(400, 'accept_costs', 'Without limits agents can use a lot, and you carry all of it. Confirm that first.');
+        const row = body.off ? { at: o.now(), by: 'owner', accepted: 'costs-1' } : null, x = body.branch === null ? null : found(o.branches.get(body.branch), 'branch');
+        if (x) { x.limits_off = row; if (row) o.settings.limitsOff.branches[x.id] = row; else delete o.settings.limitsOff.branches[x.id]; o.event('org.branch', PERSON, { changed: ['limits_off'], off: body.off }, { branch: x.id }, { branch: x }); }
+        else { o.settings.limitsOff.office = row; o.event('org.settings', PERSON, { changed: ['limitsOff'] }, {}, { settings: o.settings }); }
+        return { settings: o.settings };
+    }
     if (a === 'settings') { only(body, ['limits', 'turnsAtOnce', 'quietMinutes', 'writesPerHour', 'files']); Object.assign(o.settings.limits, body.limits); if (body.quietMinutes) o.settings.quietMinutes = body.quietMinutes; if (body.writesPerHour) o.settings.writesPerHour = body.writesPerHour; if (body.turnsAtOnce) o.settings.turnsAtOnce = body.turnsAtOnce; Object.assign(o.settings.files, body.files); o.event('org.settings', PERSON, { changed: Object.keys(body) }, {}, { settings: o.settings }); return wrap('settings', o.settings); }
     if (a === 'deliveries') { only(body, ['action']); const d = found(o.deliveries.find(x => x.id === b), 'delivery'); d.state = { delivered: 'delivered', resend: 'queued', cancel: 'cancelled' }[body.action]; o.event('org.delivery', PERSON, { id: b, state: d.state, reason: d.reason }, { agent: d.agent, job: d.job }, { delivery: d }); return wrap('delivery', d); }
-    throw new Refusal(404, 'not_found', 'There is no such address in the organization layer.');
+    throw new Refusal(404, 'not_found', 'There is no such address in Teams.');
 }
 
 // ---------------------------------------------------------------- the server
@@ -361,16 +369,16 @@ export async function startOffice(company, { fixtures = {}, organization = true 
                 // (with a passcode only a signed-in page is answered; /state says so and nothing else)
                 if (office.passcode && !office.signedIn) {
                     if (parts[0] === 'state') return send(res, 200, { ok: true, available: true, can_manage: false, sign_in: true, passcode: true });
-                    throw req.method === 'GET' ? new Refusal(403, 'sign_in_needed', 'Sign in on the office page to see the company.') : new Refusal(403, 'forbidden', 'Only the office owner can change the company (sign in on the office page).');
+                    throw req.method === 'GET' ? new Refusal(403, 'sign_in_needed', 'Sign in on the office page to see the teams.') : new Refusal(403, 'forbidden', 'Only the office owner can change the teams (sign in on the office page).');
                 }
                 if (parts[0] === 'practice') { if (req.method === 'POST') practice(office, JSON.parse(raw).action); return send(res, 200, { ok: true, practice: office.practiceView() }); }
                 if (url.searchParams.get('space') === 'practice') o = office.practice;
-                if (!o) throw new Refusal(404, 'no_practice', 'There is no practice company yet.');
+                if (!o) throw new Refusal(404, 'no_practice', 'There are no practice teams yet.');
                 if (parts[0] === 'stream') return stream(o, req, res, url);
                 if (office.failNext && req.method === office.failNext.method) { const f = office.failNext; office.failNext = null; throw new Refusal(f.status, f.error, f.message); }
                 if (req.method === 'GET' && parts[0] === 'files') { res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment' }); return res.end('file'); }
                 if (req.method === 'GET') return send(res, 200, { ok: true, ...read(o, parts, url.searchParams) });
-                if (!o.canManage) throw new Refusal(403, 'forbidden', 'Only the office owner can change the company (sign in on the office page).');
+                if (!o.canManage) throw new Refusal(403, 'forbidden', 'Only the office owner can change the teams (sign in on the office page).');
                 if (parts[0] === 'files') { const f = { id: o.id('fil'), job: url.searchParams.get('job'), name: url.searchParams.get('name'), mime: req.headers['content-type'], size: raw.length, by_kind: 'human', by: 'owner', created: o.now() }; o.files.push(f); o.event('org.file', PERSON, { id: f.id, name: f.name, size: f.size }, { job: f.job }, { file: f }); return send(res, 200, { ok: true, file: f }); }
                 const body = JSON.parse(raw), known = body.requestId && o.requests.get(body.requestId);
                 const answer = known || change(o, parts, body);
@@ -435,7 +443,7 @@ export function dayCompany() {
     o.addMember('gamma', 'Gamma', 'LAB', { emoji: '🐙', role: 'Fact checker', duties: ['fact checking'], providerKind: 'opencode' });
     o.addMember('delta', 'Delta', 'PRESS', { emoji: '🦉', role: 'Editor', duties: ['editing'] });
     o.addMember('echo', 'Echo', 'PRESS', { emoji: '🐝', state: 'not_invited' });
-    o.addMember('fox', 'Fox', 'HQ', { emoji: '🐺', state: 'needs_attention', orientation: { reason: 'It answered with the wrong branch lead twice.' } });
+    o.addMember('fox', 'Fox', 'HQ', { emoji: '🐺', state: 'needs_attention', orientation: { reason: 'It answered with the wrong team lead twice.' } });
     const hq = o.thread('branch', { branch: 'HQ' });
     o.say(hq, PERSON, 'Good morning everybody!'); o.say(hq, agent('alpha'), 'Good morning. The newsletter goes out on Friday, I will ask the lab for the numbers.');
     // finished, with a full story to replay

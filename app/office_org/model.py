@@ -359,6 +359,10 @@ LIMIT_RANGE = {"wakesPerHour": (1, 1000), "wakesPerDay": (1, 10000), "turnsPerTh
 BRANCH_LIMITS = {"wakesPerHour": 20, "wakesPerDay": 120, "turnsPerThread": 12, "openJobs": 30, "maxMinutesPerTurn": 30}
 OFFICE_LIMITS = {"wakesPerHour": 120, "wakesPerDay": 1000, "turnsPerThread": 40, "openJobs": 500,
                  "maxMinutesPerTurn": 120}
+# Limits a person turned off: more than any office ever counts, so that everything that compares with a limit still can.
+NO_LIMIT = 10 ** 9
+UNLIMITED = {name: NO_LIMIT for name in LIMIT_NAMES}
+COSTS_ACCEPTED = "costs-1"         # (what the person agreed to; a new text gets a new name)
 FILE_BYTES_DEFAULT = 25 * 1024 * 1024
 FILE_BYTES_RANGE = (1024, 1024 * 1024 * 1024)
 TOTAL_BYTES_DEFAULT = 5 * 1024 * 1024 * 1024
@@ -368,7 +372,10 @@ WRITES_PER_HOUR_RANGE = (30, 5000)
 WRITES_PER_MINUTE = 60
 OPEN_QUESTIONS_MAX = 20            # of one agent to people, requests and handovers that need an OK included
 SETTINGS = {"company": {"paused": False}, "limits": dict(OFFICE_LIMITS), "turnsAtOnce": 4, "quietMinutes": 15, "writesPerHour": 300,
-            "files": {"maxBytes": FILE_BYTES_DEFAULT, "totalBytes": TOTAL_BYTES_DEFAULT}}
+            "files": {"maxBytes": FILE_BYTES_DEFAULT, "totalBytes": TOTAL_BYTES_DEFAULT},
+            # whose limits a person turned off: {"at", "by", "accepted"} for the whole office, and for branches by their id.
+            # (beside the numbers, which stay as they were and count again when the limits are turned on)
+            "limitsOff": {"office": None, "branches": {}}}
 
 
 def default_branch(branch_id):
@@ -401,8 +408,21 @@ def clean_settings(patch, current):
     return out
 
 
-def effective_limits(policy, office):
-    """The limits a branch works under. 'free' lifts the branch's own; the office's always apply."""
+def office_limits(settings):
+    """The limits of the whole office, or none when a person turned them off."""
+    return UNLIMITED if settings["limitsOff"]["office"] else settings["limits"]
+
+
+def no_limits(settings, branch):
+    """Did a person turn this branch's limits off? Then the office's do not count for it either."""
+    return bool(branch) and branch in settings["limitsOff"]["branches"]
+
+
+def effective_limits(policy, settings):
+    """The limits a branch works under: its own and the office's. 'free' lifts its own. None when a person turned them off."""
+    if no_limits(settings, policy["id"]):
+        return dict(UNLIMITED)
+    office = office_limits(settings)
     own = {} if policy["autonomy"] == "free" else policy["limits"]
     return {name: min(own.get(name, office[name]), office[name]) for name in LIMIT_NAMES}
 
@@ -453,8 +473,8 @@ def route(members, lead, *, to_agent="", duty="", requester=""):
         if named:
             return Route(to_agent, "named", "That agent is paused: it starts when a person lets it go on."
                          if named.get("paused") else "")
-        raise OrgError(409, "agent_not_ready", "That agent is not ready for work yet. A person can invite it on the "
-                                               "Company page.", agent=to_agent)
+        raise OrgError(409, "agent_not_ready", "That agent is not ready for work yet. A person can invite it in "
+                                               "Teams.", agent=to_agent)
     ready = _available(members)
     if duty:
         matching = [row for row in ready if duty in row["duties"]]
@@ -541,8 +561,8 @@ HELD = {"not_ready": "The agent has not finished its orientation.",
         "gone": "The agent is no longer in the office.",
         "hour_limit": "The wake limit for this hour is reached.",
         "day_limit": "The wake limit for today is reached.",
-        "hour_share": "This agent used its half of the branch's wakes for this hour; the rest is for its colleagues.",
-        "day_share": "This agent used its half of the branch's wakes for today; the rest is for its colleagues.",
+        "hour_share": "This agent used its half of the team's wakes for this hour; the rest is for its colleagues.",
+        "day_share": "This agent used its half of the team's wakes for today; the rest is for its colleagues.",
         "thread_limit": "The agents in this conversation reached their turn limit: a person decides if they go on.",
         "pair_limit": "These two agents reached their limit of waking each other: a person decides if they go on."}
 

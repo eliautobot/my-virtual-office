@@ -497,6 +497,9 @@ export async function mount({ page = 'office' } = {}) {
             return p && p.agents?.some(x => x.id === a.id && x.nativeId === nativeOf(a)) ? p : null;
           },
           menu: (method, params = {}) => post('/api/agent-providers/call', { id: provider.connectionId, method, params }),
+          // its default model and thinking level, by its provider or by the office (server/agent-defaults.js)
+          defaults: async () => (await getJSON('/api/providers/agent-defaults?agent=' + a.id)).defaults,
+          setDefaults: change => post('/api/providers/agent-defaults', { ...change, agent: a.id }),
           documents: (op, fields = {}) => post('/api/pl/studio/' + (op === 'docSet' ? 'save-document' : 'documents'), { ...fields, agent: a.id, op })
         };
       },

@@ -376,6 +376,16 @@
                 label.appendChild(input);
                 body.appendChild(label);
             }
+            // (check: a sentence the person has to agree to before the main button works)
+            var agree = null;
+            if (options.check) {
+                var agreed = make('label', 'vo-dialog-check');
+                agree = make('input');
+                agree.type = 'checkbox';
+                agreed.appendChild(agree);
+                agreed.appendChild(make('span', '', options.check));
+                body.appendChild(agreed);
+            }
             root.appendChild(body);
             var foot = make('div', 'vo-window-foot');
             var defaultButton = null;
@@ -387,6 +397,10 @@
                 button.addEventListener('click', function () { finish(action.id); });
                 foot.appendChild(button);
                 if (action.primary) defaultButton = button;
+                if (action.primary && agree) {
+                    button.disabled = true;
+                    agree.addEventListener('change', function () { button.disabled = !agree.checked; });
+                }
                 if (action.href) {
                     button.addEventListener('click', function () { window.open(action.href, '_blank', 'noopener'); });
                 }
@@ -407,7 +421,7 @@
             });
             closeBtn.addEventListener('click', function () { finish(null); });
             document.body.appendChild(root);
-            openWindow(root, { opener: opener, initialFocus: input || defaultButton || null, onClose: function () { finish(null); } });
+            openWindow(root, { opener: opener, initialFocus: input || agree || defaultButton || null, onClose: function () { finish(null); } });
         });
     }
 
@@ -416,7 +430,8 @@
         return dialog({
             title: options.title || 'Are you sure?',
             body: options.body || '',
-            icon: options.danger ? 'close' : 'help',
+            icon: options.icon || (options.danger ? 'close' : 'help'),
+            check: options.check || '',
             alert: true,
             actions: [
                 { id: 'cancel', label: options.cancelLabel || 'Cancel' },
@@ -446,7 +461,7 @@
     }
 
     var UPSELL_COPY = {
-        agents: { title: 'Agent Studio is a licensed feature', body: 'Create agents, change how they look, and assign desks and branches with a license key. An agent\'s voice is free: click the agent > Voice, or Settings > Voice.' },
+        agents: { title: 'Agent Studio is a licensed feature', body: 'Create agents, change how they look, and assign desks and teams with a license key. An agent\'s voice is free: click the agent > Voice, or Settings > Voice.' },
         edit: { title: 'Office editing is a licensed feature', body: 'Place furniture, resize the office, paint floors and walls, and use layouts from the marketplace with a license key.' },
         cron: { title: 'Cron jobs are a licensed feature', body: 'Schedule recurring work for your agents and watch every run from the Cron page with a license key.' },
         sms: { title: 'The SMS panel is a licensed feature', body: 'Read and answer text messages through your agents with a license key.' },
@@ -938,7 +953,7 @@
         { id: 'general', label: 'General', icon: 'office' },
         { id: 'themes', label: 'Themes', icon: 'palette' },
         { id: 'life', label: 'Office life', icon: 'sparkle' },
-        { id: 'organization', label: 'Organization', icon: 'branch' },
+        { id: 'organization', label: 'Teams', icon: 'teams' },
         { id: 'voice', label: 'Voice', icon: 'mic' },
         { id: 'sound', label: 'Sound', icon: 'music' },
         { id: 'apps', label: 'Apps', icon: 'grid' },
@@ -2030,10 +2045,10 @@
             search.setAttribute('aria-label', 'Search agents');
             var branch = make('select', '');
             branch.id = 'ui-agent-branch-filter';
-            branch.setAttribute('aria-label', 'Filter agents by branch');
+            branch.setAttribute('aria-label', 'Filter agents by team');
             var all = document.createElement('option');
             all.value = '';
-            all.textContent = 'All branches';
+            all.textContent = 'All teams';
             branch.appendChild(all);
             var branchNames = {};
             (window.agents || []).forEach(function (agent) { branchNames[agent.branch || 'UNASSIGNED'] = true; });

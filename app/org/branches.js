@@ -40,6 +40,29 @@
     return { bar: bar, submit: submit, discard: discard, get value() { return Object.assign({}, base, mine); }, get dirty() { return !!Object.keys(mine).length; },
       base: function (v) { base = v; changed(); }, edit: function (k, v) { mine[k] = v; D.text(said, ''); changed(); } };
   };
+  /** The switch that turns limits off, for a branch (branch() -> it) or for the whole office. Off needs a person who reads what
+   *  it can cost and agrees to carry it (the server refuses it without). numbers: what is put away while they are off. */
+  Org.limitSwitch = function (app, o) {
+    var since = 0, note = el('p', 'vo-org-note vo-org-nolimits');
+    note.setAttribute('role', 'status');
+    var row = D.toggle('noLimits', o.branch ? 'noLimitsHint' : 'noLimitsHintOffice', false, function (on, box) {
+      var b = o.branch ? o.branch() : null;
+      box.disabled = true;
+      (on ? app.confirm({ title: b ? 'noLimitsAsk' : 'noLimitsAskOffice', vars: { name: b ? b.name : '' }, body: ['noLimitsRisk', 'noLimitsLiable', 'noLimitsStop'], check: 'noLimitsAccept', ok: 'noLimitsOk', danger: true, icon: 'warn' }) : Promise.resolve(true)).then(function (yes) {
+        if (!yes) return null;
+        return app.client.post('limits', { branch: b ? b.id : null, off: on, accepted: on }, { rid: false }).then(function () { return app.client.load(); }).then(function () { app.tell(on ? 'noLimitsDone' : 'limitsBack'); });
+      }).catch(function (e) { Org.failed(e); }).then(function () { paint(since); });
+    });
+    function paint(at) {
+      since = at || 0;
+      row.box.checked = !!since; row.box.disabled = !app.can();
+      note.hidden = !since;
+      if (since) D.say(note, 'noLimitsOn', { date: D.date(since) });
+      o.numbers(!since);
+    }
+    row.classList.add('vo-org-nolimits-switch');
+    return { nodes: [row, note], paint: paint };
+  };
   /** Short labels a person writes (what a branch or a person takes care of): type, Enter, and remove with the cross. */
   Org.labels = function (name, hint, onChange) {
     var box = el('div', 'vo-org-labels'), rows = el('ul', 'vo-org-tags'), inp = D.input('text', 60), values = [];
@@ -286,7 +309,7 @@
   // ---------------------------------------------------------------- rules
   function rules(app) {
     var node = el('section', 'vo-org-block vo-org-rules'), b = null, form = null, host = el('div'), numbers = {};
-    var purpose, duties, accepts, listed, autonomy, review, strict;
+    var purpose, duties, accepts, listed, autonomy, review, strict, free;
     add(node, host);
     function build() {
       purpose = D.area(2, 2000); numbers = {};
@@ -307,7 +330,9 @@
         numbers[k] = n;
         grid.appendChild(D.field('limit_' + k, n));
       });
-      add(limits, el('p', 'vo-org-hint', 'limitsHint'), grid);
+      var hint = el('p', 'vo-org-hint', 'limitsHint');
+      free = Org.limitSwitch(app, { branch: function () { return b; }, numbers: function (count) { grid.hidden = hint.hidden = !count; } });
+      add(limits, hint, free.nodes[0], free.nodes[1], grid);
       host.replaceChildren();
       add(host, D.field('purpose', purpose, 'purposeHint'), duties.field, strict, accepts.node, listed, autonomy.node, review.node, limits, form.bar);
     }
@@ -321,6 +346,7 @@
       LIMITS.forEach(function (k) { if (document.activeElement !== numbers[k]) numbers[k].value = (v.limits || {})[k] || ''; });
       host.querySelectorAll('input, textarea').forEach(function (n) { n.disabled = !app.can(); });
       duties.disabled(!app.can());
+      free.paint(b.noLimits);
     }
     return { node: node, paint: function (branch) {
       if (!b || b.id !== branch.id) { b = branch; build(); }
@@ -334,7 +360,7 @@
   Org.views.branches = function (app) {
     var node = el('div', 'vo-org-split'), side = el('div', 'vo-org-side'), main = el('div', 'vo-org-main'), rows = el('ul', 'vo-org-rows'), find = D.input('search', 80), route = {}, current = null;
     var none = D.empty('branch', 'branchesNone', 'branchesNoneHint', root.branchCreatePrompt ? D.button('branchNew', 'plus', function () { return root.branchCreatePrompt(); }, 'primary') : null), idle = D.empty('branch', 'branchesPick', 'branchesPickHint');
-    var page = el('article', 'vo-org-page'), face = D.face('is-large'), title = el('h2', 'vo-org-title'), chip = D.chip(M.HEALTH_LOOK.calm), why = el('p', 'vo-org-purpose'), back = D.iconButton('chev', 'back', function () { app.back({ tab: 'branches' }); }), give = D.button('newJobHere', 'plus', function () { app.go({ tab: 'jobs', compose: true, to: 'branch:' + route.branch }); }, 'primary');
+    var page = el('article', 'vo-org-page'), face = D.face('is-large'), title = el('h2', 'vo-org-title'), chip = D.chip(M.HEALTH_LOOK.calm), unlimited = D.chip(M.NO_LIMITS_LOOK), why = el('p', 'vo-org-purpose'), back = D.iconButton('chev', 'back', function () { app.back({ tab: 'branches' }); }), give = D.button('newJobHere', 'plus', function () { app.go({ tab: 'jobs', compose: true, to: 'branch:' + route.branch }); }, 'primary');
     back.classList.add('vo-org-back'); title.tabIndex = -1;
     D.sayAttr(find, 'placeholder', 'branchesFind'); D.sayAttr(find, 'aria-label', 'branchesFind'); D.sayAttr(rows, 'aria-label', 'tabBranches');
     find.addEventListener('input', paint);
@@ -345,7 +371,7 @@
     var tabs = D.tabs('vo-org-subtabs', 'branchParts', Object.keys(parts).map(function (k) { return { id: k, text: parts[k].text, icon: parts[k].icon }; }), function (k) { app.go({ tab: 'branches', branch: route.branch, part: k }, true); }), host = el('div', 'vo-org-section-host');
     Object.keys(parts).forEach(function (k) { parts[k].node.id = D.uid('part'); host.appendChild(parts[k].node); });
     add(side, add(el('div', 'vo-org-side-head'), find), rows, none);
-    add(page, add(el('header', 'vo-org-page-head'), back, face, add(el('div', 'vo-org-page-titles'), title, add(el('div', 'vo-org-page-sub'), chip)), give), why, tabs.bar, host);
+    add(page, add(el('header', 'vo-org-page-head'), back, face, add(el('div', 'vo-org-page-titles'), title, add(el('div', 'vo-org-page-sub'), chip, unlimited)), give), why, tabs.bar, host);
     add(main, idle, page);
     add(node, side, main);
 
@@ -379,6 +405,7 @@
       D.setFace(face, b); D.data(title, b.name);
       chip.hidden = !b.health;
       if (b.health) D.setChip(chip, M.HEALTH_LOOK[b.health]);
+      unlimited.hidden = !b.noLimits;
       if (b.purpose) D.data(why, b.purpose); else D.say(why, 'purposeNone');
       give.hidden = !app.can() || b.id === NONE;
       Object.keys(parts).forEach(function (k) { tabs.tab[k].hidden = b.id === NONE && k !== 'people' || k === 'edit' && !looks.can(b.id); });

@@ -363,7 +363,11 @@ try {
     cara.targetX = vend.x; cara.targetY = vend.y; cara.idleAction = 'wander'; cara.idleReturnTimer = 1e7; cara.idleTimer = 1e9;
     const seat = _worldSeats().find(s => s.item.id === 'c1');
     dex.targetX = seat.x; dex.targetY = seat.y; dex.idleAction = 'couch'; dex.idleReturnTimer = 1e7; dex.idleTimer = 1e9;
-    ['Alpha', 'Bravo'].forEach(n => { A(n).idleTimer = 1e9; });
+    // (the office starts chats in the hall by chance, on a busy computer already before this: none here, this is about furniture)
+    window.startGathering = () => {};
+    groupGatherings.length = 0;
+    ['Alpha', 'Bravo'].forEach(n => { const a = A(n); if (a.idleAction) { a.idleAction = 'wander'; a._gatheringId = null; a.idleReturnTimer = 1; } a.idleTimer = 1e9; });
+    for (let i = 0; i < 10 && !(A('Alpha').isSitting && A('Bravo').isSitting); i++) { run(300); ['Alpha', 'Bravo'].forEach(n => { A(n).idleTimer = 1e9; }); }
     run(1500);
     const snap = () => agents.map(a => ({ n: a.name, x: Math.round(a.x), y: Math.round(a.y), sit: !!a.isSitting, inFp: inFp(a) }));
     out.steps.push({ at: 'start', ppl: snap(), cara: [vend.x, vend.y] });

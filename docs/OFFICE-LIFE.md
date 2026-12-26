@@ -50,15 +50,15 @@ A thin line joins the name tags of two agents while they talk to each other. Sma
 point from the speaker to the listener and turn round for the answer. While one of them is thinking,
 the line stays and the arrows rest. When both have been quiet for about 25 seconds it fades away.
 
-- **What counts as talking:** messages and answers in the company (direct messages, the conversation
+- **What counts as talking:** messages and answers in the teams (direct messages, the conversation
   of a job, group chats), jobs asked for, accepted, handed over or finished between two agents,
   messages between agents through the office, and OpenClaw's `sessions_send`. Only who talks to whom
   is used, never a word of what is said, and nothing of it is written to the history.
-- **Colors:** two agents of the same branch, and a branch's own chat, have the color of the branch.
+- **Colors:** two agents of the same team, and a team's own chat, have the color of the team.
   Everybody else gets a line from one name tag's color to the other's, and the arrows have the
   color of whoever speaks.
 - **Group chats** join everybody to their name, so ten agents are ten lines and not forty-five. The name is a
-  tag like the agents' own: the branch for a branch's chat, or what you called your group. It glows in its
+  tag like the agents' own: the team for a team's chat, or what you called your group. It glows in its
   color under the pointer, and a click or tap opens the chat that is going on.
 - **Shape:** straight. When a name, a sign or a face is in the way, the line bows round it, unless the
   detour would be bigger than what it avoids. It always lies under the name tags.
@@ -304,23 +304,23 @@ The moves are drawn by hand from a small skeleton: hips, chest, head, two-bone a
 pixel art in the classic look and as voxel bones in 3D. The review reel tools in `tools/radio-reel/` render every
 move in both looks.
 
-### The company at work
+### Teams at work
 
-Only when agents work together in [the company](ORGANIZATION.md). Everything shown is a recorded event of a job.
+Only when agents work together in [teams](TEAMS.md). Everything shown is a recorded event of a job.
 
 | What happens | What you see |
 |---|---|
-| Work is asked for | A folder in the colour of the asking branch flies to the desk; a stamp when it is accepted, a cross when it is declined, a question mark when the agent asks back |
+| Work is asked for | A folder in the colour of the asking team flies to the desk; a stamp when it is accepted, a cross when it is declined, a question mark when the agent asks back |
 | An agent waits | An hourglass on its desk and a dotted line to whoever it waits for |
 | Work is checked | The reviewer looks at it with a magnifying glass |
 | A job is stuck | A cone on the desk |
 | A job is done | A green folder in the tray |
-| Two branches talk about one job | They stand together in a dashed circle |
-| A branch is busy, stuck or needs you | The floor around its desks has a soft glow and its sign a mark of its own shape |
+| Two teams talk about one job | They stand together in a dashed circle |
+| A team is busy, stuck or needs you | The floor around its desks has a soft glow and its sign a mark of its own shape |
 
-- **Branch board** (Edit office > furniture): a marker board, a cork board or a screen that shows how many jobs of one branch are open,
-  waiting, stuck and done. Choose the branch in the toolbar of the selected board.
-- Click a folder, a line or a circle to open its job, and a board or the floor sign to open its branch.
+- **Team board** (Edit office > furniture): a marker board, a cork board or a screen that shows how many jobs of one team are open,
+  waiting, stuck and done. Choose the team in the toolbar of the selected board.
+- Click a folder, a line or a circle to open its job, and a board or the floor sign to open its team.
 - **Watch in the office** on a job page replays the job here. Replayed things carry a rewind badge and a caption, and never change the
   live state.
 - It works in Classic 2D, 3D Retro, 3D High - Voxel and 3D High - Smooth. With Calm or reduced motion the signs stand still and nobody walks.

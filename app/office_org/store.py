@@ -36,7 +36,7 @@ BUSY_MS = 10000
 LOCK_WAIT_SEC = 30.0
 READERS_KEPT = 6
 # What everybody hears when the record cannot be used. Why, with its path, is for the log and the person in charge (problem).
-UNUSABLE = "The company's record cannot be used right now. The office owner sees why on the Company page."
+UNUSABLE = "The record of the teams cannot be used right now. The office owner sees why in Teams."
 REAL, PRACTICE = "real", "practice"
 # "MVO" + kind in SQLite's application id: a practice file can never be opened as the real company, or the reverse.
 SPACES = {REAL: ("org.db", 0x4D564F01), PRACTICE: ("practice.db", 0x4D564F02)}
@@ -289,7 +289,7 @@ class Store:
         self.folder = os.path.join(str(data_dir), ORG_DIR)
         name, self.app_id = SPACES[space]
         self.path = os.path.join(self.folder, name)
-        self.problem = "The organization's record is not open."
+        self.problem = "The record of the teams is not open."
         self._clock = clock
         self._lock = threading.RLock()
         self._writing = False
@@ -326,12 +326,12 @@ class Store:
                 self._migrate(self._writer)
                 check = self._writer.execute("PRAGMA quick_check(1)").fetchone()[0]
                 if check != "ok":
-                    raise _Refused(f"The organization's record is damaged ({check}). Restore {self.path} from a backup.")
+                    raise _Refused(f"The record of the teams is damaged ({check}). Restore {self.path} from a backup.")
                 self.problem = ""
             except _Refused as exc:
                 self._fail(str(exc))
             except (sqlite3.Error, OSError) as exc:
-                self._fail(f"The organization's record at {self.path} cannot be opened: {exc}")
+                self._fail(f"The record of the teams at {self.path} cannot be opened: {exc}")
             return self.available
 
     def _fail(self, problem):
@@ -373,7 +373,7 @@ class Store:
                 raise _Refused(f"{self.path} is not the {self.space} company's record"
                                + (f": it belongs to the {kinds[app_id]} company." if app_id in kinds else "."))
             if version > SCHEMA_VERSION:
-                raise _Refused(f"The organization's record was written by a newer version of the office (schema {version}, "
+                raise _Refused(f"The record of the teams was written by a newer version of the office (schema {version}, "
                                f"this one knows {SCHEMA_VERSION}). Update the office to use it.")
         _private(self.path, 0o600)
 
@@ -415,7 +415,7 @@ class Store:
                 for statement in MIGRATIONS[version]:
                     conn.execute(statement)
                 if conn.execute("PRAGMA foreign_key_check").fetchone() is not None:
-                    raise _Refused(f"The organization's record at {self.path} could not be brought up to date: something in it "
+                    raise _Refused(f"The record of the teams at {self.path} could not be brought up to date: something in it "
                                    "points at what is not there. It was left as it is.")
                 conn.execute(f"PRAGMA application_id = {self.app_id}")
                 conn.execute(f"PRAGMA user_version = {version + 1}")
@@ -434,12 +434,12 @@ class Store:
             if self._writer is not None:
                 self._writer.close()
                 self._writer = None
-            self.problem = "The organization's record is closed."
+            self.problem = "The record of the teams is closed."
 
     def remove(self):
         """Delete this space's database (the practice company only)."""
         if not self.is_practice:
-            raise ValueError("only the practice company can be removed")
+            raise ValueError("only the practice teams can be removed")
         with self._lock:
             self.close()
             for name in (self.path, self.path + "-wal", self.path + "-shm"):
@@ -459,9 +459,9 @@ class Store:
         if isinstance(exc, sqlite3.IntegrityError):
             return exc                     # (a broken rule in this package: a bug must be loud)
         if "locked" in text or "busy" in text:
-            return OrgError(503, "busy", "The organization's record is busy. Try again in a moment.")
+            return OrgError(503, "busy", "The record of the teams is busy. Try again in a moment.")
         if "malformed" in text or "not a database" in text:
-            self.problem = f"The organization's record is damaged ({text}). Restore {self.path} from a backup."
+            self.problem = f"The record of the teams is damaged ({text}). Restore {self.path} from a backup."
             print(f"[organization] {self.problem}")
             return OrgError(503, "unavailable", UNUSABLE)
         if isinstance(exc, sqlite3.OperationalError) and any(
@@ -500,7 +500,7 @@ class Store:
     def write(self):
         """A ``Writer``: committed when the block ends, undone when it raises. Never nested, no network inside."""
         if not self._lock.acquire(timeout=LOCK_WAIT_SEC):
-            raise OrgError(503, "busy", "The organization's record is busy. Try again in a moment.")
+            raise OrgError(503, "busy", "The record of the teams is busy. Try again in a moment.")
         try:
             self.require()
             if self._writing:

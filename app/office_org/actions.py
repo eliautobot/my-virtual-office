@@ -29,6 +29,11 @@ BLOCK_CHARS_MAX = 256 * 1024
 FILE_TEXT_MAX = 200000
 MEMORY_KINDS = ("decision", "fact", "howto")
 NOTHING_TO_ADD = "nothing to add"
+# Agents read and write "team"; the record says "branch", as the office did until 0.23.2. What an agent learned then still works.
+_OLD_NAMES = {"team": "branch", "to_team": "to_branch"}
+_TOLD = {"branch": "team", "branches": "teams", "from_branch": "from_team", "to_branch": "to_team", "company": "office"}
+_KINDS = {"kind", "waiting_kind"}    # (fields whose value can be a kind of conversation, or of what a job waits on)
+WAITS = tuple("team" if kind == "branch" else kind for kind in model.WAIT_KINDS)
 _QUOTED_INFO = "quoted-actions"      # a block's info string where another agent reads it (defang)
 _LIMIT = model.LIMITS_TEXT
 PREVIEW = 500                        # characters of a text in a list; the whole of it is one more look away
@@ -66,9 +71,9 @@ def _tool(name, title, description, properties, required=(), read_only=False, de
 
 TOOLS = collections.OrderedDict((tool.name, tool) for tool in (
     _tool("look_around", "Look around",
-          "See the company from where you sit: who works here, your branches and your open jobs. Give one of branch, "
+          "See the teams from where you sit: who works here, which teams there are and your open jobs. Give one of team, "
           "job or search to look closer at that instead.",
-          {"branch": _ref("A branch id: its people, duties and jobs."),
+          {"team": _ref("A team's id: its people, duties and jobs."),
            "job": _ref("A job id: the whole job, with its goal, files and what it waits on."),
            "search": _text("Words to find in the jobs, conversations and memory you can see.", _LIMIT["query"])},
           read_only=True, idempotent=True),
@@ -79,11 +84,11 @@ TOOLS = collections.OrderedDict((tool.name, tool) for tool in (
            "limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "How many messages (default 30)."}},
           ("thread",), read_only=True, idempotent=True),
     _tool("send_message", "Send a message",
-          "Say something to a coworker, your branch, the people who run the office, or in a conversation you are in. Give "
+          "Say something to a coworker, your team, the people who run the office, or in a conversation you are in. Give "
           "exactly one of to or thread. Writing to one coworker, or mentioning them, asks for their attention; ordinary "
-          "branch talk is read later.",
+          "team talk is read later.",
           {"text": _text("What you want to say.", _LIMIT["message"]),
-           "to": _ref("A coworker's key or your branch's id (from look_around), a job's id, company, or human for the people who "
+           "to": _ref("A coworker's key or your team's id (from look_around), a job's id, everyone, or human for the people who "
                       "run this office."),
            "thread": _ref("The id of a conversation you are in."),
            "mentions": {"type": "array", "maxItems": model.MENTIONS_MAX, "items": _ref("A coworker's key."),
@@ -92,20 +97,20 @@ TOOLS = collections.OrderedDict((tool.name, tool) for tool in (
            "job": _ref("The job this is about.")},
           ("text",)),
     _tool("request_work", "Ask for work",
-          "Ask a branch or a coworker to take on a job. It is theirs once they accept it. Give exactly one of "
-          "to_branch or to_agent, and say what finished looks like.",
+          "Ask a team or a coworker to take on a job. It is theirs once they accept it. Give exactly one of "
+          "to_team or to_agent, and say what finished looks like.",
           {"title": _text("A short name for the job.", _LIMIT["title"]),
            "goal": _text("What is needed and why, with everything the other side has to know.", _LIMIT["goal"]),
            "done_when": _text("How both of you will know it is finished.", _LIMIT["done_when"]),
-           "to_branch": _ref("The branch that should do it."),
+           "to_team": _ref("The team that should do it."),
            "to_agent": _ref("The coworker who should do it."),
-           "duty": _text("The duty it belongs to, exactly as the branch lists it.", _LIMIT["duty"]),
+           "duty": _text("The duty it belongs to, exactly as the team lists it.", _LIMIT["duty"]),
            "priority": _enum("How urgent it is.", model.PRIORITIES),
            "due": {"type": "integer", "minimum": 0, "description": "When it is needed, in Unix milliseconds."},
            "parent": _ref("The job this is a part of.")},
           ("title", "goal")),
     _tool("answer_work", "Answer a request",
-          "Answer a job somebody asked you or your branch to do: accept it, decline it with a reason, or ask a "
+          "Answer a job somebody asked you or your team to do: accept it, decline it with a reason, or ask a "
           "question first. A question leaves the request open.",
           {"job": _JOB, "answer": _enum("Your answer.", ("accept", "decline", "ask")),
            "note": _text("Your reason for declining, your question, or anything worth adding.", _LIMIT["reason"]),
@@ -119,8 +124,8 @@ TOOLS = collections.OrderedDict((tool.name, tool) for tool in (
            "state": _enum("Where the job stands now.", ("working", "waiting", "blocked", "review", "done", "failed")),
            "note": _text("The reason, or a short word on progress.", _LIMIT["reason"]),
            "result": _text("What came out of it, complete enough to use without asking you.", _LIMIT["result"]),
-           "waiting_kind": _enum("What kind of thing it waits on.", model.WAIT_KINDS),
-           "waiting_on": _ref("Who or what it waits on: a coworker's key, a branch id, or a time in Unix milliseconds. "
+           "waiting_kind": _enum("What kind of thing it waits on.", WAITS),
+           "waiting_on": _ref("Who or what it waits on: a coworker's key, a team's id, or a time in Unix milliseconds. "
                               "Not needed for human, or for approval after ask_person."),
            "version": _VERSION},
           ("job", "state")),
@@ -151,20 +156,20 @@ TOOLS = collections.OrderedDict((tool.name, tool) for tool in (
     _tool("get_file", "Open a shared file",
           "Read a file that belongs to a job you can see.",
           {"file": _ref("The file's id.")}, ("file",), read_only=True, idempotent=True),
-    _tool("remember", "Remember for the branch",
-          "Keep something the whole branch should know later: a decision, a fact, or how something is done.",
+    _tool("remember", "Remember for the team",
+          "Keep something the whole team should know later: a decision, a fact, or how something is done.",
           {"kind": _enum("What it is.", MEMORY_KINDS), "text": _text("What to remember.", _LIMIT["memory"]),
            "job": _ref("The job it came from.")},
           ("kind", "text")),
-    _tool("recall", "Recall branch memory",
-          "Read what your branch and the company decided and learned.",
+    _tool("recall", "Recall team memory",
+          "Read what your team and everyone decided and learned.",
           {"search": _text("Words to look for.", _LIMIT["query"]), "kind": _enum("Only this kind.", MEMORY_KINDS)},
           read_only=True, idempotent=True),
     _tool("confirm_orientation", "Confirm your place",
-          "Answer an orientation note: repeat its code, your role here and who leads your branch.",
+          "Answer an orientation note: repeat its code, your role here and who leads your team.",
           {"code": _text("The code in the orientation note.", 40),
            "role": _text("Your role here as the note gives it, or none.", _LIMIT["role"]),
-           "lead": _text("Who leads your branch, or none.", _LIMIT["role"])},
+           "lead": _text("Who leads your team, or none.", _LIMIT["role"])},
           ("code", "role", "lead"), idempotent=True),
 ))
 
@@ -209,13 +214,23 @@ def _value(name, value, spec):
 def check(name, args):
     """The arguments of tool ``name``, checked against its schema; OrgError in words the caller can act on.
 
-    An optional argument given as null counts as left out: many clients fill every optional field that way."""
+    An optional argument given as null counts as left out: many clients fill every optional field that way. The names an
+    agent may still know from before ("branch") are taken too."""
     tool = TOOLS.get(name) if isinstance(name, str) else None
     if tool is None:
         raise OrgError(404, "unknown_tool", f"There is no tool called {str(name)[:60]!r}. The tools are: {', '.join(TOOLS)}.")
     if not isinstance(args, dict):
         raise _bad(f"The arguments of {name} must be a JSON object.")
     properties, required = tool.schema["properties"], tool.schema["required"]
+    for new, old in _OLD_NAMES.items():
+        if new in properties and args.get(old) is not None:
+            if args.get(new) is not None:
+                raise _bad(f"{name} takes {new} once; {old} is its old name.")
+            args = {**{key: value for key, value in args.items() if key not in (old, new)}, new: args[old]}
+        elif new in properties:
+            args = {key: value for key, value in args.items() if key != old}
+    if "waiting_kind" in properties and args.get("waiting_kind") == "branch":
+        args = {**args, "waiting_kind": "team"}
     unknown = [str(key)[:60] for key in args if key not in properties]
     if unknown:
         raise _bad(f"{name} does not take {', '.join(repr(key) for key in unknown[:5])}. "
@@ -226,10 +241,26 @@ def check(name, args):
     return {key: _value(key, value, properties[key]) for key, value in args.items() if value is not None}
 
 
-def _exactly_one(name, args, *keys):
+def _recorded(args):
+    """Checked arguments in the words of the record."""
+    out = {_OLD_NAMES.get(key, key): value for key, value in args.items()}
+    if out.get("waiting_kind") == "team":
+        out["waiting_kind"] = "branch"
+    return out
+
+
+def told(value):
+    """What a tool answers, in the words an agent reads everywhere else."""
+    if isinstance(value, dict):
+        return {_TOLD.get(key, key): "team" if key in _KINDS and item == "branch" else "everyone" if key == "kind" and item == "company" else told(item)
+                for key, item in value.items()}
+    return [told(item) for item in value] if isinstance(value, (list, tuple)) else value
+
+
+def _exactly_one(name, args, *keys, shown=None):
     given = [key for key in keys if key in args]
     if len(given) != 1:
-        raise _bad(f"{name} takes exactly one of {' or '.join(keys)}.")
+        raise _bad(f"{name} takes exactly one of {' or '.join(shown or keys)}.")
     return given[0]
 
 
@@ -420,7 +451,7 @@ class Toolbox:
         args = check(name, args)
         if not model.check_actor(actor).is_agent:
             raise OrgError(403, "agent_only", "These tools are for the agents who work here.")
-        return defang(getattr(self, f"_{name}")(actor, args, request_id))
+        return defang(told(getattr(self, f"_{name}")(actor, _recorded(args), request_id)))
 
     def http(self, actor, name, body):
         """POST /api/org/agent/<tool>: the arguments, with an optional ``requestId`` of the agent's own."""
@@ -459,7 +490,7 @@ class Toolbox:
     # ── looking ──
     def _look_around(self, actor, args, _request):
         if len(args) > 1:
-            _exactly_one("look_around", args, "branch", "job", "search")
+            _exactly_one("look_around", args, "branch", "job", "search", shown=("team", "job", "search"))
         if "job" in args:
             job = self.service.job(actor, args["job"])
             view = {**_job_line(job), **_pick(job, "goal", "done_when", "result", "reason", "parent", "participants", "moves", "children")}
@@ -508,7 +539,7 @@ class Toolbox:
         return {"job": _job_line(job), **_pick(job, "notices", "route", "moves")}
 
     def _request_work(self, actor, args, request):
-        _exactly_one("request_work", args, "to_branch", "to_agent")
+        _exactly_one("request_work", args, "to_branch", "to_agent", shown=("to_team", "to_agent"))
         return self._changed(self.service.request_job(actor, args, request))
 
     def _answer_work(self, actor, args, request):
@@ -525,7 +556,7 @@ class Toolbox:
         state, note, options = args["state"], args.get("note", ""), {"version": args.get("version")}
         if state == "waiting":
             if "waiting_kind" not in args:
-                raise _bad(f"Say what the job waits on: waiting_kind is one of {', '.join(model.WAIT_KINDS)}.")
+                raise _bad(f"Say what the job waits on: waiting_kind is one of {', '.join(WAITS)}.")
             on = args.get("waiting_on")
             if args["waiting_kind"] == "time":
                 if not (on and on.isascii() and on.isdigit() and len(on) < 17):

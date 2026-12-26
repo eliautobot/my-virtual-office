@@ -108,13 +108,16 @@
         });
     }
     // Plant sway: the higher the slice, the more it moves; a rustle while a click plays.
+    // It is a fraction of a pixel a time, so it moves on 15 times a second, all plants at once (a plant that rustles: every
+    // picture): 3D High draws again what moved, and nothing else is as much of an office as its plants.
+    var CALM_HZ = 15;
     function swayAnim(lo) {
         return function (spec, item, t, ctx) {
             var rx = ctx && ctx.rx, ph = (item.x || 0) * 0.1 + (item.y || 0) * 0.05;
-            var rus = rx && rx.t >= 0 ? (1 - rx.t) : 0;
+            var rus = rx && rx.t >= 0 ? (1 - rx.t) : 0, now = rus ? t : Math.floor(t * CALM_HZ) / CALM_HZ;
             spec.sway = function (k, n) {
                 var f = lo ? Math.max(0, (k - lo) / Math.max(1, n - lo)) : k / n;
-                var a = Math.sin(t * 1.3 + ph) * 0.6 * Math.pow(f, 2);
+                var a = Math.sin(now * 1.3 + ph) * 0.6 * Math.pow(f, 2);
                 var b = 0;
                 if (rus) { a += Math.sin(rx.t * Math.PI * 9) * 1.3 * rus * f; b = (Math.floor(rx.t * 8) % 2 ? 0 : 0.8) * f; }
                 return [a, b];

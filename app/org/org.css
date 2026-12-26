@@ -433,6 +433,8 @@
 .vo-org-card { display: flex; flex-direction: column; gap: var(--vo-space-3); padding: 18px; border: 1px solid var(--vo-border-subtle); border-radius: var(--vo-radius-md); background: var(--vo-surface-2); }
 .vo-org-settings .vo-org-row { background: var(--vo-surface-1); }
 .vo-org-invites { max-height: 420px; overflow: auto; }
+.vo-org-settings .vo-org-field.is-off { display: none; }
+:is(.vo-org-window, .vo-org-settings) .vo-org-nolimits-switch:has(input:checked) { border-color: color-mix(in srgb, var(--vo-warning) 60%, transparent); }
 .vo-org-invites .vo-org-row { display: flex; align-items: center; flex-wrap: wrap; }
 .vo-org-invites .vo-org-row > .vo-org-row-main { flex: 1 1 240px; width: auto; min-width: 0; }
 .vo-org-invites .vo-org-row > .vo-btn { margin: 4px 8px 4px auto; }

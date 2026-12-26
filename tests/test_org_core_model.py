@@ -172,9 +172,17 @@ class PolicyTest(unittest.TestCase):
     def test_the_office_ceiling_always_holds(self):
         policy = {**model.default_branch("art"), "limits": {**model.BRANCH_LIMITS, "wakesPerHour": 900}}
         for autonomy in model.AUTONOMY:
-            limits = model.effective_limits({**policy, "autonomy": autonomy}, model.OFFICE_LIMITS)
+            limits = model.effective_limits({**policy, "autonomy": autonomy}, model.SETTINGS)
             self.assertTrue(all(limits[name] <= model.OFFICE_LIMITS[name] for name in model.LIMIT_NAMES))
-        self.assertEqual(model.effective_limits({**policy, "autonomy": "free"}, model.OFFICE_LIMITS), model.OFFICE_LIMITS)
+        self.assertEqual(model.effective_limits({**policy, "autonomy": "free"}, model.SETTINGS), model.OFFICE_LIMITS)
+
+    def test_a_person_can_turn_limits_off(self):
+        policy, row = model.default_branch("art"), {"at": 1, "by": "me", "accepted": model.COSTS_ACCEPTED}
+        branch, office = ({**model.SETTINGS, "limitsOff": off} for off in ({"office": None, "branches": {"art": row}}, {"office": row, "branches": {}}))
+        self.assertEqual(model.effective_limits(policy, branch), model.UNLIMITED)
+        self.assertEqual(model.effective_limits({**policy, "id": "eng"}, branch), model.BRANCH_LIMITS)
+        self.assertEqual(model.effective_limits(policy, office), model.BRANCH_LIMITS, "a branch keeps its own")
+        self.assertEqual(model.effective_limits({**policy, "autonomy": "free"}, office), model.UNLIMITED)
 
     def test_health_says_the_most_urgent_true_thing(self):
         level = lambda **counts: model.branch_health(counts)["level"]  # noqa: E731

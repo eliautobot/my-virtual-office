@@ -260,7 +260,7 @@ class Groups:
         kind, _, ident = str(key or "").partition(":")
         with self._change() as (tx, office):
             if kind == BRANCH and ident in office.branches:
-                raise OrgError(409, "is_branch", "This group is a branch. Delete the branch in the Company settings.")
+                raise OrgError(409, "is_branch", "This group is a team. Delete the team in the Teams settings.")
             if kind not in KINDS or (kind == ROOM and tx.row("room", ident) is None):
                 raise OrgError(404, "not_found", _GONE.format("group"))
             where, args = self._where(kind, ident)
@@ -268,6 +268,12 @@ class Groups:
             running = [run for thread in rows for run in self._remove_session(tx, office, actor, thread)]
             if kind == ROOM:
                 tx.run("DELETE FROM room WHERE id = ?", (ident,))
+            else:
+                # (its id may be given to another branch one day, which starts with limits)
+                settings = self._settings(tx)
+                if model.no_limits(settings, ident):
+                    kept = {key: row for key, row in settings["limitsOff"]["branches"].items() if key != ident}
+                    self._save_settings(tx, actor, settings, {**settings, "limitsOff": {**settings["limitsOff"], "branches": kept}})
             self._group_event(tx, office, actor, "deleted", key)
         self._after_removal(running)
         return {"deleted": key, "sessions": len(rows)}
@@ -387,6 +393,16 @@ class Groups:
             self._session_event(tx, actor, "goes_on", thread, group)
             return self._session_view(tx, thread, group)
 
+    def _groups_go_on(self, tx, office, actor, branch):
+        """The sessions of a branch's group that stand at a limit go on."""
+        group = self._group(tx, office, f"{BRANCH}:{branch}")
+        where, args = self._where(BRANCH, branch)
+        for thread in tx.rows("thread", f"WHERE {where} AND paused = 1", args):
+            patch = {"paused": False, "counted_from": tx.now}
+            tx.update("thread", thread["id"], patch)
+            thread.update(patch)
+            self._session_event(tx, actor, "goes_on", thread, group)
+
     # ── who hears a message ──────────────────────────────────────────────
     @staticmethod
     def _names(office, members):
@@ -444,7 +460,7 @@ class Groups:
             self._session_event(tx, OFFICE, "renamed", thread, group)
 
     # ── whose turn it is ─────────────────────────────────────────────────
-    def _group_turn(self, tx, office, agent, rows, office_limits):
+    def _group_turn(self, tx, office, agent, rows, settings):
         """Start this agent's turn in one of the groups that wait for it, or None. In a session one agent writes at a time."""
         for ident in dict.fromkeys(row["thread"] for row in rows):
             mine = [row for row in rows if row["thread"] == ident]
@@ -455,8 +471,8 @@ class Groups:
                     self._cancel_delivery(tx, office, row, "It is no longer in this group.")
                 continue
             branch = office.home.get(agent)
-            limits = model.effective_limits(self._policy(tx, branch) if branch else model.default_branch(None), office_limits)
-            why = self._group_hold(tx, office, agent, group, thread, mine, office_limits, limits)
+            limits = model.effective_limits(self._policy(tx, branch) if branch else model.default_branch(None), settings)
+            why = self._group_hold(tx, office, agent, group, thread, mine, settings, limits)
             if why:
                 if any(row["held"] != why for row in mine):
                     Outbox.hold(tx, mine, why)
@@ -472,10 +488,12 @@ class Groups:
             return {"agent": agent, "batch": batch, "limits": limits, "deliveries": started}
         return None
 
-    def _group_hold(self, tx, office, agent, group, thread, rows, office_limits, limits):
+    def _group_hold(self, tx, office, agent, group, thread, rows, settings, limits):
         why = self._reach(tx, office, group, agent)
         if why or any(row["cause_kind"] == HUMAN for row in rows):
             return why
+        if model.no_limits(settings, office.home.get(agent)):
+            return ""
         # (agents among themselves: this conversation's own limit, then the office's)
         used = tx.value("SELECT COUNT(DISTINCT batch) FROM delivery WHERE thread = ? AND sent > ? AND cause_kind = 'agent'",
                         (thread["id"], thread["counted_from"]))
@@ -484,7 +502,7 @@ class Groups:
                 tx.update("thread", thread["id"], {"paused": True})
             return "thread_limit"
         for period, name, span in ((model.HOUR_MS, "wakesPerHour", "hour"), (model.DAY_MS, "wakesPerDay", "day")):
-            if self._turns(tx, tx.now - period) >= office_limits[name]:
+            if self._turns(tx, tx.now - period, without=self._without_limits(office, settings)) >= model.office_limits(settings)[name]:
                 return f"{span}_limit"
         return ""
 

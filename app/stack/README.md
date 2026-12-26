@@ -32,6 +32,7 @@ Files:
 | --- | --- |
 | `stack-loader.js` | the Graphics setting (`window.VOGraphics`: pref, set, resolved, describe) and the on-demand loading of the files below |
 | `stack-core.js` | voxel `Model`, the modelling kit (`box`, `rbox`, `cyl`, `cone`, `ellipsoid`, `line`, `carve`, `paint`, `text`, `put`), colours/textures, `bake()` (normals, AO, slice strip), the model registry `VOStack.def` |
+| `stack-changed.js` | what changed between two pictures: rectangles, a piece's place seen through a projection, the comparison (shared by the two renderers) |
 | `stack-gl.js` | the WebGL2 renderer (atlas, instanced slices, floor, shadows, outline post pass, picking) |
 | `stack-hi.js` | **3D High** (v0.17): the same items drawn as real lit 3D. Reads each model's voxels back out of the 3D Retro atlas and greedy-meshes them (per-corner AO; busy surfaces merge by shape and read colour from a 3D texture), then sun shadow map (PCF), sky/bounce/warm fill light, lamp/screen point lights, floor contact shade (top-down height map), bloom, tilt-shift depth of field, ACES tone map, grade, vignette, FXAA. Same camera, ids and picking as 3D Retro |
 | `stack-forms.js` | Loaded only for Smooth. Builds continuous surfaces for furniture, characters, pets and their pose variants. |
@@ -52,6 +53,19 @@ cache token: a new file goes into both lists (`tests/test_start_calm.mjs` compar
 
 The High looks have their own light, so `bake(light)` leaves out the normals and the shade that only Retro reads.
 Switching to Retro fills them in, a slice per frame (`stack-scene.js meshFor`).
+
+## Only what changed
+
+Both 3D renderers keep the last picture (3D High also the sun's shadow map, the map from above and the steps of the glow)
+and compare its pieces with the new ones (`stack-changed.js`). A changed piece is drawn again with everything it can reach: its
+shadow on the floor and, in 3D High, the shade round its feet and the width of the filters round that. So:
+
+- A piece is compared by its numbers. What changes its look must be in what `S.collect` pushes (mesh, place, turn, tint,
+  screen, sway), never only in a shader's own clock: the screens get their time as `anim`, a step at a time.
+- A new effect that reaches further (a longer shadow, a wider glow, another light on the floor) must widen
+  `placeInView` or the margins. `tests/test_stack_power.mjs` finds it: it compares with a complete picture.
+- What moves all the time costs all the time. The plants move on 15 times a second, all at once.
+- `renderer.full = true` draws everything every time, `renderer.stats.share` tells how much of the picture was drawn.
 
 ## Faces in one plane
 

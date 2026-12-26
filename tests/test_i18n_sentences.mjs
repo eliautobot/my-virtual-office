@@ -55,7 +55,7 @@ add('branch-window', called(read('app/branch-window.js'), 't|count'));
   for (const [a, b] of [["{ none: 'Takes no files'", '.filter(Boolean)'], ['const WHY = {', '};'], ['const doing = asks ?', ';'], ["{ agent_paused: '{name} is paused", '}[x.held]']]) for (const m of between(a, b).matchAll(/'((?:[^'\\]|\\.)*)'/g)) if (/ |^P/.test(m[1])) add('group-chat', [m[1].replaceAll("\\'", "'")]); }
 texts.set('{n} s', 'group-chat');
 add('picker', ['Branch', 'Name', 'Provider', 'Agents', 'Group chats', 'Branches', 'Your groups']);
-add('desk', ['Pick a branch', 'Assign a branch to this board', 'Assign a branch to this sign', 'Branch on this board', 'Marker board', 'Cork board', 'Status screen', 'Branch Board', 'A white board on an easel, like the office whiteboard.', 'Paper cards pinned on cork in a wooden frame, like the notice board.', 'A flat screen on a foot, like the TV and the desk screens. It glows at night.', 'Open Company', 'Company settings']);
+add('desk', ['Pick a team', 'Choose a team for this board', 'Choose a team for this sign', 'Team on this board', 'Marker board', 'Cork board', 'Status screen', 'Team Board', 'A white board on an easel, like the office whiteboard.', 'Paper cards pinned on cork in a wooden frame, like the notice board.', 'A flat screen on a foot, like the TV and the desk screens. It glows at night.', 'Open Teams', 'Teams settings']);
 add('states', [...read('app/game.js').matchAll(/displayState = '([a-z ]+)'/g)].map(m => m[1]).concat(['working', 'idle', 'meeting', 'moving', 'offline']));
 // the company's own texts; one that only puts values side by side needs no translation
 const company = createRequire(import.meta.url)('../app/org/text.js');

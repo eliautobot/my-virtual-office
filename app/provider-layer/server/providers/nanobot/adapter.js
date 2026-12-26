@@ -1,4 +1,5 @@
 // My Virtual Office. Copyright (c) 2026 My Virtual Office. Licensed under the GNU AGPL-3.0 (see LICENSE).
+import {defaultsOps} from '../defaults.js';
 import { BUILTIN_MANIFESTS } from '../manifest.js';
 import { taskMethods } from './tasks.js';
 import { uploadsEnabled } from './files.js';
@@ -63,6 +64,7 @@ const adapter={
   async menu(p){return menu(await link(p).ready(),p.method,p.params);},
 };
 const ops={
+  ...defaultsOps('nanobot'),
   ...taskMethods,
   run:(l,p)=>l.chat.run(p),stop:(l,p)=>l.chat.stop(p),history,patchSession,
   archive:(l,p)=>archive(l,p.sessionKey,true),deleteSession:(l,p)=>deleteSession(l,p.sessionKey),

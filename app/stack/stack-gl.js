@@ -12,6 +12,7 @@
     'use strict';
     var S = window.VOStack = window.VOStack || {};
 
+    var C = S.changed;
     var LAYER = 1024;          // atlas layer size (texels)
     var FLOATS = 16;           // per slice instance
 
@@ -115,7 +116,7 @@
         '    rgb = mix(rgb, base, 0.18);\n' +
         '    glow = true;\n' +
         '  } else if (mat == 245) {\n' +             // a display
-        '    float st = v_misc.z;\n' +
+        '    float an = floor(v_misc.z / 8.0), st = v_misc.z - an * 8.0;\n' +      // how far its picture has moved on, its state
         '    vec2 sp = floor(v_world.xy - vec2(0.0, v_misc.w));\n' +
         '    if (st < 0.5) { rgb = base * 0.55 * u_ambient + vec3(0.02, 0.025, 0.04); }\n' +
         '    else if (st < 1.5) {\n' +             // code on screen: a terminal, whole lines scroll up one at a time
@@ -123,7 +124,7 @@
         // so only one new line appears per tick (no strobing); every desk ticks on its own phase
         '      float zr = floor(v_misc.w + 0.5);\n' +
         '      float idn = floor(v_obj.x);\n' +
-        '      float tick = floor(u_time * 0.9 + h21(vec2(idn, 7.0)) * 10.0);\n' +
+        '      float tick = an;\n' +
         '      float line = floor(zr * 0.5) - tick;\n' +
         '      float len = h21(vec2(line, idn)) * 0.7 + 0.25;\n' +
         '      float colx = fract(abs(v_world.x + v_world.y) / 26.0);\n' +
@@ -131,8 +132,8 @@
         '      rgb = vec3(0.10, 0.16, 0.30);\n' +
         '      if (on) rgb = mix(vec3(0.45, 0.85, 1.0), vec3(0.6, 1.0, 0.6), step(0.6, h21(vec2(line, 3.0))));\n' +
         '      glow = true;\n' +
-        '    } else if (st < 2.5) { rgb = vec3(0.16, 0.30, 0.55) + 0.05 * sin(u_time + v_world.x * 0.2); glow = true; }\n' +
-        '    else { float k = 0.5 + 0.5 * sin(u_time * 0.7 + v_world.x * 0.15 + v_misc.w * 0.2); rgb = mix(vec3(0.95, 0.45, 0.25), vec3(0.25, 0.55, 0.95), k); glow = true; }\n' +
+        '    } else if (st < 2.5) { rgb = vec3(0.16, 0.30, 0.55) + 0.05 * sin(an / ' + C.DISPLAY_HZ.toFixed(2) + ' + v_world.x * 0.2); glow = true; }\n' +
+        '    else { float k = 0.5 + 0.5 * sin(an / ' + C.TV_HZ.toFixed(2) + ' * 0.7 + v_world.x * 0.15 + v_misc.w * 0.2); rgb = mix(vec3(0.95, 0.45, 0.25), vec3(0.25, 0.55, 0.95), k); glow = true; }\n' +
         '  } else if (mat == 250) {\n' +
         '    rgb = base * (1.0 + 0.35 * u_night); glow = true;\n' +
         '  } else {\n' +
@@ -361,6 +362,7 @@
             A.set(baked.aux.subarray(src, src + w * 4), dst);
         }
         mesh.light = !!baked.light;
+        mesh.rev = (mesh.rev || 0) + 1;      // (it looks different now, in its old place)
         this._dirtyRect(mesh.layer, mesh.bx, mesh.by, mesh.bw, mesh.bh);
         return true;
     };
@@ -484,7 +486,7 @@
     function Renderer() {
         var canvas = this.canvas = document.createElement('canvas');
         canvas.width = 4; canvas.height = 4;
-        var gl = this.gl = canvas.getContext('webgl2', { alpha: true, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false });
+        var gl = this.gl = canvas.getContext('webgl2', { alpha: true, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: true });   // (only what changed is drawn again)
         if (!gl) throw new Error('[stack] no WebGL2');
         this.atlas = new Atlas(gl);
         this.pSlice = program(gl, VS_SLICE, FS_SLICE);
@@ -497,6 +499,9 @@
         this.inst = gl.createBuffer();
         this.instData = new Float32Array(FLOATS * 4096);
         this.count = 0;
+        this.items = []; this.prev = []; this.spare = [];   // the pieces of this picture, of the last one, records to use again
+        this.fresh = true; this.full = false; this.view = null;   // full: draw everything every time (tests compare with it)
+        this.stats = { share: 0, slices: 0 };
         this.vaoSlice = gl.createVertexArray();
         gl.bindVertexArray(this.vaoSlice);
         gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
@@ -524,7 +529,7 @@
         var gl = this.gl;
         if (this.fbo && this.fw === w && this.fh === h) return;
         if (this.fbo) { gl.deleteFramebuffer(this.fbo); gl.deleteTexture(this.tCol); gl.deleteTexture(this.tId); gl.deleteTexture(this.tDepth); }
-        this.fw = w; this.fh = h;
+        this.fw = w; this.fh = h; this.fresh = true;
         this.canvas.width = w; this.canvas.height = h;
         var mk = function (internal, fmt, type, filter) {
             var t = gl.createTexture();
@@ -580,9 +585,8 @@
         this.hasDecals = true;
     };
 
-    // Build the frame's instance list. items: [{ mesh, x, y, z, turn, id, alpha,
-    // tint, tintAmt, desat, screen, maxSlices, shadow, sway }]
-    R.begin = function () { this.count = 0; this.shadowCount = 0; this.stamp++; this.atlas.now = this.stamp; };
+    // The pieces of a picture. it: { mesh, x, y, z, turn, id, alpha, tint, tintAmt, desat, screen, maxZ, shadow, sway }
+    R.begin = function () { while (this.items.length) this.spare.push(this.items.pop()); this.count = 0; this.stamp++; this.atlas.now = this.stamp; };
     R.push = function (it) {
         var m = it.mesh;
         if (!m || !m.alive) return;
@@ -590,57 +594,122 @@
         // maxZ: only the slices below this local height (cut-away walls)
         var n = m.n, lim = it.maxZ != null ? Math.max(0, Math.min(n, Math.floor(it.maxZ - m.oz))) : n;
         if (lim <= 0) return;
-        var need = (this.count + lim) * FLOATS;
-        if (need > this.instData.length) {
-            var bigger = new Float32Array(Math.max(need, this.instData.length * 2));
-            bigger.set(this.instData); this.instData = bigger;
+        var r = this.spare.pop() || { arr: new Float32Array(64) }, G = m.sizes || (m.sizes = {});
+        r.g = G[lim] || (G[lim] = { box: [m.ox, m.oy, m.oz - 1, m.ox + m.w, m.oy + m.d, m.oz + lim] });
+        r.m = m; r.rev = m.rev || 0; r.lim = lim; r.x = it.x; r.y = it.y; r.z = it.z || 0; r.turn = it.turn || 0; r.id = it.id || 0;
+        r.alpha = it.alpha == null ? 1 : it.alpha;
+        r.tint = it.tint ? ((it.tint[0] << 16) + (it.tint[1] << 8) + it.tint[2]) : 0;
+        r.tw = Math.min(0.999, it.tintAmt || 0) + Math.round((it.desat || 0) * 2);
+        r.screen = it.screen || 0; r.anim = 0; r.sways = !!it.sway; r.reach = 0;
+        if (it.sway) {                 // fn(k, n) -> [dx, dy] per slice
+            if (r.arr.length < lim * 2) r.arr = new Float32Array(lim * 2);
+            for (var k = 0; k < lim; k++) {
+                var v = it.sway(k, n);
+                r.arr[k * 2] = v[0]; r.arr[k * 2 + 1] = v[1];
+                r.reach = Math.max(r.reach, Math.abs(v[0]) * 1.5, Math.abs(v[1]) * 1.5);     // (in the world's directions, not the piece's)
+            }
         }
-        var D = this.instData, o = this.count * FLOATS;
-        var tint = it.tint ? ((it.tint[0] << 16) + (it.tint[1] << 8) + it.tint[2]) : 0;
-        var tw = Math.min(0.999, it.tintAmt || 0) + Math.round((it.desat || 0) * 2);
-        var alpha = it.alpha == null ? 1 : it.alpha;
-        var sway = it.sway || null;   // fn(k, n) -> [dx, dy] per slice
-        var cs = Math.cos(it.turn || 0), sn = Math.sin(it.turn || 0);
-        for (var k = 0; k < lim; k++) {
-            var px = it.x, py = it.y;
-            if (sway) { var sw = sway(k, n); px += sw[0]; py += sw[1]; }
-            D[o] = px; D[o + 1] = py; D[o + 2] = (it.z || 0) + m.oz + k; D[o + 3] = it.turn || 0;
-            D[o + 4] = m.uv[k * 2]; D[o + 5] = m.uv[k * 2 + 1]; D[o + 6] = m.w; D[o + 7] = m.d;
-            D[o + 8] = m.ox; D[o + 9] = m.oy; D[o + 10] = m.layer; D[o + 11] = it.screen || 0;
-            D[o + 12] = it.id || 0; D[o + 13] = alpha; D[o + 14] = tint; D[o + 15] = tw;
-            o += FLOATS;
+        this.items.push(r);
+        this.count++;
+    };
+    function differs(a, b) {
+        if (a.m !== b.m || a.rev !== b.rev || a.lim !== b.lim || a.x !== b.x || a.y !== b.y || a.z !== b.z || a.turn !== b.turn || a.alpha !== b.alpha || a.casts !== b.casts || a.sways !== b.sways) return 2;
+        if (a.sways) for (var i = a.lim * 2 - 1; i >= 0; i--) if (a.arr[i] !== b.arr[i]) return 2;
+        return a.id !== b.id || a.tint !== b.tint || a.tw !== b.tw || a.screen !== b.screen || a.anim !== b.anim ? 1 : 0;
+    }
+    // Where a piece is in the picture (s), and everything there that it can change (i): itself and its shadow on the floor.
+    // (3 px: a stack stands on a whole pixel and its slices lift whole pixels)
+    function place(r, V) {
+        var X = V.X, Y = V.Y, sun = V.sun;
+        r.cs = Math.cos(r.turn); r.sn = Math.sin(r.turn);
+        C.span(r, X[0], X[1], X[2], X[3]); r.sx0 = r.ix0 = C.lo - 3; r.sx1 = r.ix1 = C.hi + 3;
+        C.span(r, Y[0], Y[1], Y[2], Y[3]); r.sy0 = r.iy0 = C.lo - 3; r.sy1 = r.iy1 = C.hi + 3;
+        if (!r.casts || !sun) return;
+        C.span(r, X[0], X[1], X[0] * sun[0] + X[1] * sun[1], X[3]); r.ix0 = Math.min(r.ix0, C.lo - 3); r.ix1 = Math.max(r.ix1, C.hi + 3);
+        C.span(r, Y[0], Y[1], Y[0] * sun[0] + Y[1] * sun[1], Y[3]); r.iy0 = Math.min(r.iy0, C.lo - 3); r.iy1 = Math.max(r.iy1, C.hi + 3);
+    }
+    function takePlace(r, o) {
+        r.cs = o.cs; r.sn = o.sn; r.sx0 = o.sx0; r.sx1 = o.sx1; r.sy0 = o.sy0; r.sy1 = o.sy1; r.ix0 = o.ix0; r.ix1 = o.ix1; r.iy0 = o.iy0; r.iy1 = o.iy1;
+    }
+    // Is there window glass in a model (rain runs down it)? Looked up once.
+    function hasGlass(atlas, m) {
+        if (m.glass == null) {
+            var P = atlas.cpuC[m.layer];
+            m.glass = false;
+            for (var k = 0; k < m.n && !m.glass; k++) for (var y = 0; y < m.d && !m.glass; y++) {
+                var o = ((m.uv[2 * k + 1] + y) * LAYER + m.uv[2 * k]) * 4 + 3;
+                for (var x = 0; x < m.w; x++) if (P[o + x * 4] === 240) { m.glass = true; break; }
+            }
         }
-        if (it.shadow !== false) this.shadowCount += lim;
-        this.count += lim;
-        void cs; void sn;
+        return m.glass;
+    }
+    // The slices of some pieces as instances on the card; their number.
+    R._load = function (list) {
+        var n = 0, i, k, r;
+        for (i = 0; i < list.length; i++) n += list[i].lim;
+        if (n * FLOATS > this.instData.length) this.instData = new Float32Array(Math.max(n * FLOATS, this.instData.length * 2));
+        var D = this.instData, o = 0;
+        for (i = 0; i < list.length; i++) {
+            r = list[i];
+            var m = r.m, state = r.screen + 8 * r.anim;
+            for (k = 0; k < r.lim; k++) {
+                D[o] = r.sways ? r.x + r.arr[k * 2] : r.x; D[o + 1] = r.sways ? r.y + r.arr[k * 2 + 1] : r.y; D[o + 2] = r.z + m.oz + k; D[o + 3] = r.turn;
+                D[o + 4] = m.uv[k * 2]; D[o + 5] = m.uv[k * 2 + 1]; D[o + 6] = m.w; D[o + 7] = m.d;
+                D[o + 8] = m.ox; D[o + 9] = m.oy; D[o + 10] = m.layer; D[o + 11] = state;
+                D[o + 12] = r.id; D[o + 13] = r.alpha; D[o + 14] = r.tint; D[o + 15] = r.tw;
+                o += FLOATS;
+            }
+        }
+        var gl = this.gl;
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.inst);
+        gl.bufferData(gl.ARRAY_BUFFER, D.subarray(0, n * FLOATS), gl.DYNAMIC_DRAW);
+        this.stats.slices += n;
+        return n;
     };
 
     // cam: { cx, cy, yaw, squash, spacing, scale (fbo px per world px), fw, fh, ox, oy (fbo px of the centre) }
-    // env: lighting (see stack-scene.js lightEnv)
-    R.render = function (cam, env, floorRect, shadowFrom) {
-        var gl = this.gl;
-        this._ensureFbo(cam.fw, cam.fh);
+    // env: lighting (see stack-scene.js lightEnv); shadowFrom: the first so many pieces cast a shadow; opts: { low }
+    // Drawn again is only what changed since the last picture (stack-changed.js; README.md, "Only what changed").
+    R.render = function (cam, env, floorRect, shadowFrom, opts) {
+        var gl = this.gl, items = this.items, old = this.prev, n = items.length, i, j, r, q;
+        var fw = cam.fw, fh = cam.fh, sc = cam.scale, low = opts && opts.low > 20 ? Math.min(fh, Math.floor(opts.low / 8) * 8 - 16) : 0;
+        this._ensureFbo(fw, fh);
         this.atlas.flush();
-        gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
-        gl.viewport(0, 0, cam.fw, cam.fh);
+        var cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
+        var camU = [cam.cx, cam.cy, cy, sy], projU = [cam.squash, cam.spacing, cam.scale, 0], viewU = [fw, fh, cam.ox, cam.oy];
+        var lights = env.lights || [], nL = Math.min(16, lights.length), LP = new Float32Array(64), LC = new Float32Array(64);
+        for (i = 0; i < nL; i++) { var L = lights[i]; LP.set([L.x, L.y, L.z, L.r], i * 4); LC.set([L.c[0], L.c[1], L.c[2], L.k], i * 4); }
+        var casting = env.shadow && shadowFrom != null ? Math.min(shadowFrom, n) : 0, raining = !!(env.sky0 && env.sky0[3] > 0.5), hasFloor = !!(this.hasFloor && floorRect);
+
+        // what changed
+        var key = camU.concat(projU, viewU, env.sunDir, env.lit, env.mid, env.shd, env.ambient, env.sky0, env.sky1, env.outline, env.shadow || [], env.shadowCol || [],
+            [env.night, env.floorMul || 1, nL, low, hasFloor ? this.floorVer : 0, this.hasDecals ? this.decalVer : 0], floorRect ? [floorRect.x, floorRect.y, floorRect.w, floorRect.h, floorRect.tx, floorRect.ty, floorRect.tw, floorRect.th] : [], Array.from(LP), Array.from(LC));
+        var all = this.fresh || this.full || !C.sameList(this.view, key), list = [];
+        this.fresh = false; this.view = key;
+        var V = { sun: casting ? env.shadow : null, X: [cy * sc, -sy * sc, 0, cam.ox - (cam.cx * cy - cam.cy * sy) * sc],
+            Y: [-sy * cam.squash * sc, -cy * cam.squash * sc, cam.spacing * sc, fh - cam.oy + (cam.cx * sy + cam.cy * cy) * cam.squash * sc] };   // (from the bottom, as the graphics card counts)
+        for (i = 0; i < n; i++) {
+            r = items[i]; r.casts = i < casting;
+            if (r.screen > 0.5) r.anim = C.screenStep(r.screen, r.id, env.time);
+            else if (raining && hasGlass(this.atlas, r.m)) r.anim = Math.floor(env.time * 60);
+        }
+        var touch = function (p, d) { C.add(list, d > 1 ? p.ix0 : p.sx0, d > 1 ? p.iy0 : p.sy0, d > 1 ? p.ix1 : p.sx1, d > 1 ? p.iy1 : p.sy1, fw, fh, low); };
+        C.compare(items, old, differs, function (r, o, d) {
+            if (d > 1 || all) place(r, V); else takePlace(r, o);
+            if (d && !all) { touch(r, d); if (o && d > 1) touch(o, d); }
+        }, function (o) { if (!all) touch(o, 2); });
+        list = C.regions(list, all, fw, fh, low);
+        this.prev = items; this.items = [];
+        while (old.length) this.spare.push(old.pop());
+        this.stats.share = list.reduce(function (s, a) { return s + C.area(a) / (fw * fh); }, 0); this.stats.slices = 0;
+        if (!list.length) return this.canvas;
+
+        var pf = this.pFloor, ps = this.pSlice, pp = this.pPost;
+        gl.enable(gl.SCISSOR_TEST);
         gl.clearColor(0, 0, 0, 0);
         gl.clearDepth(1);
         gl.clearStencil(0);
-        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
-        var cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
-        var camU = [cam.cx, cam.cy, cy, sy], projU = [cam.squash, cam.spacing, cam.scale, 0], viewU = [cam.fw, cam.fh, cam.ox, cam.oy];
-        var lights = env.lights || [], nL = Math.min(16, lights.length), LP = new Float32Array(64), LC = new Float32Array(64);
-        for (var i = 0; i < nL; i++) { var L = lights[i]; LP.set([L.x, L.y, L.z, L.r], i * 4); LC.set([L.c[0], L.c[1], L.c[2], L.k], i * 4); }
-
-        // 1. floor (+ decals), writes stencil 1 where the office floor is
-        gl.enable(gl.STENCIL_TEST);
-        gl.stencilFunc(gl.ALWAYS, 1, 0xff);
-        gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
-        gl.disable(gl.DEPTH_TEST);
-        gl.enable(gl.BLEND);
-        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-        if (this.hasFloor && floorRect) {
-            var pf = this.pFloor;
+        if (hasFloor) {
             gl.useProgram(pf.p);
             gl.uniform4fv(pf.u.u_cam, camU); gl.uniform4fv(pf.u.u_proj, projU); gl.uniform4fv(pf.u.u_view, viewU);
             gl.uniform4f(pf.u.u_rect, floorRect.x, floorRect.y, floorRect.w, floorRect.h);
@@ -648,83 +717,109 @@
             gl.uniform1f(pf.u.u_z, 0);
             gl.uniform3fv(pf.u.u_ambient, env.ambient);
             gl.uniform1i(pf.u.u_nLights, nL); gl.uniform4fv(pf.u.u_lights, LP); gl.uniform4fv(pf.u.u_lightCol, LC);
-            gl.uniform1f(pf.u.u_mul, env.floorMul || 1);
-            gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.floorTex); gl.uniform1i(pf.u.u_tex, 0);
-            gl.bindVertexArray(this.vaoQuad);
-            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-            if (this.hasDecals) {
-                gl.stencilFunc(gl.ALWAYS, 1, 0xff);
-                gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-                gl.uniform1f(pf.u.u_mul, 1);
-                gl.bindTexture(gl.TEXTURE_2D, this.decalTex);
-                gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-            }
+            gl.uniform1i(pf.u.u_tex, 0);
         }
-        // upload instances
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.inst);
-        gl.bufferData(gl.ARRAY_BUFFER, this.instData.subarray(0, this.count * FLOATS), gl.DYNAMIC_DRAW);
-        var ps = this.pSlice;
         gl.useProgram(ps.p);
         gl.uniform4fv(ps.u.u_cam, camU); gl.uniform4fv(ps.u.u_view, viewU);
-        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.atlas.texC); gl.uniform1i(ps.u.u_color, 0);
-        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.atlas.texA); gl.uniform1i(ps.u.u_aux, 1);
+        gl.uniform1i(ps.u.u_color, 0); gl.uniform1i(ps.u.u_aux, 1);
         gl.uniform3fv(ps.u.u_sunDir, env.sunDir);
         gl.uniform3fv(ps.u.u_lit, env.lit); gl.uniform3fv(ps.u.u_mid, env.mid); gl.uniform3fv(ps.u.u_shd, env.shd);
         gl.uniform3fv(ps.u.u_ambient, env.ambient);
         gl.uniform4fv(ps.u.u_sky0, env.sky0); gl.uniform4fv(ps.u.u_sky1, env.sky1);
-        gl.uniform1f(ps.u.u_time, env.time); gl.uniform1f(ps.u.u_night, env.night);
+        gl.uniform1f(ps.u.u_time, raining ? Math.floor(env.time * 60) / 60 : 0); gl.uniform1f(ps.u.u_night, env.night);
         gl.uniform1i(ps.u.u_nLights, nL); gl.uniform4fv(ps.u.u_lights, LP); gl.uniform4fv(ps.u.u_lightCol, LC);
-        gl.bindVertexArray(this.vaoSlice);
+        if (casting) { gl.uniform2f(ps.u.u_sun, env.shadow[0], env.shadow[1]); gl.uniform4fv(ps.u.u_shadowCol, env.shadowCol); }
         // Sub-slice passes: one slice is one world px tall, but when an fbo px is
         // smaller than a world px a slice lifts by more than one fbo px and the
         // stack shows see-through stripes. Each extra pass redraws every slice a
         // fraction lower, so the column between two slices is always filled.
         var step = Math.abs(cam.spacing * cam.scale), passes = Math.max(1, Math.min(4, Math.ceil(step - 0.02)));
-        var drawPasses = function (n) {
-            for (var j = 0; j < passes; j++) {
-                gl.uniform1f(ps.u.u_sub, j / passes);
-                gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
+        var drawPasses = function (count) {
+            for (var p = 0; p < passes; p++) {
+                gl.uniform1f(ps.u.u_sub, p / passes);
+                gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
             }
             gl.uniform1f(ps.u.u_sub, 0);
         };
-
-        // 2. shadows: every stack's slices pushed along the sun onto the floor,
-        //    each floor pixel darkened once (stencil 1 -> 2)
-        if (env.shadow && this.count && shadowFrom != null) {
-            gl.uniform4f(ps.u.u_proj, cam.squash, cam.spacing, cam.scale, 1);
-            gl.uniform2f(ps.u.u_sun, env.shadow[0], env.shadow[1]);
-            gl.uniform1i(ps.u.u_shadowPass, 1);
-            gl.uniform4fv(ps.u.u_shadowCol, env.shadowCol);
-            gl.stencilFunc(gl.EQUAL, 1, 0xff);
-            gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+        gl.viewport(0, 0, fw, fh);
+        for (j = 0; j < list.length; j++) {
+            q = list[j];
+            gl.scissor(q[0], q[1], q[2] - q[0], q[3] - q[1]);
+            gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+            // 1. floor (+ decals), writes stencil 1 where the office floor is
+            gl.enable(gl.STENCIL_TEST);
+            gl.stencilFunc(gl.ALWAYS, 1, 0xff);
+            gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+            gl.disable(gl.DEPTH_TEST);
+            gl.enable(gl.BLEND);
             gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-            drawPasses(Math.min(shadowFrom, this.count));
+            gl.activeTexture(gl.TEXTURE0);
+            if (hasFloor) {
+                gl.useProgram(pf.p);
+                gl.uniform1f(pf.u.u_mul, env.floorMul || 1);
+                gl.bindTexture(gl.TEXTURE_2D, this.floorTex);
+                gl.bindVertexArray(this.vaoQuad);
+                gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+                if (this.hasDecals) {
+                    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+                    gl.uniform1f(pf.u.u_mul, 1);
+                    gl.bindTexture(gl.TEXTURE_2D, this.decalTex);
+                    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+                }
+            }
+            gl.useProgram(ps.p);
+            gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.atlas.texC);
+            gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.atlas.texA);
+            gl.bindVertexArray(this.vaoSlice);
+            // 2. shadows: every stack's slices pushed along the sun onto the floor,
+            //    each floor pixel darkened once (stencil 1 -> 2)
+            var some = [];
+            for (i = 0; i < casting; i++) { r = items[i]; if (r.ix1 > q[0] && r.ix0 < q[2] && r.iy1 > q[1] && r.iy0 < q[3]) some.push(r); }
+            if (some.length) {
+                gl.uniform4f(ps.u.u_proj, cam.squash, cam.spacing, cam.scale, 1);
+                gl.uniform1i(ps.u.u_shadowPass, 1);
+                gl.stencilFunc(gl.EQUAL, 1, 0xff);
+                gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
+                gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+                drawPasses(this._load(some));
+            }
+            // 3. stacks, depth tested
+            gl.disable(gl.STENCIL_TEST);
+            gl.disable(gl.BLEND);
+            gl.enable(gl.DEPTH_TEST);
+            gl.depthFunc(gl.LEQUAL);
+            some = [];
+            for (i = 0; i < n; i++) { r = items[i]; if (r.sx1 > q[0] && r.sx0 < q[2] && r.sy1 > q[1] && r.sy0 < q[3]) some.push(r); }
+            if (some.length) {
+                gl.uniform4f(ps.u.u_proj, cam.squash, cam.spacing, cam.scale, 0);
+                gl.uniform1i(ps.u.u_shadowPass, 0);
+                drawPasses(this._load(some));
+            }
         }
-        // 3. stacks, depth tested
-        gl.disable(gl.STENCIL_TEST);
-        gl.disable(gl.BLEND);
-        gl.enable(gl.DEPTH_TEST);
-        gl.depthFunc(gl.LEQUAL);
-        gl.uniform4f(ps.u.u_proj, cam.squash, cam.spacing, cam.scale, 0);
-        gl.uniform1i(ps.u.u_shadowPass, 0);
-        if (this.count) drawPasses(this.count);
         gl.disable(gl.DEPTH_TEST);
 
-        // 4. post: outlines + glow, to the canvas
+        // 4. post: outlines + glow (they look one pixel far), to the canvas
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-        gl.viewport(0, 0, cam.fw, cam.fh);
-        gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-        var pp = this.pPost;
+        gl.viewport(0, 0, fw, fh);
         gl.useProgram(pp.p);
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tCol); gl.uniform1i(pp.u.u_col, 0);
         gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.tId); gl.uniform1i(pp.u.u_id, 1);
         gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.tDepth); gl.uniform1i(pp.u.u_depth, 2);
-        gl.uniform2f(pp.u.u_px, 1 / cam.fw, 1 / cam.fh);
+        gl.uniform2f(pp.u.u_px, 1 / fw, 1 / fh);
         gl.uniform3fv(pp.u.u_outline, env.outline);
         gl.uniform1f(pp.u.u_night, env.night);
         gl.bindVertexArray(this.vaoQuad);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        var post = [];
+        list.forEach(function (a) { C.add(post, a[0] - 2, a[1] - 2, a[2] + 2, a[3] + 2, fw, fh); });
+        for (j = 0; j < post.length; j++) {
+            q = post[j];
+            gl.scissor(q[0], q[1], q[2] - q[0], q[3] - q[1]);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        }
         gl.bindVertexArray(null);
+        gl.disable(gl.SCISSOR_TEST);
         return this.canvas;
     };
 

@@ -57,6 +57,7 @@ import provider_layer_turns
 import provider_layer_gateway
 import office_life.routes as office_life_routes
 import office_org
+import office_org.delivery as office_org_delivery
 import office_org.routes as office_org_routes
 import office_org.turns as office_org_turns
 from agent_pc import AgentPCError, AgentPCStore
@@ -74,7 +75,7 @@ except Exception:
     yaml = None
 
 GATEWAY_PROTOCOL_VERSION = 4
-VO_VERSION = "0.23.2"
+VO_VERSION = "0.23.3"
 
 
 def _pl_layer_chat(agent):
@@ -13061,7 +13062,7 @@ _ORG_CHATS = None
 _ORG_RUNS = {}       # the provider's run id -> the event that asks this turn to stop
 
 
-ORG_PLACES_TEXT = "Sign in with the office passcode to change who is in which branch: the company's rules go by it."
+ORG_PLACES_TEXT = "Sign in with the office passcode to change who is on which team: the rules of the teams go by it."
 
 
 def _org_read_places(data):
@@ -13116,6 +13117,7 @@ def _org_agent_turn(agent_key, text, timeout=600.0, label="Company", on_event=No
             on_event(event)
     try:
         return provider_layer_turns.run_turn(PROVIDER_LAYER, _org_office_id(agent_key), text, timeout=timeout, label=label,
+                                             title=office_org_delivery.shown_chat(label),
                                              chats=_ORG_CHATS, on_event=seen, stopped=stop.is_set, **private)
     finally:
         for run in runs:

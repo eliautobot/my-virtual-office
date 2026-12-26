@@ -6,12 +6,12 @@ and how the check works. Office in Docker, OpenClaw on another computer, or comi
 Read [approve the office once](#openclaw-in-docker-or-on-another-computer-approve-the-office-once)
 and [what changed since 0.7.x](#access-and-security-changes-since-07x) too.
 
-For [0.23.2](RELEASE-NOTES-0.23.2.md), keep your existing data and provider connections. Update the
-server and web assets together, then reload any open tabs. Coming from 0.23.0 or 0.23.1, that is all.
+For [0.23.3](RELEASE-NOTES-0.23.3.md), keep your existing data and provider connections. Update the
+server and web assets together, then reload any open tabs. Coming from 0.23.0, 0.23.1 or 0.23.2, that is all.
 
 Coming from 0.22.0 or older, read the [0.23.0](RELEASE-NOTES-0.23.0.md) notes too. Two things are set up again, once, if you
-used them: [OpenCode and Antigravity](#opencode-and-antigravity-in-agent-providers). The company and
-its group chats start empty, and no agent is contacted until you invite one.
+used them: [OpenCode and Antigravity](#opencode-and-antigravity-in-agent-providers). Working in
+teams and group chats starts empty, and no agent is contacted until you invite one.
 
 ## 1. Back up your data first
 
@@ -51,15 +51,15 @@ docker compose up -d virtual-office
 ```
 
 To stay on a chosen version instead of `latest`, set `VO_IMAGE` (in `.env` or on the command
-line), for example `VO_IMAGE=ghcr.io/eliautobot/my-virtual-office:0.23.2`.
+line), for example `VO_IMAGE=ghcr.io/eliautobot/my-virtual-office:0.23.3`.
 
 ### Docker Compose, built from the source you checked out
 
 ```bash
 cd my-virtual-office
 git pull
-docker build -t my-virtual-office:0.23.2 ./app
-VO_IMAGE=my-virtual-office:0.23.2 docker compose up -d virtual-office
+docker build -t my-virtual-office:0.23.3 ./app
+VO_IMAGE=my-virtual-office:0.23.3 docker compose up -d virtual-office
 ```
 
 Use the version you pulled in the tag (it is `VO_VERSION` in `app/server.py`).
@@ -328,7 +328,7 @@ version ignores them.
 
 Limits of going back:
 
-- **From 0.23 to 0.22:** 0.22 reads the same data. It does not know the company, its jobs and group
+- **From 0.23 to 0.22:** 0.22 reads the same data. It does not know the work in teams, its jobs and group
   chats (`organization/` in the data folder) nor OpenCode and Antigravity in Agent Providers, and
   leaves them alone: back on 0.23 they are there again. Its own older OpenCode and Antigravity
   engines work only with their `VO_OPENCODE_*` and `VO_ANTIGRAVITY_*` settings, so keep a note of

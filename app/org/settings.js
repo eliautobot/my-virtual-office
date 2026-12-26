@@ -15,7 +15,7 @@
     var c = Org.client('office');
     var self = { client: c, words: Org.words, failed: Org.failed, tell: function (key, vars) { Org.toast(D.t(key, vars), 'success'); }, draft: function (k) { return 'office:' + k; }, can: function () { return c.state.canManage === true; },
       person: function (key) { var m = c.member(key), b = m && c.branch(m.branch); return m ? { key: key, name: m.name, emoji: m.emoji, color: b ? b.color : '' } : { key: key, name: key, emoji: '' }; },
-      confirm: function (o) { return root.VOUI.confirm({ title: D.t(o.title, o.vars), body: D.t(o.body, o.vars), okLabel: D.t(o.ok), cancelLabel: D.t('never'), danger: !!o.danger }); } };
+      confirm: function (o) { return root.VOUI.confirm({ title: D.t(o.title, o.vars), body: [].concat(o.body).map(function (k) { return D.t(k, o.vars); }).join('\n\n'), check: o.check ? D.t(o.check) : '', icon: o.icon, okLabel: D.t(o.ok), cancelLabel: D.t('never'), danger: !!o.danger }); } };
     return self;
   }
 
@@ -107,7 +107,9 @@
       numbers[k] = n;
       grid.appendChild(D.field('limit_' + k, n));
     });
-    add(limits, paused, grid, form.bar);
+    // (off: these no longer count; how large a file may be and when you are told of silence are no limits on work)
+    var free = Org.limitSwitch(a, { numbers: function (count) { LIMITS.concat(['writesPerHour', 'turnsAtOnce']).forEach(function (k) { numbers[k].closest('.vo-org-field').classList.toggle('is-off', !count); }); } });
+    add(limits, paused, free.nodes[0], free.nodes[1], grid, form.bar);
 
     // ---- notes that did not arrive
     var notes = card('setNotes', 'setNotesHint'), noteRows = el('ul', 'vo-org-rows'), load = a.client.loader(function () { return Promise.all(['uncertain', 'failed'].map(function (s) { return a.client.get('deliveries?state=' + s); })); }, function (all) {
@@ -153,6 +155,7 @@
       var set = S.settings || {};
       paused.box.checked = !!(set.company && set.company.paused); paused.box.disabled = !a.can();
       form.base({ limits: set.limits || {}, turnsAtOnce: set.turnsAtOnce, writesPerHour: set.writesPerHour, quietMinutes: set.quietMinutes != null ? set.quietMinutes : (set.limits || {}).quietMinutes, fileMb: set.files && set.files.maxBytes ? Math.max(1, Math.round(set.files.maxBytes / MB)) : undefined });
+      free.paint(set.limitsOff && set.limitsOff.office ? set.limitsOff.office.at : 0);
       leave.hidden = !S.practice.exists; enter.disabled = leave.disabled = !a.can();
       D.sayButton(enter, S.practice.exists ? 'practiceOpen' : 'practiceTry');
       locked.hidden = S.passcode !== true; open.paint(true);

@@ -44,7 +44,7 @@ try {
     await page.evaluate(() => toggleEditMode()); await page.waitForFunction(() => editMode && document.querySelector('.catalog-item[data-type="branchBoard"]'));
     const tile = await page.evaluate(() => { const t = document.querySelector('.catalog-item[data-type="branchBoard"]'), b = t.querySelector('.catalog-variant-toggle'); b.click();
       const list = document.getElementById('catalog-variants-branchBoard'); return { label: t.querySelector('.catalog-label').textContent, count: b.querySelector('.catalog-variant-count').textContent, cards: Array.from(list.querySelectorAll('.catalog-variant')).map(c => [c.dataset.type, c.querySelector('.catalog-variant-facts').textContent]) }; });
-    assert.equal(tile.label, 'Branch Board'); assert.equal(tile.count, '3');
+    assert.equal(tile.label, 'Team Board'); assert.equal(tile.count, '3');
     assert.deepEqual(tile.cards, [['branchBoard', '1.5 × 0.4 tiles'], ['branchBoard~cork', '1.5 × 0.4 tiles'], ['branchBoard~screen', '1.5 × 0.3 tiles']]);
     await shot(page, 'board-catalog');
     const placed = await page.evaluate(() => {

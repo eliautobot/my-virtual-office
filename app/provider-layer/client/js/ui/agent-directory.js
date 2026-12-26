@@ -31,7 +31,7 @@ export function directory(list, deskFor) {
     const platform = clean(desk?.platform || provider.label) || (kind === 'office' ? 'Office' : kind);
     const branchId = clean(desk?.branchId);
     const assigned = !!branchId && branchId !== 'UNASSIGNED' && !!clean(desk?.branch);
-    const branch = assigned ? clean(desk.branch) : t('Unassigned branch');
+    const branch = assigned ? clean(desk.branch) : t('No team');
     const connection = clean(provider.connection) === 'This office' ? t('This office') : clean(provider.connection);
     const name = clean(agent.name) || clean(desk?.name) || 'Agent';
     const match = fold([name, desk?.name, desk?.role, platform, connection, branch].filter(Boolean).join(' '));

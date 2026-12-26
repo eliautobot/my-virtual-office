@@ -813,7 +813,7 @@ try {
       if (id === 'alpha') assert.equal(st.status, 'Idle', 'alpha status');
       assert.equal(st.studio, 'Agent Studio', id + ': missing Studio entry point');
       assert.equal(st.workspace, null, id + ': Workspace belongs inside Studio');
-      assert.equal(st.branch, 'Unassigned branch', id + ': do not substitute the provider for a branch');
+      assert.equal(st.branch, 'No team', id + ': do not substitute the provider for a branch');
       assert.equal(st.oldName, false, `${id}: the menu still says "Agent details"`);
     }
     await page.keyboard.press('ArrowRight');

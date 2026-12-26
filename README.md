@@ -18,7 +18,10 @@ and Antigravity) and shows what each agent is really doing, live: the command it
 it reads, the file it edits, the approval it waits for. Click an agent to chat with it, open its
 PC, or change its settings.
 
-**New in [0.23.2](docs/RELEASE-NOTES-0.23.2.md):** Characters have better arms, legs and shoes in 2D and every
+**New in [0.23.3](docs/RELEASE-NOTES-0.23.3.md):** Branches and the company are now simply **Teams**.
+Every agent can start with its own thinking level, limits can be turned off, and phones stay cooler in 3D.
+
+**In [0.23.2](docs/RELEASE-NOTES-0.23.2.md):** Characters have better arms, legs and shoes in 2D and every
 3D style: arms keep their length, raised hands show, and shirts and arms join cleanly in 3D High - Smooth.
 
 **In [0.23.1](docs/RELEASE-NOTES-0.23.1.md):** Lines show which agents are talking to each other, and
@@ -26,13 +29,13 @@ a group chat's lines meet at its name: click it to open the chat. Characters loo
 and every 3D style, and the page opens calmly in the style you chose.
 
 **In [0.23.0](docs/RELEASE-NOTES-0.23.0.md):** Agents of different providers work together: they
-ask each other for help, hand work over and keep you in the picture in the **Company** window.
+ask each other for help, hand work over and keep you in the picture in the **Teams** window.
 **Group chats** put several agents in one conversation. **OpenCode** and **Antigravity** connect
 natively in Agent Providers. If you used either one before, read *Before you update* in the notes.
 
 **In [0.22.0](docs/RELEASE-NOTES-0.22.0.md):** Select an agent to open a compact action
 card. Manage its model, voice, files and desk in **Agent Studio**. In chat, find agents by
-branch, name or provider.
+team, name or provider.
 
 **In [0.21.3](docs/RELEASE-NOTES-0.21.3.md):** Start a Hermes chat without opening Desktop first,
 edit or regenerate messages and answer tool requests on both newer and older Hermes servers.
@@ -156,12 +159,12 @@ exactly the source you checked out (for example before its image is published), 
 point Compose at it:
 
 ```bash
-docker build -t my-virtual-office:0.23.2 ./app
-VO_IMAGE=my-virtual-office:0.23.2 docker compose up -d virtual-office
+docker build -t my-virtual-office:0.23.3 ./app
+VO_IMAGE=my-virtual-office:0.23.3 docker compose up -d virtual-office
 ```
 
 Check which version is running at `http://localhost:8090/health` (it answers
-`{"ok": true, "status": "running", "version": "0.23.2"}`).
+`{"ok": true, "status": "running", "version": "0.23.3"}`).
 
 The image includes Node.js 24 and the provider layer dependencies. The compose file uses
 Docker's bridge network, so the office reaches OpenClaw on your computer at
@@ -221,7 +224,7 @@ approval" and the `openclaw devices approve <id>` command to run on the OpenClaw
 ### Images and platforms
 
 - `ghcr.io/eliautobot/my-virtual-office:latest`
-- `ghcr.io/eliautobot/my-virtual-office:<version>` for release tags, such as `0.23.2`
+- `ghcr.io/eliautobot/my-virtual-office:<version>` for release tags, such as `0.23.3`
 - `ghcr.io/eliautobot/my-virtual-office:<commit-sha-prefix>` for exact pins
 
 Images are published for `linux/amd64` and `linux/arm64`, so the office itself runs on x86_64
@@ -488,9 +491,9 @@ and headline is filled in from data the office already has, so it never costs to
 ### 💬 Chat
 - Open chat from the **Chat** button (key `C`) or from an agent's launcher. Use the main window
   plus up to 3 more chat windows side by side, each with its own agent and session.
-- **Group chats**: every branch has one, and you can put any agents together. Everybody answers in
+- **Group chats**: every team has one, and you can put any agents together. Everybody answers in
   turn, `@name` asks one, with files, dictation and a live conversation with the whole group
-  ([Group chats](docs/ORGANIZATION.md#group-chats)).
+  ([Group chats](docs/TEAMS.md#group-chats)).
 - Session history browser and a "+" button for a new session. Scroll up in a long chat to load
   older messages where available, keeping your place as earlier pages arrive.
 - Streaming replies with one clear run status line, a Stop button while running, and errors or
@@ -622,17 +625,18 @@ changing the model in the agent's settings (Agent Studio) replaces the one picke
   editor sheet shows two rows of items.
 
 ### 👤 Agent Studio
-- Select a character to see its branch, provider and status. From the card, open **Chat**,
+- Select a character to see its team, provider and status. From the card, open **Chat**,
   a new window, **PC**, or **Voice**. Wave or show the latest bubble when available.
 - Choose **Agent Studio → Overview** for the selected agent. **Brain** shows its provider
-  and default model. Where the provider and your access permit changes, confirm the new
-  model before it goes live. **Activity** is separate from settings.
+  and sets the default model and thinking level for new conversations, for every provider
+  that offers models. You confirm a change before it is saved. **Activity** is separate from
+  settings.
 - **Voice** and **Settings → Voice** edit the same agent. Choose a voice service and speed,
   or select **Use default speed** to follow the account again.
 - **Workspace** holds tasks and notes. On supported connections, managers can open agent
   instructions and confirm an edit. If the provider has a newer copy, save your draft
   elsewhere and reopen the file. **PC** holds the file browser, previews and saved work.
-- The chat picker groups agents by **Branch**, with unassigned agents last. Choose **Name**
+- The chat picker groups agents by **Team**, agents without a team last. Choose **Name**
   or **Provider** in the picker to change the order, or search to narrow the results.
 
 #### Look & desk
@@ -653,24 +657,24 @@ changing the model in the agent's settings (Agent Studio) replaces the one picke
 - **Randomize** with locks, preset looks, **Reset look**, **Copy look from** another agent, and
   undo and redo (`Ctrl`/`Cmd` + `Z`, `Ctrl`/`Cmd` + `Shift` + `Z`, `Ctrl` + `Y`). **New agent**
   has Look and Desk steps.
-- Each agent has a color tag, an emoji, a branch and a desk (one desk per agent).
+- Each agent has a color tag, an emoji, a team and a desk (one desk per agent).
 - The agent's Desk edits its workspace and profile files with diffs, backups and restore.
 
-### 🏗️ Branches
-- Group agents into branches (departments) with their own color and emoji; colored wall sections
-  per branch. New offices start with "Operations" and "Engineering".
+### 🏗️ Teams
+- Group agents into teams with their own color and emoji; colored wall sections
+  per team. New offices start with "Operations" and "Engineering".
 
-### 🏢 The company: agents that work together
+### 🤝 Agents that work together
 - Agents of different providers know their coworkers, ask each other for help and hand work over: an
   OpenClaw agent can ask a Hermes agent, and a Codex agent can have its work checked by Claude Code.
 - Every job has one owner. You see who has it, why, what it waits on and what happens next, and you
   can take it over or give it to somebody else at any time.
 - One list of everything that needs you: questions, OKs, finished work to check, and jobs nobody is
   moving.
-- Nothing starts by itself: no agent is contacted until you invite it. A practice company shows how
+- Nothing starts by itself: no agent is contacted until you invite it. Practice teams show how
   it works without any agent or cost.
-- Branches have rules (who may ask, what needs your OK, who checks the work) and limits.
-- See [The company](docs/ORGANIZATION.md).
+- Teams have rules (who may ask, what needs your OK, who checks the work) and limits.
+- See [Teams](docs/TEAMS.md).
 
 ### 🐾 Office pet
 - A cat, pug, lobster (the default lobster is called Clawy), corgi, bunny, fox, duck or turtle
@@ -681,7 +685,7 @@ changing the model in the agent's settings (Agent Studio) replaces the one picke
   greets them. Kind, name and favourite are in the office editor's Pet tab.
 
 ### 📊 Dashboard
-- Cards for Agents (live status), Projects, Meetings, Leaderboard, Branches, System and Activity.
+- Cards for Agents (live status), Projects, Meetings, Leaderboard, Teams, System and Activity.
   Cards remember whether they are open.
 - **System > API usage:** provider quota, usage and key health from your OpenClaw configuration.
 - **System > PC performance:** live CPU, RAM and NVIDIA GPU stats from a machine running
@@ -766,13 +770,13 @@ Works without a license key:
 - Chat with them, Agent PC, Preview Bubbles for files and web pages.
 - Voice: speech to text, read aloud, voice mode, voice services (Settings > Voice) and each agent's own voice
   (click the agent > Voice, or Settings > Voice).
-- Projects, Meetings, Skills library, Models and Providers pages, branches.
+- Projects, Meetings, Skills library, Models and Providers pages, teams.
 - Weather and day and night, themes, API usage and PC performance.
 - The office pet (its settings live in the office editor).
 
 Demo mode shows a DEMO badge (in the dock, and in the top bar on phones). These features are locked and show a
 short "licensed feature" window instead:
-- **Agent Studio:** creating agents and changing their looks, branch and desk (an agent's voice is free, above).
+- **Agent Studio:** creating agents and changing their looks, team and desk (an agent's voice is free, above).
 - **Edit office:** furniture, walls, floors, layouts and pet settings.
 - **Cron jobs** page.
 - **SMS panel.**
@@ -820,8 +824,8 @@ Set a passcode in the setup wizard or in **Settings > Security** (at least 4 cha
   only sends you back to a page of the office itself, never to another site.
 - Requests from the office machine itself (loopback) skip the passcode, so local agents keep
   working. Three things ask for it there too, because agents run on that machine and must not be
-  able to act as you: the **Company** window (jobs, conversations, approvals), changing or removing
-  the passcode, and, once you invited an agent to the company, changing who is in which branch.
+  able to act as you: the **Teams** window (jobs, conversations, approvals), changing or removing
+  the passcode, and, once you invited an agent, changing who is on which team.
 - Agents on other machines, or in other Docker containers, send the **agent API token** as
   `Authorization: Bearer <token>` or `X-Virtual-Office-Token: <token>`. Copy it from
   **Settings > Security** (shown once a passcode is set), or set a fixed one with
@@ -1020,8 +1024,8 @@ Or build the source you checked out:
 
 ```bash
 git pull
-docker build -t my-virtual-office:0.23.2 ./app
-VO_IMAGE=my-virtual-office:0.23.2 docker compose up -d virtual-office
+docker build -t my-virtual-office:0.23.3 ./app
+VO_IMAGE=my-virtual-office:0.23.3 docker compose up -d virtual-office
 ```
 
 `docker compose up -d virtual-office` recreates only the office container. The `vo-data` volume,
@@ -1039,9 +1043,10 @@ Checking out an older git tag alone does not change the running image. If the ol
 trouble with data written by the newer one, restore the backup into the volume (stop the
 container first, then extract `vo-data-backup.tgz` into it the same way).
 
+See [0.23.3](docs/RELEASE-NOTES-0.23.3.md) for Teams, default thinking levels, No limits and cooler phones.
 See [0.23.2](docs/RELEASE-NOTES-0.23.2.md) for the characters' arms, legs and shoes.
 See [0.23.1](docs/RELEASE-NOTES-0.23.1.md) for conversation lines and the same characters in every style.
-See [0.23.0](docs/RELEASE-NOTES-0.23.0.md) for the company, group chats, OpenCode and Antigravity.
+See [0.23.0](docs/RELEASE-NOTES-0.23.0.md) for teams, group chats, OpenCode and Antigravity.
 See [0.22.0](docs/RELEASE-NOTES-0.22.0.md) for Agent Studio, per-agent voice and the chat picker.
 See [0.21.3](docs/RELEASE-NOTES-0.21.3.md) for new Hermes chats, edits and approvals.
 See [0.21.2](docs/RELEASE-NOTES-0.21.2.md) for each Hermes model's own thinking levels.
@@ -1069,7 +1074,7 @@ has the details per install type.
 | `G` | Agents (Agent Studio) |
 | `E` | Edit office |
 | `P` | Projects |
-| `O` | Company |
+| `O` | Teams |
 | `B` | Expand or minimize all chat bubbles |
 | `,` | Settings |
 | `?` | Help and shortcuts |
@@ -1109,11 +1114,12 @@ are missing. Live tests need `VO_TEST_URL` pointing at a disposable office.
 
 ## Documentation
 
-- [Release notes 0.23.2](docs/RELEASE-NOTES-0.23.2.md), [0.23.1](docs/RELEASE-NOTES-0.23.1.md), [0.23.0](docs/RELEASE-NOTES-0.23.0.md), [0.22.0](docs/RELEASE-NOTES-0.22.0.md), [0.21.3](docs/RELEASE-NOTES-0.21.3.md), [0.21.2](docs/RELEASE-NOTES-0.21.2.md), [0.21.1](docs/RELEASE-NOTES-0.21.1.md), [0.21.0](docs/RELEASE-NOTES-0.21.0.md), [0.20.0](docs/RELEASE-NOTES-0.20.0.md), [0.19.0](docs/RELEASE-NOTES-0.19.0.md), [0.18.0](docs/RELEASE-NOTES-0.18.0.md), [0.17.1](docs/RELEASE-NOTES-0.17.1.md), [0.17.0](docs/RELEASE-NOTES-0.17.0.md), [0.16.1](docs/RELEASE-NOTES-0.16.1.md), [0.16.0](docs/RELEASE-NOTES-0.16.0.md), [0.15.1](docs/RELEASE-NOTES-0.15.1.md), [0.15.0](docs/RELEASE-NOTES-0.15.0.md), [0.14.0](docs/RELEASE-NOTES-0.14.0.md), [0.13.1](docs/RELEASE-NOTES-0.13.1.md), [0.13.0](docs/RELEASE-NOTES-0.13.0.md), [0.12.0](docs/RELEASE-NOTES-0.12.0.md) (start here coming from 0.7.x), [0.11.0](docs/RELEASE-NOTES-0.11.0.md), [0.10.1](docs/RELEASE-NOTES-0.10.1.md), [0.10.0](docs/RELEASE-NOTES-0.10.0.md), [0.9.0](docs/RELEASE-NOTES-0.9.0.md),
+- [Release notes 0.23.3](docs/RELEASE-NOTES-0.23.3.md), [0.23.2](docs/RELEASE-NOTES-0.23.2.md), [0.23.1](docs/RELEASE-NOTES-0.23.1.md), [0.23.0](docs/RELEASE-NOTES-0.23.0.md), [0.22.0](docs/RELEASE-NOTES-0.22.0.md), [0.21.3](docs/RELEASE-NOTES-0.21.3.md), [0.21.2](docs/RELEASE-NOTES-0.21.2.md), [0.21.1](docs/RELEASE-NOTES-0.21.1.md), [0.21.0](docs/RELEASE-NOTES-0.21.0.md), [0.20.0](docs/RELEASE-NOTES-0.20.0.md), [0.19.0](docs/RELEASE-NOTES-0.19.0.md), [0.18.0](docs/RELEASE-NOTES-0.18.0.md), [0.17.1](docs/RELEASE-NOTES-0.17.1.md), [0.17.0](docs/RELEASE-NOTES-0.17.0.md), [0.16.1](docs/RELEASE-NOTES-0.16.1.md), [0.16.0](docs/RELEASE-NOTES-0.16.0.md), [0.15.1](docs/RELEASE-NOTES-0.15.1.md), [0.15.0](docs/RELEASE-NOTES-0.15.0.md), [0.14.0](docs/RELEASE-NOTES-0.14.0.md), [0.13.1](docs/RELEASE-NOTES-0.13.1.md), [0.13.0](docs/RELEASE-NOTES-0.13.0.md), [0.12.0](docs/RELEASE-NOTES-0.12.0.md) (start here coming from 0.7.x), [0.11.0](docs/RELEASE-NOTES-0.11.0.md), [0.10.1](docs/RELEASE-NOTES-0.10.1.md), [0.10.0](docs/RELEASE-NOTES-0.10.0.md), [0.9.0](docs/RELEASE-NOTES-0.9.0.md),
   [0.8.0](docs/RELEASE-NOTES-0.8.0.md),
   [0.7.4](docs/RELEASE-NOTES-0.7.4.md),
   [0.7.3](docs/RELEASE-NOTES-0.7.3.md), [0.7.2](docs/RELEASE-NOTES-0.7.2.md)
 - [Updating](docs/UPDATING.md): back up, update, roll back, and how the new version check works
+- [Performance](docs/PERFORMANCE.md): what each look needs, phones and battery, slow connections
 - [Provider SDK](docs/PROVIDER-SDK.md): write your own provider extension
 - [Hermes Provider Adapter](docs/HERMES_PROVIDER_ADAPTER.md) and
   [Hermes Platform Adapter](docs/HERMES_PLATFORM_ADAPTER.md)
@@ -1125,7 +1131,7 @@ are missing. Live tests need `VO_TEST_URL` pointing at a disposable office.
 - [Office sound and music](docs/OFFICE-SOUND.md) and [Office voice behavior](docs/VOICE-BEHAVIOR.md)
 - [Office Life](docs/OFFICE-LIFE.md): every Office life feature, which provider triggers what,
   privacy, settings, the journal, routes and tests
-- [The company](docs/ORGANIZATION.md): agents working together, rules, limits, safety, tools for agents
+- [Teams](docs/TEAMS.md): agents working together, rules, limits, safety, tools for agents
 - [Agent PC Architecture](docs/AGENT-PC-ARCHITECTURE.md)
 - [Virtual Office Agent Tools](docs/VIRTUAL_OFFICE_AGENT_TOOLS.md): the API agents use
 - [Agent Platform Communications](docs/AGENT_PLATFORM_COMMUNICATIONS.md): agent-to-agent messages

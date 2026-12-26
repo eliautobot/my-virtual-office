@@ -1504,7 +1504,7 @@
         emo.appendChild(emoBtn);
         row2.appendChild(emo);
         var br = el('label', 'st-input st-input--branch');
-        br.appendChild(el('span', 'st-input-label', 'Branch'));
+        br.appendChild(el('span', 'st-input-label', 'Team'));
         var bsel = el('select', 'st-select');
         (typeof getBranchList === 'function' ? getBranchList() : []).forEach(function (b) {
             // Names only: an option cannot hold a pixel icon, and an emoji there reads as one (N8).

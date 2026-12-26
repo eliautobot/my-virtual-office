@@ -367,7 +367,7 @@ function getBranchDisplayName(branchId) {
 function _agentBranchInfo(agent) {
     var branch = getBranchById(agent && agent.branch);
     if (!branch || branch.id === 'UNASSIGNED' || !String(branch.name || '').trim()) {
-        return { branchId: '', branch: 'Unassigned branch' };
+        return { branchId: '', branch: 'No team' };
     }
     return { branchId: branch.id, branch: branch.name };
 }
@@ -2159,7 +2159,7 @@ const CATALOG_CATEGORIES = [
         { type: 'whiteboard',    label: 'Whiteboard',     icon: '📋' },
         { type: 'receptionDesk', label: 'Front Desk',     icon: '🛎️' },
         { type: 'noticeBoard',   label: 'Notice Board',   icon: '📌' },
-        { type: 'branchBoard',   label: 'Branch Board',   icon: '🪧' },
+        { type: 'branchBoard',   label: 'Team Board',   icon: '🪧' },
     ]},
     // v0.16: a module is a space for one use, placed whole (one of each per office)
     { name: 'Modules', note: 'One of each per office', items: [
@@ -2634,7 +2634,7 @@ function releaseObjectServiceQueueForAgent(agent, reason) {
 // ============================================================
 var weatherData = { condition: 'clear', code: 113, temp: 0, wind: 0, humidity: 0, feelsLike: 0, uvIndex: 0, visibility: 0, precipMM: 0, cloudcover: 0 };
 var _displayPrefs = { showWeather: true, officeFit: 'sharp', nightLook: 'lit' };
-try { var _dp = JSON.parse(localStorage.getItem("vo-display-prefs") || "{}"); if (_dp.showWeather !== undefined) _displayPrefs.showWeather = _dp.showWeather; if (_dp.officeFit === 'fill') _displayPrefs.officeFit = 'fill'; if (_dp.nightLook === 'dim') _displayPrefs.nightLook = 'dim'; } catch(e) {}
+try { var _dp = JSON.parse(localStorage.getItem("vo-display-prefs") || "{}"); if (_dp.showWeather !== undefined) _displayPrefs.showWeather = _dp.showWeather; if (_dp.officeFit === 'fill') _displayPrefs.officeFit = 'fill'; if (_dp.nightLook === 'dim') _displayPrefs.nightLook = 'dim'; _displayPrefs.motion = _dp.motion; } catch(e) {}
 // Settings > General > Night inside: 'lit' (default) = the office keeps its lights on after dark (a warm,
 // bright room; the night shows in the windows); 'dim' = the moonlit office lit only by its screens and lamps.
 function _nightLookDim() { return !!(_displayPrefs && _displayPrefs.nightLook === 'dim'); }
@@ -11266,8 +11266,13 @@ function endMeeting(meetingId) {
 }
 
 // --- STATUS POLLING ---
+let _statusPolling = false;
+// A voice recording or pictures are on their way up (vo-connection.js): no question that gives up after 8 s.
+function _lineTaken() { return !!(window.VOConnection && window.VOConnection.uploading && window.VOConnection.uploading()); }
 async function pollStatus() {
     if (document.hidden) return; // paused in background tabs; resumes on visibilitychange
+    if (_statusPolling || _lineTaken()) return;  // one question at a time: on a slow line they would pile up
+    _statusPolling = true;
     try {
         // No answer in 8 s or a proxy's 502/503/504: tell VOConnection (it checks, then shows "Lost connection").
         const ctl = typeof AbortController === 'function' ? new AbortController() : null;
@@ -11396,6 +11401,7 @@ async function pollStatus() {
             if (entry.lastOutput) agent.lastOutput = entry.lastOutput;
         });
     } catch (e) { /* Status unavailable */ }
+    finally { _statusPolling = false; }
 }
 setInterval(pollStatus, 5000);
 pollStatus();
@@ -12625,7 +12631,7 @@ function _branchTint(branchId) {
 function _branchBoardInfo(item) {
     var b = getBranchById(item && item.branchId), known = b.id !== 'UNASSIGNED';
     var live = known && !editMode && window.VOTeamwork && typeof window.VOTeamwork.branch === 'function' ? window.VOTeamwork.branch(b.id) : null;
-    var out = { branchId: known ? b.id : '', name: known ? String(b.name || b.id) : window.VOI18n ? VOI18n.t('Pick a branch') : 'Pick a branch', tint: known ? _branchTint(b.id) : '#78909c', level: (live && live.level) || '' };
+    var out = { branchId: known ? b.id : '', name: known ? String(b.name || b.id) : window.VOI18n ? VOI18n.t('Pick a team') : 'Pick a team', tint: known ? _branchTint(b.id) : '#78909c', level: (live && live.level) || '' };
     ORG_BOARD_CELLS.forEach(function(c) { out[c[0]] = live && live[c[0]] != null ? live[c[0]] : null; });
     return out;
 }
@@ -15529,10 +15535,19 @@ function _runSimulation(now) {
 }
 
 // --- FRAME PACING (CV-13) ---
-// Full rate (capped near 60 fps) while something moves; ~30 fps when the
-// office only breathes and blinks.
+// Full rate (capped near 60 fps) while something in view moves; ~30 fps when the
+// office only breathes and blinks. On a phone or tablet people move at ~30 fps too
+// and only what the hand does (dragging, zooming, turning) at the full rate: twice
+// the pictures of a walk is twice the heat. Settings > Display > Movement: Auto,
+// Full (60 fps everywhere) or Battery saver.
 var VO_MIN_FRAME_MS = 12;
 var VO_IDLE_FRAME_MS = 33;
+var VO_PACE = { auto: [12, 33], hand: [30, 33], full: [12, 33], saver: [50, 100] };   // [something moves, nothing does] in ms
+var _handheld = (function() {
+    try { return window.matchMedia('(hover: none) and (pointer: coarse)'); } catch (e) { return { matches: false }; }
+})();
+function _motionPref() { var m = _displayPrefs && _displayPrefs.motion; return m === 'full' || m === 'saver' ? m : 'auto'; }
+function _pace() { var m = _motionPref(); return VO_PACE[m === 'auto' && _handheld.matches ? 'hand' : m]; }
 var _lastDrawAt = 0;
 // In edit mode any input (pointer, touch, wheel, keys, the panel's controls
 // and scrolling) marks the scene dirty, so the next frame shows it at once.
@@ -15542,25 +15557,36 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
         window.addEventListener(t, function() { if (editMode) _sceneDirty = true; }, { capture: true, passive: true });
     });
 }
-function _sceneIsBusy() {
+// The hand moves the picture itself: always the full rate.
+function _sceneInHand() {
     if (_camAnim || (_isPanning && _panMoved) || _canvasResizeDrag) return true;
     // Edit mode is full rate only mid-gesture; otherwise every input marks the
     // scene dirty (below) and a still editor draws at the idle cadence (v0.13).
     if (editMode && (isDragging || _multiDragging || _marqueeStart || (_floorPaint.active && _floorPaint.start))) return true;
-    for (var i = 0; i < agents.length; i++) {
-        var a = agents[i];
-        if (Math.abs(a.targetX - a.x) > 0.5 || Math.abs(a.targetY - a.y) > 0.5) return true;
-    }
+    return false;      // (3D turning marks the scene itself: stack-scene.js step)
+}
+// Whether somebody at (x, y) can be seen: who walks outside the view, or behind the chat
+// on a phone, does not make the office draw faster.
+function _walkInView(e) {
+    var m = 90, p;
+    if (_stackOn() && typeof window.VOStack.project === 'function') p = window.VOStack.project(e.x, e.y, 20);
+    else { var o = _cameraOrigin(), s = o.s || 1; p = { x: e.x * s + o.x, y: e.y * s + o.y }; m = Math.max(m, 50 * s); }
+    return !p || !isFinite(p.x) || !isFinite(p.y) || (p.x > -m && p.x < displayW + m && p.y > -m && p.y < _coverTop() + m);
+}
+function _walking(e) { return e && e.targetX !== undefined && (Math.abs(e.targetX - e.x) > 0.5 || Math.abs(e.targetY - e.y) > 0.5) && _walkInView(e); }
+function _sceneIsBusy() {
+    if (_sceneInHand()) return true;
+    for (var i = 0; i < agents.length; i++) if (_walking(agents[i])) return true;
     for (var p = 0; p < officePets.length; p++) {
-        if (officePets[p].state === 'chased') return true; // slow pet walks are fine at the idle cadence
+        if (officePets[p].state === 'chased' && _walkInView(officePets[p])) return true; // slow pet walks are fine at the idle cadence
     }
     if (paperAirplanes.length || pongGames.length || dartGames.length || rpsGames.length) return true;
     // Office life: extras that walk and short life animations (O(extras)).
     for (var e = 0; e < _lifeExtras.length; e++) {
         var x = _lifeExtras[e];
-        if (x && (x.busy || (x.targetX !== undefined && (Math.abs(x.targetX - x.x) > 0.5 || Math.abs(x.targetY - x.y) > 0.5)))) return true;
+        if (x && (x.busy || _walking(x))) return true;
     }
-    for (var q = 0; q < _probePeople.length; q++) if (_probePeople[q].x !== _probePeople[q].targetX || _probePeople[q].y !== _probePeople[q].targetY) return true;
+    for (var q = 0; q < _probePeople.length; q++) if (_walking(_probePeople[q])) return true;
     if (window.VORadioOffice && window.VORadioOffice.busy()) return true;  // v0.16: dancers, hosts walking, a host on air
     if ((_tagVoices.size && !_rxStill()) || _lifeBusyUntil > performance.now() || _rxMovingCount) return true;
     if (window.VOLife && typeof window.VOLife.isBusy === 'function' && window.VOLife.isBusy()) return true;
@@ -15584,7 +15610,7 @@ function _sceneIsBusy() {
 // 1.5 s after (a hit test then forces a layout of a page still being built).
 // One hit test per check while the office is in view.
 var VO_COVER_CHECK_MS = 500, VO_COVER_COVERED_CHECK_MS = 250, VO_COVER_URGENT_MS = 1000;
-var _cover = { covered: false, checkedAt: -1e9, urgentUntil: 0, soon: false, quietUntil: Infinity };
+var _cover = { covered: false, top: Infinity, checkedAt: -1e9, urgentUntil: 0, soon: false, quietUntil: Infinity };
 function _coverAlpha(color) {
     var m = /^rgba?\(([^)]*)\)/.exec(color || '');
     if (!m) return 0;
@@ -15621,9 +15647,24 @@ function _coverCheck() {
     }
     return true;
 }
+// A phone's sheet (the chat, the dashboard) covers the lower part of the office: where it begins,
+// in px from the top of the canvas (Infinity: nothing does). What lies under it is not drawn.
+function _coverSheet() {
+    var r = canvas.getBoundingClientRect(), y = Math.min(window.innerHeight || r.bottom, r.bottom) - 6;
+    if (!(r.width > 8 && y > r.top)) return Infinity;
+    var e = document.elementFromPoint(r.left + r.width / 2, y), top = Infinity;
+    for (var n = e; n && n.nodeType === 1 && !n.contains(canvas); n = n.parentElement) {
+        var cs = getComputedStyle(n), q = n.getBoundingClientRect();
+        if (parseFloat(cs.opacity) < 1 || (cs.filter && cs.filter !== 'none') || (cs.transform && cs.transform !== 'none' && !/^matrix\(1, 0, 0, 1,/.test(cs.transform))) return Infinity;
+        if (_coverAlpha(cs.backgroundColor) >= 1 && q.left <= r.left + 1 && q.right >= r.right - 1 && q.bottom >= y)
+            top = q.top - r.top + (parseFloat(cs.borderTopLeftRadius) || 0) + (parseFloat(cs.borderTopRightRadius) || 0);
+    }
+    return top;
+}
+function _coverTop() { return Math.min(displayH, _cover.top); }
 function _officeCovered(now) {
     if (editMode || typeof document.elementFromPoint !== 'function') {
-        if (_cover.covered) { _cover.covered = false; _sceneDirty = true; }
+        if (_cover.covered || _cover.top !== Infinity) { _cover.covered = false; _cover.top = Infinity; _sceneDirty = true; }
         return false;
     }
     if (!_cover.covered && (document.readyState !== 'complete' || now < _cover.quietUntil)) { _cover.checkedAt = now; return false; }
@@ -15633,8 +15674,9 @@ function _officeCovered(now) {
     _cover.checkedAt = now;
     _cover.soon = false;
     var was = _cover.covered;
-    try { _cover.covered = _coverCheck(); } catch (e) { _cover.covered = false; }
-    if (was && !_cover.covered) _sceneDirty = true;
+    var top = _cover.top;
+    try { _cover.covered = _coverCheck(); _cover.top = _cover.covered ? top : _coverSheet(); } catch (e) { _cover.covered = false; _cover.top = Infinity; }
+    if ((was && !_cover.covered) || _cover.top !== top) _sceneDirty = true;
     return _cover.covered;
 }
 (function() {
@@ -15653,9 +15695,30 @@ function _shouldDrawFrame(now) {
     var since = now - _lastDrawAt;
     if (since < VO_MIN_FRAME_MS) return false;
     if (_officeCovered(now)) { _voStats.covered = (_voStats.covered || 0) + 1; return false; }
-    if (_sceneDirty || _sceneIsBusy()) return true;
-    return since >= VO_IDLE_FRAME_MS;
+    if (_sceneDirty || _sceneInHand()) return true;
+    var pace = _pace();
+    return since >= (_sceneIsBusy() ? pace[0] : pace[1]) - 2;    // (a screen's beat is never exactly 33.3 ms)
 }
+// Until the next picture is due the page rests instead of asking for every beat of the screen (60 or 120 a
+// second on a phone). Any input, or a part that marks the scene, ends the rest at once.
+var _restTimer = 0;
+function _nextFrame() {
+    var rest = 0;
+    if (!document.hidden && !_sceneDirty && _boot.done && !_sceneInHand()) {
+        if (_cover.covered) rest = performance.now() < _cover.urgentUntil || _cover.soon ? 0 : 80;     // (the simulation goes on)
+        else { var pace = _pace(); rest = _lastDrawAt + (pace[0] > VO_MIN_FRAME_MS && _sceneIsBusy() ? pace[0] : _sceneIsBusy() ? 0 : pace[1]) - performance.now() - 4; }
+    }
+    if (rest > 6) _restTimer = setTimeout(function() { _restTimer = 0; requestAnimationFrame(loop); }, rest);
+    else requestAnimationFrame(loop);
+}
+function _wakeOffice() { if (_restTimer) { clearTimeout(_restTimer); _restTimer = 0; requestAnimationFrame(loop); } }
+(function() {
+    if (typeof document === 'undefined' || !document.addEventListener) return;
+    ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'touchstart', 'touchmove', 'keydown', 'transitionend', 'animationend'].forEach(function(t) {
+        document.addEventListener(t, _wakeOffice, { capture: true, passive: true });
+    });
+    ['resize', 'orientationchange', 'popstate'].forEach(function(t) { window.addEventListener(t, _wakeOffice, { passive: true }); });
+})();
 
 // --- INDIVIDUAL LOUNGE PIECES (split from drawLoungeArea) ---
 // Sofas on the VO 3/4 camera (P2, mockup B): the L-couch and the straight
@@ -17374,11 +17437,11 @@ function _renderAgentMenu(agent) {
     var tag = document.createElement('span');
     tag.className = 'am-branch';
     tag.dataset.assigned = String(!!branch.branchId);
-    tag.title = branch.branchId ? 'Branch: ' + branch.branch : branch.branch;
+    tag.title = branch.branchId ? 'Team: ' + branch.branch : branch.branch;
     tag.setAttribute('aria-label', tag.title);
     var branchName = document.createElement('span');
     branchName.textContent = branch.branch;
-    tag.append(_agentMenuIcon('i-branch'), branchName);
+    tag.append(_agentMenuIcon('i-teams'), branchName);
     var identity = document.createElement('div');
     identity.className = 'am-identity';
     identity.append(name,tag);
@@ -18077,7 +18140,7 @@ function _voNotify(message, kind) {
 }
 // Demo-locked features: in-app upsell window (gating logic itself unchanged).
 // Agent Studio's licence notice; an agent's voice is free (the agent's menu > Voice, Settings > Voice).
-var _VO_STUDIO_UPSELL_BODY = 'Create agents, change how they look, and assign desks and branches with a license key. An agent\'s voice is free: click the agent > Voice, or Settings > Voice.';
+var _VO_STUDIO_UPSELL_BODY = 'Create agents, change how they look, and assign desks and teams with a license key. An agent\'s voice is free: click the agent > Voice, or Settings > Voice.';
 function _voShowUpsell(feature, title, body) {
     if (window.VOUI && typeof window.VOUI.showUpsell === 'function') {
         try { window.VOUI.showUpsell({ feature: feature, title: title, body: body }); return; } catch (e) {}
@@ -23424,14 +23487,13 @@ function drawPets() {
     officePets.forEach(function(p) { p.draw(); });
 }
 
-// Main animation loop. The next frame is scheduled first and the frame body
-// runs inside try/catch, so one bad furniture item or NaN can never freeze the
-// office for good (CV-19).
+// Main animation loop. The frame body runs inside try/catch and the next frame is
+// scheduled whatever happened, so one bad furniture item or NaN can never freeze
+// the office for good (CV-19).
 var _loopErrorCount = 0;
 var _sceneDirty = true;
-function _markSceneDirty() { _sceneDirty = true; }
+function _markSceneDirty() { _sceneDirty = true; _wakeOffice(); }
 function loop(now) {
-    requestAnimationFrame(loop);
     try {
         _renderFrame(typeof now === 'number' ? now : performance.now());
     } catch (err) {
@@ -23442,6 +23504,7 @@ function loop(now) {
             console.error('[office] frame error #' + _loopErrorCount + ' (the office keeps running):', err);
         }
     }
+    try { _nextFrame(); } catch (err2) { requestAnimationFrame(loop); }
 }
 
 // Off-screen culling (perf v0.10): a character (or desk item) whose body,
@@ -25457,7 +25520,7 @@ function _updateFloatingToolbarPositionRaw() {
     var branchBtn = document.getElementById('ftb-branch-btn');
     if (branchBtn && (type === 'branchSign' || type === 'branchBoard')) {
         branchBtn.classList.toggle('is-set', !!item.branchId);
-        branchBtn.title = item.branchId ? 'Branch: ' + getBranchById(item.branchId).name + ' (click to change)' : type === 'branchBoard' ? 'Assign a branch to this board' : 'Assign a branch to this sign';
+        branchBtn.title = item.branchId ? 'Team: ' + getBranchById(item.branchId).name + ' (click to change)' : type === 'branchBoard' ? 'Choose a team for this board' : 'Choose a team for this sign';
         branchBtn.setAttribute('aria-label', branchBtn.title);
     }
     var colorBtn = document.getElementById('ftb-color-btn');
@@ -25918,6 +25981,8 @@ function _mmLoadCurrentSettings() {
     if (fitSel) fitSel.value = prefs.officeFit === 'fill' ? 'fill' : 'sharp';
     var nightSel = document.getElementById('mm-night-look');
     if (nightSel) nightSel.value = prefs.nightLook === 'dim' ? 'dim' : 'lit';
+    var motionSel = document.getElementById('mm-motion');
+    if (motionSel) motionSel.value = prefs.motion === 'full' || prefs.motion === 'saver' ? prefs.motion : 'auto';
     _mmGraphicsSync();
 }
 // Settings > Display > Graphics (stack/stack-loader.js, window.VOGraphics): the
@@ -26211,6 +26276,7 @@ function mmSaveSettings() {
         nightLook: _elNight && _elNight.value === 'dim' ? 'dim' : 'lit',
         graphics: _elGfx && window.VOGraphics ? window.VOGraphics.normalize(_elGfx.value) : (_gfxBefore || 'auto'),
         hiDof: (function() { var d = document.getElementById('mm-hi-dof'); return d ? d.checked : true; })(),
+        motion: (function() { var m = document.getElementById('mm-motion'), v = m ? m.value : ''; return v === 'full' || v === 'saver' ? v : 'auto'; })(),
     };
     localStorage.setItem('vo-display-prefs', JSON.stringify(displayPrefs));
     // Graphics: switched in place (no reload) when the choice changed
@@ -26417,7 +26483,7 @@ function mmImportConfig() {
 
 async function mmFullReset() {
     var ok = await _voConfirm({ title: '⚠️ Full reset', okLabel: 'Continue', danger: true,
-        body: 'This deletes ALL your office customizations: furniture layout, agent appearances, branch definitions and wall settings. It cannot be undone.' });
+        body: 'This deletes ALL your office customizations: furniture layout, agent appearances, teams and wall settings. It cannot be undone.' });
     if (!ok) return;
     var input = await _voPrompt({ title: 'Confirm full reset', label: 'Type RESET to confirm', value: '' });
     if (String(input || '').trim() !== 'RESET') { _acpShowToast('Reset cancelled'); return; }
@@ -28381,14 +28447,14 @@ function _createCatalogPanel() {
         petFavSelect.textContent = '';
         var add = function(value, text) { var o = document.createElement('option'); o.value = value; o.textContent = text; petFavSelect.appendChild(o); };
         add('', 'Nobody');
-        add('auto', 'Picked from the team');
+        add('auto', 'Picked from everyone');
         agents.forEach(function(a) { var k = _petAgentKey(a); if (k) add(k, a.name || k); });
         if (cur && cur !== 'auto' && cur !== 'none' && !agents.some(function(a) { return _petAgentKey(a) === cur; })) add(cur, cur + ' (not in the office)');
         petFavSelect.value = cur === 'none' ? '' : cur;
         var pick = petFavoriteKey({ favorite: cur, name: (officeConfig.pet && officeConfig.pet.name) || '' }, agents), who = pick && agentMap[pick];
         petFavHint.textContent = !cur || cur === 'none' ? 'With a favourite, the pet naps by their desk, sits by them while they work and greets them.' :
             cur === 'auto' ? (who ? 'Now: ' + (who.name || pick) + '. Every browser picks the same one.' : 'Nobody in the office yet.') :
-            pick !== cur ? 'Not in the office now; until they are back the pet picks ' + (who ? who.name || pick : 'from the team') + '.' : '';
+            pick !== cur ? 'Not in the office now; until they are back the pet picks ' + (who ? who.name || pick : 'from everyone') + '.' : '';
     }
     _petMarkTiles();
     _petFillFavorites();
@@ -28521,7 +28587,7 @@ function _createFloatingToolbar() {
         if (item && item.type === 'interactiveWindow') _showInteractiveWindowEditor(item);
     });
     button('ftb-assign-btn', 'ed-user', 'Assign an agent to this desk', function() { _showDeskAssignMenu(); }, 'assign-btn');
-    button('ftb-branch-btn', 'ed-tag', 'Assign a branch to this sign', function() { _showBranchAssignMenu(); });
+    button('ftb-branch-btn', 'ed-tag', 'Choose a team for this sign', function() { _showBranchAssignMenu(); });
     button(null, 'ed-trash', 'Delete (Del)', function() {
         if (_multiSelected.length || _multiSelectedWalls.length) _deleteMultiSelected();
         else if (selectedWallIdx !== null) _deleteSelectedWallAndSave();
@@ -28974,7 +29040,7 @@ function _showBranchAssignMenu() {
     var selItem = selectedItemId && officeConfig.furniture.find(function(f) { return f.id === selectedItemId; });
     var board = !!selItem && selItem.type === 'branchBoard';
     if (!selItem || (selItem.type !== 'branchSign' && !board)) return;
-    _editorPickMenu('branch-assign-menu', board ? 'Branch on this board' : 'Branch on this sign', getBranchList().filter(function(branch) {
+    _editorPickMenu('branch-assign-menu', board ? 'Team on this board' : 'Team on this sign', getBranchList().filter(function(branch) {
         return !board || branch.id !== UNASSIGNED_BRANCH.id;
     }).map(function(branch) {
         return {

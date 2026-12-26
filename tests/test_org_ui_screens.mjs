@@ -110,10 +110,24 @@ try {
     await page.click('.vo-org-recipe button:has-text("Change")'); await page.fill(part + ' .vo-org-step-form input >> nth=0', 'Collect all numbers'); await page.click(part + ' .vo-org-form button:has-text("Save")'); await page.waitForSelector('.vo-org-recipe:has-text("Collect all numbers")');
     assert.deepEqual(o.playbooks[0].steps.map(s => [s.title, s.to_branch || s.to_agent]), [['Collect all numbers', 'LAB'], ['Check them', 'gamma'], ['Print the report', 'PRESS']]); assert.equal(o.playbooks[0].version, 2);
     await openCompany(page, { tab: 'branches', branch: 'LAB', part: 'rules' });
-    await page.click('.vo-org-rules label:has-text("Only these branches")'); await page.click('.vo-org-checks label:has-text("Headquarters")'); await page.click('.vo-org-rules label:has-text("Ask me every time")'); await page.fill('.vo-org-rules .vo-org-numbers input >> nth=0', '7');
+    await page.click('.vo-org-rules label:has-text("Only these teams")'); await page.click('.vo-org-checks label:has-text("Headquarters")'); await page.click('.vo-org-rules label:has-text("Ask me every time")'); await page.fill('.vo-org-rules .vo-org-numbers input >> nth=0', '7');
     await page.click('.vo-org-rules button:has-text("Save")'); await page.waitForFunction(() => !document.querySelector('.vo-org-rules .vo-org-savebar.is-on'));
     const { limits, ...rules } = last('branches/LAB'); assert.deepEqual(rules, { accepts: 'listed', accepts_list: ['HQ'], autonomy: 'ask' }, 'only what was changed is sent'); assert.equal(limits.openJobs, 7);
     pass('a branch: lead, pause, a key shown once, notes, recipes and rules; only what changed is sent');
+
+    // ---------------------------------------------------------------- no limits
+    const free = '.vo-org-rules .vo-org-nolimits-switch input', agree = '.vo-dialog .vo-dialog-check input', off = '.vo-dialog button:has-text("Turn limits off")', limitCalls = () => o.log.filter(l => l.path === 'limits').length;
+    assert.ok(!(await page.isChecked(free)) && await page.isVisible('.vo-org-rules .vo-org-numbers') && !(await page.isVisible('.vo-org-rules .vo-org-nolimits')));
+    await page.click(free); await page.waitForSelector(off); await settle(page); await shot(page, 'no-limits-question');
+    const words = await page.textContent('.vo-dialog'); for (const part of ['your own accounts', 'high bill', 'are not liable', 'do not pay, refund or credit any usage', 'Pause everyone']) assert.ok(words.includes(part), part);
+    assert.ok(await page.isDisabled(off), 'not without agreeing'); await page.click('.vo-dialog button:has-text("Not now")'); await page.waitForSelector(off, { state: 'detached' });
+    await page.waitForFunction(s => !document.querySelector(s).checked, free); assert.equal(limitCalls(), 0, 'a no changes nothing');
+    await page.click(free); await page.check(agree); await page.uncheck(agree); assert.ok(await page.isDisabled(off)); await page.check(agree); await page.click(off);
+    await page.waitForSelector('.vo-org-rules .vo-org-nolimits:has-text("You carry all usage and costs")'); assert.deepEqual(last('limits'), { branch: 'LAB', off: true, accepted: true });
+    assert.ok(await page.isChecked(free) && !(await page.isVisible('.vo-org-rules .vo-org-numbers')), 'numbers that do not count are not shown'); await page.waitForSelector('.vo-org-page-head .vo-org-chip:has-text("No limits"), .vo-org-chip:visible:has-text("No limits")');
+    await settle(page); await shot(page, 'no-limits-on');
+    await page.click(free); await page.waitForSelector('.vo-org-rules .vo-org-numbers'); assert.deepEqual(last('limits'), { branch: 'LAB', off: false, accepted: false }); assert.equal(await page.inputValue('.vo-org-rules .vo-org-numbers input >> nth=0'), '7', 'the old numbers are back');
+    pass('no limits: the risk and who pays are read and agreed to first, a no changes nothing, the branch shows it, the old numbers come back');
 
     // ---------------------------------------------------------------- the chats of a branch
     await openCompany(page, { tab: 'branches', branch: 'HQ', part: 'talk' });
@@ -134,27 +148,27 @@ try {
     {
         const people = () => page.evaluate(() => Object.fromEntries(officeBranches.people().map(p => [p.key, p.branch]))), title = () => page.textContent('.vo-org-page:visible .vo-org-title'), row = n => page.locator('.vo-bp .vo-bw-row', { has: page.locator('strong', { hasText: new RegExp('^' + n + '$') }) });
         await page.evaluate(() => { VOOrg.close(); document.querySelector('[data-vo-view=widgets]').click(); const h = document.querySelector('[data-vo-card=branches] .vo-card-head'); if (h.getAttribute('aria-expanded') !== 'true') h.click(); });
-        await page.click('.vo-bc[data-branch-id=LAB] [aria-label="Edit branch"]'); await page.waitForSelector('.vo-bp .vo-bw-row');
+        await page.click('.vo-bc[data-branch-id=LAB] [aria-label="Edit team"]'); await page.waitForSelector('.vo-bp .vo-bw-row');
         assert.equal(await title(), 'Research Lab'); assert.equal(await page.getAttribute('.vo-org-page:visible .vo-org-tab:has-text("Edit")', 'aria-selected'), 'true'); assert.equal(await page.locator('#vo-branch-window').count(), 0, 'no second window');
         assert.ok(await page.isDisabled('.vo-bp .vo-btn--primary')); assert.ok(!(await page.isVisible('.vo-bp button:has-text("Discard")')));
         const was = await people(); assert.deepEqual(was, { alpha: 'HQ', beta: 'LAB', gamma: 'LAB' });
         await page.fill('#vo-bp-name', 'Test Lab'); await row('Alpha').click(); await shot(page, 'branch-edit');
-        assert.equal(await page.textContent('.vo-bp .vo-bw-sum'), '1 moves here from another branch'); assert.deepEqual(await people(), was, 'nothing changed yet');
+        assert.equal(await page.textContent('.vo-bp .vo-bw-sum'), '1 moves here from another team'); assert.deepEqual(await people(), was, 'nothing changed yet');
         // it stays while something else is opened, and is said
         await page.click('.vo-org-page:visible .vo-org-tab:has-text("Agents")'); await page.waitForSelector('text=Your changes to Research Lab are not saved yet.');
         await openCompany(page, { tab: 'branches', branch: 'PRESS', part: 'edit' }); assert.notEqual(await page.inputValue('#vo-bp-name'), 'Test Lab'); await page.evaluate(() => VOOrg.close());
         // meanwhile somebody else moves: the choice made here stays, theirs too
-        await page.evaluate(() => officeBranches.move('gamma', 'PRESS')); await page.click('.vo-bc[data-branch-id=LAB] [aria-label="Edit branch"]'); await page.waitForSelector('.vo-bp .vo-bw-row');
+        await page.evaluate(() => officeBranches.move('gamma', 'PRESS')); await page.click('.vo-bc[data-branch-id=LAB] [aria-label="Edit team"]'); await page.waitForSelector('.vo-bp .vo-bw-row');
         assert.equal(await page.inputValue('#vo-bp-name'), 'Test Lab'); assert.equal(await row('Alpha').locator('.vo-bw-place').textContent(), 'Moves from Headquarters'); assert.equal(await row('Gamma').locator('.vo-bw-place').textContent(), 'Print and Publishing');
         await page.click('.vo-bp .vo-btn--primary'); await page.waitForFunction(() => document.querySelector('.vo-bp .vo-btn--primary').disabled);
         assert.deepEqual(await people(), { alpha: 'LAB', beta: 'LAB', gamma: 'PRESS' }); assert.equal(await page.evaluate(() => officeBranches.list().find(b => b.id === 'LAB').name), 'Test Lab'); assert.ok(await page.isVisible('.vo-org-window'), 'the page stays open');
         await row('Beta').click(); assert.equal(await page.textContent('.vo-bp .vo-bw-sum'), '1 leaves'); await page.fill('#vo-bp-name', 'print and publishing');
-        await page.focus('#vo-bp-name'); await page.keyboard.press('Enter'); await page.waitForSelector('.vo-bp .vo-bw-wrong:has-text("There is a branch with this name already.")');
+        await page.focus('#vo-bp-name'); await page.keyboard.press('Enter'); await page.waitForSelector('.vo-bp .vo-bw-wrong:has-text("There is a team with this name already.")');
         await page.click('.vo-bp button:has-text("Discard")'); assert.equal(await page.inputValue('#vo-bp-name'), 'Test Lab');
         // back as it was, for what follows
         await page.evaluate(() => { officeBranches.move('alpha', 'HQ'); const b = officeBranches.list().find(x => x.id === 'LAB'); officeBranches.save('LAB', { name: 'Research Lab', emoji: b.emoji, color: officeBranches.colorOf(b), people: ['beta', 'gamma'] }); VOOrg.close(); });
-        await page.click('#vo-bc-company button:has-text("Open Company")'); await page.waitForSelector('.vo-org-window:visible .vo-org-tabs [aria-selected=true]:has-text("Branches")'); await page.evaluate(() => VOOrg.close());
-        await page.click('#vo-bc-company [aria-label="Company settings"]'); await page.waitForSelector('.vo-org-settings .vo-org-teams li'); await page.evaluate(() => toggleMainMenu());
+        await page.click('#vo-bc-company button:has-text("Open Teams")'); await page.waitForSelector('.vo-org-window:visible .vo-org-tabs [aria-selected=true]:has-text("Teams")'); await page.evaluate(() => VOOrg.close());
+        await page.click('#vo-bc-company [aria-label="Teams settings"]'); await page.waitForSelector('.vo-org-settings .vo-org-teams li'); await page.evaluate(() => toggleMainMenu());
         pass('a branch: the pencil in the dashboard opens its Edit page; unsaved changes wait, others\' moves stay, only Save changes the office; the way to the company and its settings');
     }
 
@@ -187,13 +201,13 @@ try {
     // ---------------------------------------------------------------- settings, card, studio
     await page.evaluate(() => { VOOrg.close(); VOUI.openSettings('organization'); }); await page.waitForSelector('.vo-org-settings .vo-org-invites li');
     await page.click('.vo-org-invites label:has-text("Echo")'); await page.click('.vo-org-settings button:has-text("Invite 1 agent")'); await page.click('.vo-dialog button:has-text("Invite")'); await page.waitForSelector('.vo-org-invites li:has-text("Echo") .vo-org-chip:has-text("Invited")');
-    await page.click('.vo-org-settings label:has-text("Pause everybody")'); await page.waitForFunction(() => VOOrg.client('office').state.settings.company.paused); assert.equal(o.settings.company.paused, true); await page.click('.vo-org-settings label:has-text("Pause everybody")'); await page.waitForFunction(() => !VOOrg.client('office').state.settings.company.paused);
+    await page.click('.vo-org-settings label:has-text("Pause everyone")'); await page.waitForFunction(() => VOOrg.client('office').state.settings.company.paused); assert.equal(o.settings.company.paused, true); await page.click('.vo-org-settings label:has-text("Pause everyone")'); await page.waitForFunction(() => !VOOrg.client('office').state.settings.company.paused);
     await page.click('.vo-org-card:has-text("Notes that need a look") button:has-text("Send it again")'); await page.waitForFunction(() => ![...document.querySelectorAll('.vo-org-card')].some(n => /Notes that need a look/.test(n.textContent) && n.getClientRects().length)); assert.equal(o.deliveries[0].state, 'queued');
     const teams = () => page.$$eval('.vo-org-teams li', l => l.map(n => n.querySelector('strong').textContent)), before = await teams();
     assert.deepEqual(before, await page.evaluate(() => officeBranches.list().map(b => b.name))); assert.ok(before.length);
     await page.click('.vo-org-teams li >> nth=0 >> button:has-text("Delete")'); await page.click('.vo-dialog button:has-text("Cancel")'); assert.deepEqual(await teams(), before, 'asked first');
-    await page.click('.vo-org-teams li >> nth=0 >> button:has-text("Delete")'); await page.click('.vo-dialog button:has-text("Delete branch")'); await page.waitForFunction(n => document.querySelectorAll('.vo-org-teams li').length === n, before.length - 1); assert.deepEqual(await teams(), before.slice(1));
-    await page.click('.vo-org-settings button:has-text("Add branch")'); await page.waitForSelector('#vo-branch-window .vo-bw-foot'); await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.getElementById('vo-branch-window'));
+    await page.click('.vo-org-teams li >> nth=0 >> button:has-text("Delete")'); await page.click('.vo-dialog button:has-text("Delete team")'); await page.waitForFunction(n => document.querySelectorAll('.vo-org-teams li').length === n, before.length - 1); assert.deepEqual(await teams(), before.slice(1));
+    await page.click('.vo-org-settings button:has-text("Add team")'); await page.waitForSelector('#vo-branch-window .vo-bw-foot'); await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.getElementById('vo-branch-window'));
     await page.evaluate(() => toggleMainMenu());
     await page.evaluate(() => _openAgentMenu(agents.find(a => a.name === 'Beta'))); await page.waitForSelector('#vo-agent-menu .vo-org-cardline:has-text("Leads Research Lab"):has-text("Ready")');
     o.members.get('beta').paused = true; await page.evaluate(() => VOOrg.client('office').load()); await page.waitForSelector('#vo-agent-menu .vo-org-cardline:has-text("Paused")');
@@ -211,7 +225,7 @@ try {
     for (let i = 0; i < 2; i += 1) { await page.click('button:has-text("Next step")'); await page.waitForFunction(() => !document.querySelector('.vo-org-notice-row [aria-busy]')); }
     await page.waitForSelector('button:has-text("Start over"):visible');
     assert.equal(JSON.stringify([o.seq, o.log.length]), real, 'the real company heard nothing of it');
-    await page.click('[aria-label="Remove the practice company"]'); await page.waitForFunction(() => VOOrg.kind === 'office'); await page.waitForSelector('.vo-org-branch:has-text("Headquarters")'); assert.equal(office.practice, null);
+    await page.click('[aria-label="Remove the practice teams"]'); await page.waitForFunction(() => VOOrg.kind === 'office'); await page.waitForSelector('.vo-org-branch:has-text("Headquarters")'); assert.equal(office.practice, null);
     pass('practice: clearly marked, step by step, waits for an answer, removed with one click, never touches the real company');
 
     // ---------------------------------------------------------------- no passcode: said where answers are given and in Settings
