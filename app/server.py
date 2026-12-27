@@ -75,7 +75,7 @@ except Exception:
     yaml = None
 
 GATEWAY_PROTOCOL_VERSION = 4
-VO_VERSION = "0.23.4"
+VO_VERSION = "0.23.5"
 
 
 def _pl_layer_chat(agent):

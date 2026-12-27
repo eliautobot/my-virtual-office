@@ -33,14 +33,14 @@ _LS_ACTIVATE_URL = "https://api.lemonsqueezy.com/v1/licenses/activate"
 _LS_VALIDATE_URL = "https://api.lemonsqueezy.com/v1/licenses/validate"
 _LS_DEACTIVATE_URL = "https://api.lemonsqueezy.com/v1/licenses/deactivate"
 
-# Hard-coded product verification — set after Lemon Squeezy approval
-# These prevent license keys from other LS products being used here
-_EXPECTED_STORE_ID = None   # e.g. 12345 — set when known
-_EXPECTED_PRODUCT_IDS = []  # e.g. [67890, 67891] — set when known
+# The store and the products whose keys unlock My Virtual Office. Lemon Squeezy confirms any key it ever sold, for any
+# product of any store, so the answer is only good when it names one of these.
+_EXPECTED_STORE_ID = 321733
+_EXPECTED_PRODUCT_IDS = (923145, 917289, 917304)  # the current product, then the two early ones
 
 TIERS = {
-    "EARLY": {"name": "Early Bird", "price": "$9.99", "features": "all"},
-    "FULL":  {"name": "Full License", "price": "$35.99", "features": "all"},
+    "EARLY": {"name": "Early Bird", "price": "$19.99", "features": "all"},
+    "FULL":  {"name": "Full License", "price": "$40.00", "features": "all"},
 }
 
 DEMO_LIMITS = {
@@ -111,20 +111,11 @@ def _verify_product(meta):
 
     Returns error string if verification fails, None if OK.
     """
-    if not _EXPECTED_STORE_ID and not _EXPECTED_PRODUCT_IDS:
-        # Product IDs not configured yet — skip verification
+    store_id = str(meta.get("store_id") or "")
+    product_id = str(meta.get("product_id") or "")
+    if store_id == str(_EXPECTED_STORE_ID) and product_id in {str(p) for p in _EXPECTED_PRODUCT_IDS}:
         return None
-
-    store_id = meta.get("store_id")
-    product_id = meta.get("product_id")
-
-    if _EXPECTED_STORE_ID and store_id != _EXPECTED_STORE_ID:
-        return "License key does not belong to this product"
-
-    if _EXPECTED_PRODUCT_IDS and product_id not in _EXPECTED_PRODUCT_IDS:
-        return "License key does not belong to this product"
-
-    return None
+    return "License key does not belong to this product"
 
 
 def _is_internal():
@@ -225,9 +216,13 @@ def activate_license(key):
                 "error": response.get("error", "Activation failed")}
 
     # Verify this key belongs to our product
-    meta = response.get("meta", {})
+    meta = response.get("meta") or {}
     product_error = _verify_product(meta)
     if product_error:
+        # Give the activation back, so the key stays whole for the product it was bought for
+        wrong_instance = (response.get("instance") or {}).get("id")
+        if wrong_instance:
+            _call_lemonsqueezy(_LS_DEACTIVATE_URL, {"license_key": key, "instance_id": wrong_instance})
         return {"ok": False, "tier": None, "tierName": None, "error": product_error}
 
     # Extract instance ID
