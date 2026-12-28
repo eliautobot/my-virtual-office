@@ -53,7 +53,6 @@ def load_server(tmpdir):
     os.environ["VO_CLAUDE_CODE_HOME"] = str(claude_home)
     os.environ["CLAUDE_CONFIG_DIR"] = str(claude_home)
     os.environ["VO_CLAUDE_CODE_INCLUDE_NATIVE_AGENTS"] = "0"
-    os.environ["_VO_INT"] = "1"
 
     install_websockets_stub()
     spec = importlib.util.spec_from_file_location("vo_server_chat_sessions_test", SERVER_PATH)

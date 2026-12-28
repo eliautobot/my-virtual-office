@@ -21,9 +21,9 @@ class LicenseProductTests(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.file = Path(self.dir.name) / "license.json"
         self.calls = []
-        for p in (mock.patch.object(vo_license, "_LICENSE_FILE", str(self.file)), mock.patch.object(vo_license, "_is_internal", lambda: False)):
-            p.start()
-            self.addCleanup(p.stop)
+        p = mock.patch.object(vo_license, "_LICENSE_FILE", str(self.file))
+        p.start()
+        self.addCleanup(p.stop)
         self.addCleanup(self.dir.cleanup)
 
     def activate(self, reply):

@@ -118,11 +118,6 @@ def _verify_product(meta):
     return "License key does not belong to this product"
 
 
-def _is_internal():
-    """Check build variant."""
-    return os.environ.get("_VO_INT", "").strip() == "1"
-
-
 def get_license_status():
     """Get current license status.
 
@@ -136,16 +131,6 @@ def get_license_status():
             "activatedAt": str|None
         }
     """
-    if _is_internal():
-        return {
-            "licensed": True,
-            "tier": "DEV",
-            "tierName": "Developer Mode",
-            "demo": False,
-            "limits": None,
-            "activatedAt": None,
-        }
-
     # Check saved activation receipt
     try:
         with open(_LICENSE_FILE, "r") as f:
