@@ -18,7 +18,10 @@ and Antigravity) and shows what each agent is really doing, live: the command it
 it reads, the file it edits, the approval it waits for. Click an agent to chat with it, open its
 PC, or change its settings.
 
-**New in [0.23.6](docs/RELEASE-NOTES-0.23.6.md):** Minor fixes and maintenance.
+**New in [0.24.0](docs/RELEASE-NOTES-0.24.0.md):** See the file each agent is working on, live, over its desk and in
+its PC. Open files of almost any kind there, and edit texts, whatever provider the agent runs on.
+
+**In [0.23.6](docs/RELEASE-NOTES-0.23.6.md):** Minor fixes and maintenance.
 
 **In [0.23.5](docs/RELEASE-NOTES-0.23.5.md):** Only keys bought for My Virtual Office unlock the full version,
 and the setup wizard says correctly what the free version includes.
@@ -167,12 +170,12 @@ exactly the source you checked out (for example before its image is published), 
 point Compose at it:
 
 ```bash
-docker build -t my-virtual-office:0.23.6 ./app
-VO_IMAGE=my-virtual-office:0.23.6 docker compose up -d virtual-office
+docker build -t my-virtual-office:0.24.0 ./app
+VO_IMAGE=my-virtual-office:0.24.0 docker compose up -d virtual-office
 ```
 
 Check which version is running at `http://localhost:8090/health` (it answers
-`{"ok": true, "status": "running", "version": "0.23.6"}`).
+`{"ok": true, "status": "running", "version": "0.24.0"}`).
 
 The image includes Node.js 24 and the provider layer dependencies. The compose file uses
 Docker's bridge network, so the office reaches OpenClaw on your computer at
@@ -232,7 +235,7 @@ approval" and the `openclaw devices approve <id>` command to run on the OpenClaw
 ### Images and platforms
 
 - `ghcr.io/eliautobot/my-virtual-office:latest`
-- `ghcr.io/eliautobot/my-virtual-office:<version>` for release tags, such as `0.23.6`
+- `ghcr.io/eliautobot/my-virtual-office:<version>` for release tags, such as `0.24.0`
 - `ghcr.io/eliautobot/my-virtual-office:<commit-sha-prefix>` for exact pins
 
 Images are published for `linux/amd64` and `linux/arm64`, so the office itself runs on x86_64
@@ -567,20 +570,25 @@ changing the model in the agent's settings (Agent Studio) replaces the one picke
 ### 🖥️ Agent PC
 - One persistent Agent PC per agent, opened from its launcher, its desk monitor or a Preview
   Bubble.
-- Browse each provider's real workspace and administrator-approved folders without copying them:
-  Recent files, Sources, Outputs, folder trees and saved snapshots, all read-only.
-- Open tabs and navigation are kept across reloads and restarts. Connect Linux paths, Windows
-  folders mounted into Docker, or remote Windows, Linux and macOS computers through the
-  authenticated read-only connector.
+- **Live** follows the agent from file to file while it works. Recent files, Sources, Outputs, its
+  folders and saved snapshots are there too.
+- Files open through the agent's own provider, inside and outside its workspace, with nothing to
+  install. The office itself shows Word, Excel, PowerPoint, OpenDocument, RTF, e-mails, archives and
+  notebooks. Anything else can be downloaded.
+- Edit texts, with Save and Undo. A file the agent changed in the meantime is never overwritten
+  without asking. [What each provider allows](docs/RELEASE-NOTES-0.24.0.md#what-each-provider-allows).
+- Open tabs and navigation are kept across reloads and restarts. Folders no provider reaches can be
+  connected: Linux paths, Windows folders mounted into Docker, or remote Windows, Linux and macOS
+  computers through the authenticated read-only connector.
 - Details: [Agent PC Architecture](docs/AGENT-PC-ARCHITECTURE.md).
 
 ### 🫧 Preview Bubbles
-- Live previews above an agent's desk of the files, web pages and browser it is working on:
-  images, Markdown, HTML, code, PDF, audio and video.
+- The file an agent is working on, live above its desk, with no chat open: documents, images,
+  Markdown, HTML, code, PDF, audio and video. Web pages and the browser too.
 - Bubbles avoid each other, can be resized, zoomed (50 to 200 percent), hidden and restored, and
-  are kept across reloads. Turn them on in **Settings > General > Preview bubbles**.
-- Files are limited to the agent's declared folders; hidden files, credential files and private
-  keys are never shown. Browser previews need the Agent Browser (a licensed feature).
+  are kept across reloads. Turn the live ones off in **Settings > General > Preview bubbles**.
+- Only files of the agent's own work and folders are shown; credential files and private keys
+  never are. Browser previews need the Agent Browser (a licensed feature).
 
 ### 📋 Projects
 - A Projects board (key `P`) with columns, tasks, comments and templates, plus an agent workflow
@@ -819,8 +827,9 @@ work. It is built for your own machine, your LAN, or a private network.
   private suffixes such as `.local`, `.lan`, `.home.arpa`, `.internal` and `.ts.net`. Any other
   host name (for example a public domain behind a reverse proxy) must be listed in
   `VO_ALLOWED_HOSTS`, or the office must have a passcode. This blocks DNS-rebinding attacks.
-- **Safe files.** Only the app's own files are served; previews and Agent PC stay inside the
-  declared agent folders and never show credential files.
+- **Safe files.** Only the app's own files are served; previews and Agent PC show only the
+  agents' folders and the files of their work, and never credential files. The agents' API token
+  cannot edit files there. Without a passcode, everyone who can open the office can.
 - **No Gateway token in the browser.** OpenClaw traffic goes through the office server.
 - **No framing by other sites.** Every page is sent with `X-Frame-Options: SAMEORIGIN` and
   `Content-Security-Policy: frame-ancestors 'self'`, so another site cannot load the office in a
@@ -1033,8 +1042,8 @@ Or build the source you checked out:
 
 ```bash
 git pull
-docker build -t my-virtual-office:0.23.6 ./app
-VO_IMAGE=my-virtual-office:0.23.6 docker compose up -d virtual-office
+docker build -t my-virtual-office:0.24.0 ./app
+VO_IMAGE=my-virtual-office:0.24.0 docker compose up -d virtual-office
 ```
 
 `docker compose up -d virtual-office` recreates only the office container. The `vo-data` volume,
@@ -1052,6 +1061,7 @@ Checking out an older git tag alone does not change the running image. If the ol
 trouble with data written by the newer one, restore the backup into the volume (stop the
 container first, then extract `vo-data-backup.tgz` into it the same way).
 
+See [0.24.0](docs/RELEASE-NOTES-0.24.0.md) for the Agent PC's live view and editor.
 See [0.23.6](docs/RELEASE-NOTES-0.23.6.md) for minor fixes.
 See [0.23.5](docs/RELEASE-NOTES-0.23.5.md) for the license key check.
 See [0.23.4](docs/RELEASE-NOTES-0.23.4.md) for Host-Caster 0.1.30 in the office.
@@ -1126,7 +1136,7 @@ are missing. Live tests need `VO_TEST_URL` pointing at a disposable office.
 
 ## Documentation
 
-- [Release notes 0.23.6](docs/RELEASE-NOTES-0.23.6.md), [0.23.5](docs/RELEASE-NOTES-0.23.5.md), [0.23.4](docs/RELEASE-NOTES-0.23.4.md), [0.23.3](docs/RELEASE-NOTES-0.23.3.md), [0.23.2](docs/RELEASE-NOTES-0.23.2.md), [0.23.1](docs/RELEASE-NOTES-0.23.1.md), [0.23.0](docs/RELEASE-NOTES-0.23.0.md), [0.22.0](docs/RELEASE-NOTES-0.22.0.md), [0.21.3](docs/RELEASE-NOTES-0.21.3.md), [0.21.2](docs/RELEASE-NOTES-0.21.2.md), [0.21.1](docs/RELEASE-NOTES-0.21.1.md), [0.21.0](docs/RELEASE-NOTES-0.21.0.md), [0.20.0](docs/RELEASE-NOTES-0.20.0.md), [0.19.0](docs/RELEASE-NOTES-0.19.0.md), [0.18.0](docs/RELEASE-NOTES-0.18.0.md), [0.17.1](docs/RELEASE-NOTES-0.17.1.md), [0.17.0](docs/RELEASE-NOTES-0.17.0.md), [0.16.1](docs/RELEASE-NOTES-0.16.1.md), [0.16.0](docs/RELEASE-NOTES-0.16.0.md), [0.15.1](docs/RELEASE-NOTES-0.15.1.md), [0.15.0](docs/RELEASE-NOTES-0.15.0.md), [0.14.0](docs/RELEASE-NOTES-0.14.0.md), [0.13.1](docs/RELEASE-NOTES-0.13.1.md), [0.13.0](docs/RELEASE-NOTES-0.13.0.md), [0.12.0](docs/RELEASE-NOTES-0.12.0.md) (start here coming from 0.7.x), [0.11.0](docs/RELEASE-NOTES-0.11.0.md), [0.10.1](docs/RELEASE-NOTES-0.10.1.md), [0.10.0](docs/RELEASE-NOTES-0.10.0.md), [0.9.0](docs/RELEASE-NOTES-0.9.0.md),
+- [Release notes 0.24.0](docs/RELEASE-NOTES-0.24.0.md), [0.23.6](docs/RELEASE-NOTES-0.23.6.md), [0.23.5](docs/RELEASE-NOTES-0.23.5.md), [0.23.4](docs/RELEASE-NOTES-0.23.4.md), [0.23.3](docs/RELEASE-NOTES-0.23.3.md), [0.23.2](docs/RELEASE-NOTES-0.23.2.md), [0.23.1](docs/RELEASE-NOTES-0.23.1.md), [0.23.0](docs/RELEASE-NOTES-0.23.0.md), [0.22.0](docs/RELEASE-NOTES-0.22.0.md), [0.21.3](docs/RELEASE-NOTES-0.21.3.md), [0.21.2](docs/RELEASE-NOTES-0.21.2.md), [0.21.1](docs/RELEASE-NOTES-0.21.1.md), [0.21.0](docs/RELEASE-NOTES-0.21.0.md), [0.20.0](docs/RELEASE-NOTES-0.20.0.md), [0.19.0](docs/RELEASE-NOTES-0.19.0.md), [0.18.0](docs/RELEASE-NOTES-0.18.0.md), [0.17.1](docs/RELEASE-NOTES-0.17.1.md), [0.17.0](docs/RELEASE-NOTES-0.17.0.md), [0.16.1](docs/RELEASE-NOTES-0.16.1.md), [0.16.0](docs/RELEASE-NOTES-0.16.0.md), [0.15.1](docs/RELEASE-NOTES-0.15.1.md), [0.15.0](docs/RELEASE-NOTES-0.15.0.md), [0.14.0](docs/RELEASE-NOTES-0.14.0.md), [0.13.1](docs/RELEASE-NOTES-0.13.1.md), [0.13.0](docs/RELEASE-NOTES-0.13.0.md), [0.12.0](docs/RELEASE-NOTES-0.12.0.md) (start here coming from 0.7.x), [0.11.0](docs/RELEASE-NOTES-0.11.0.md), [0.10.1](docs/RELEASE-NOTES-0.10.1.md), [0.10.0](docs/RELEASE-NOTES-0.10.0.md), [0.9.0](docs/RELEASE-NOTES-0.9.0.md),
   [0.8.0](docs/RELEASE-NOTES-0.8.0.md),
   [0.7.4](docs/RELEASE-NOTES-0.7.4.md),
   [0.7.3](docs/RELEASE-NOTES-0.7.3.md), [0.7.2](docs/RELEASE-NOTES-0.7.2.md)

@@ -3,6 +3,7 @@
 import { BUILTIN_MANIFESTS } from '../manifest.js';
 import { blocksOf, checkAccount, fail, initialize, loadRuntime, modelsOf, signature, workspace } from './runtime.js';
 import { Turn } from './turn.js';
+import { CHAT_ONLY, LocalSource, pcFiles } from '../pc-files.js';
 
 const kind = 'claude-code';
 const manifest = BUILTIN_MANIFESTS.find(m => m.id === kind);
@@ -100,6 +101,14 @@ export function createClaudeAdapter({ root = process.env.VO_PROVIDER_DATA, runti
       const l = await link(p);
       return { version: l.status.version, access: l.work.access, folder: l.work.privateFolder ? null : l.work.cwd,
         tools: l.work.tools, models: l.models.models, active: l.runs.size };
+    },
+    /** The files its agent works on, for the office's Agent PC (../pc-files.js, ./pc-files.js): { op, params, sessionKey }. */
+    async pcFiles(p) {
+      const { work } = await link(p);
+      // (it works right here, in its own folders only: its project, and what was sent to it in a chat)
+      const source = new LocalSource({ label: 'Claude Code', root: work.cwd, folders: work.inbox ? [work.inbox] : [], only: true, write: work.access === 'edit' });
+      if (work.access !== 'edit') source.locked = CHAT_ONLY;
+      return pcFiles().call(p.connectionId, source, String(p.op || ''), p.params || {});
     },
     async run(p) {
       const l = await link(p);

@@ -325,6 +325,33 @@ export class AgentProviders {
     if (change) this.audit?.log('provider.computer', { actor, detail: { id: c.id, kind: c.kind, agent: a.id, op } });
     return out;
   }
+  // ---------------------------------------------------------------- the files its agents work on (docs/AGENT-PC-ARCHITECTURE.md)
+  /** What the office's Agent PC can do with the files an agent works on: { kind, label, connection, open, save, list, touched },
+   *  or null: an agent whose provider shares none, or is switched off. */
+  pcFilesOf(P, a) {
+    if (!a || !isProviderKey(a.key) || !a.enabled) return null;
+    const c = this.connections.get(a.connectionId), m = this.manifestOf(c);
+    if (!c || !c.enabled || !this.isLive(c) || !m.pcFiles?.open || this.connections.level(P, c) !== 'manage') return null;
+    return { open: false, save: false, list: false, touched: false, ...m.pcFiles, kind: c.kind, label: m.label, connection: c.id, ...(this.params(c).config.access === 'chat' ? { save: false } : {}) };
+  }
+  /** One call about them (./providers/pc-files.js): stat, open, list, save, touched. A save is recorded in the audit log: on which
+   *  connection, never which file or what it holds. */
+  async pcFiles(P, a, op, params = {}, sessionKey = '', actor = null) {
+    const can = this.pcFilesOf(P, a);
+    if (!can) throw new ProviderError(404, 'no_files', 'This agent\'s provider does not share files with the office.');
+    if (!['stat', 'open', 'list', 'save', 'touched'].includes(op)) throw new ProviderError(400, 'bad_request', 'Which call?');
+    if (op !== 'stat' && !can[op]) throw new ProviderError(op === 'save' ? 403 : 400, op === 'save' ? 'read_only' : 'unsupported', op === 'save' ? `Files of this ${can.label} connection are not changed from here.` : `${can.label} does not offer this.`);
+    const c = this.connections.get(can.connection);
+    let out;
+    try { out = await this.call(c.kind, 'pcFiles', this.params(c, { op, params, agentKey: a.nativeId, sessionKey: String(sessionKey || '') }), { timeoutMs: op === 'open' || op === 'save' ? 330000 : 45000 }); }
+    catch (e) {
+      const code = String(e.code || 'provider_error');
+      throw new ProviderError({ not_found: 404, forbidden: 403, protected: 403, read_only: 403, outside: 403, conflict: 409, changed: 409, busy: 409, too_large: 413, unsupported: 415, is_folder: 400, bad_request: 400, timeout: 504 }[code]
+        ?? (['not_connected', 'offline', 'unreachable', 'unavailable', 'host_down', 'pairing', 'UNAVAILABLE'].includes(code) ? 503 : 502), code, e.message || `${can.label} did not answer`);
+    }
+    if (op === 'save') this.audit?.log('provider.file-saved', { actor, detail: { id: c.id, kind: c.kind } });
+    return { ...out, provider: can.label };
+  }
   // ---------------------------------------------------------------- the office server's own OpenClaw calls (My Virtual Office)
   /** The OpenClaw connection the office server's features use: the one named, else the first switched on. */
   officeConnection(id = null) {

@@ -60,7 +60,10 @@ import office_org
 import office_org.delivery as office_org_delivery
 import office_org.routes as office_org_routes
 import office_org.turns as office_org_turns
-from agent_pc import AgentPCError, AgentPCStore
+from agent_pc import COMPUTER as AGENT_PC_COMPUTER, AgentPCError, AgentPCStore
+from agent_pc_files import AgentFiles
+from agent_pc_live import LiveFiles
+import agent_pc_steps
 from layout_library import LayoutLibrary, LayoutValidationError
 from openclaw_device import OpenClawDevice, pairing_status
 from openclaw_gateway_client import GatewayClientError, scope_problem
@@ -75,7 +78,7 @@ except Exception:
     yaml = None
 
 GATEWAY_PROTOCOL_VERSION = 4
-VO_VERSION = "0.23.6"
+VO_VERSION = "0.24.0"
 
 
 def _pl_layer_chat(agent):
@@ -501,6 +504,8 @@ def _normalize_preview_bubble_settings(value):
         "displayMode": display_mode if display_mode in ("consistent", "world") else "consistent",
         "size": size if size in ("large", "medium", "small") else "large",
         "contentZoom": max(50, min(200, content_zoom)),
+        # (bubbles over the desks of agents at work, with the file each is on)
+        "live": value.get("live") is not False,
     }
 
 
@@ -2852,60 +2857,70 @@ def _agent_pc_context(agent_id):
     return canonical_id, agent, _agent_preview_workspace_root(canonical_id, agent)
 
 
-_AGENT_PC_TOOL_PATH_KEYS = (
-    "path", "file_path", "filePath", "file", "filename", "output_path", "outputPath",
-    "output_file", "outputFile", "artifact_path", "artifactPath", "target_path", "targetPath",
-)
-_AGENT_PC_TOOL_URL_KEYS = ("url", "uri", "href", "target_url", "targetUrl")
-
-
-def _agent_pc_tool_activity_payload(tool_name, arguments=None, *, phase="", result=None, source="provider", run_id="", session_id=""):
-    """Normalize provider tool data into the durable Agent PC vocabulary."""
-    args = arguments if isinstance(arguments, dict) else {}
-    name = str(tool_name or "").replace("functions.", "").strip()
-    lowered = name.lower()
-    for key in _AGENT_PC_TOOL_URL_KEYS:
-        value = args.get(key)
-        if isinstance(value, str) and value.strip():
-            parsed = urllib.parse.urlparse(value.strip())
-            if parsed.scheme in {"http", "https"} and parsed.netloc:
-                return {
-                    "kind": "url", "url": value.strip(), "title": parsed.netloc,
-                    "toolName": name, "source": source, "phase": phase,
-                    "runId": run_id, "sessionId": session_id,
-                }
-    if re.search(r"(^|[._-])(browser|agent[_-]?browser|playwright|puppeteer)([._-]|$)", lowered):
-        return {
-            "kind": "browser", "title": "Live Agent Browser", "toolName": name,
-            "source": source, "phase": phase, "runId": run_id, "sessionId": session_id,
-        }
-    path = ""
-    for key in _AGENT_PC_TOOL_PATH_KEYS:
-        value = args.get(key)
-        if isinstance(value, str) and value.strip():
-            path = value.strip()
-            break
-    if not path:
-        patch_text = str(args.get("patch") or args.get("input") or args.get("value") or "")
-        match = re.search(r"^\*\*\* (?:Add|Update) File:\s*(.+)$", patch_text, re.MULTILINE)
-        if match:
-            path = match.group(1).strip()
-    if not path and str(phase).lower() in {"result", "done", "complete", "completed"}:
-        match = re.search(
-            r"(?:generated(?:\s+and\s+saved)?|saved|created|written|output)(?:\s+(?:to|at))?[:\s]+([^\n\r]+\.(?:html?|md|txt|json|ya?ml|toml|csv|js|mjs|cjs|ts|tsx|jsx|py|go|rs|java|css|svg|png|jpe?g|gif|webp|pdf|mp4|webm|mov|mp3|wav|ogg))\b",
-            str(result or ""),
-            re.I,
-        )
-        if match:
-            path = match.group(1).strip().strip("'\"`")
-    if not path:
+# ── the files of the computers the agents work on (docs/AGENT-PC-ARCHITECTURE.md) ──
+def _agent_pc_layer_id(agent_id):
+    """The provider layer's agent of an office agent, or None: one the office runs without the layer."""
+    ids = provider_layer_ids.ids()
+    agent = _find_agent_record(agent_id)
+    if ids is None or not agent:
         return None
-    return {
-        "kind": "file", "path": path,
-        "workdir": next((str(args.get(key)).strip() for key in ("workdir", "work_dir", "cwd", "directory") if args.get(key)), ""),
-        "title": os.path.basename(path.replace("\\", "/")), "toolName": name,
-        "source": source, "phase": phase, "runId": run_id, "sessionId": session_id,
-    }
+    return next((found for found in (ids.layer_id(agent.get(key)) for key in ("id", "statusKey")) if found is not None), None)
+
+
+def _agent_runs_here(agent_id):
+    """Whether the office itself runs the agent's program, on this very computer (Claude Code from the office's own
+    settings, a provider extension's program): its files are the ones seen here."""
+    agent = _find_agent_record(agent_id)
+    if not agent or agent.get("providerTransport") in ("serve", "layer", "api") or _agent_pc_layer_id(agent_id) is not None:
+        return False
+    manifest = _get_provider_registry().manifest(agent.get("providerKind") or "openclaw")
+    transports = ((getattr(manifest, "connection_schema", None) or {}).get("transports") or []) if manifest else []
+    return bool(transports) and all(item.get("executionBoundary") == "server-runtime" for item in transports)
+
+
+def _agent_pc_places(path):
+    """Where this server may see a path the way an agent's computer names it: itself, and through the folders the office
+    was given (OpenClaw's own folder, the approved folder mappings)."""
+    places = [place for place in _map_agent_preview_absolute_path(path) if place]
+    for mapping in AGENT_PC_STORE.path_mappings:
+        base, host = mapping.get("containerPath"), mapping.get("hostPath")
+        mapped = map_host_path_to_container(path, host_root=host, container_root=base) if base and host else None
+        if mapped and mapped not in places:
+            places.append(mapped)
+    return places
+
+
+def _agent_pc_may_edit(agent_id, relative):
+    """Why a file in Agent Home is not changed from the office ('' when it is): its connection is for chat only, or its
+    provider manages that file itself."""
+    can = AGENT_PC_FILES.can(agent_id)
+    if can and not can.get("save"):
+        return "This connection has Chat only access: its files are not changed from here."
+    agent = _find_agent_record(agent_id) or {}
+    resource = _resource_descriptor(agent, relative, include_hidden=True)
+    if resource and not resource.get("writable"):
+        return "This file is managed by its provider."
+    return ""
+
+
+AGENT_PC_FILES = AgentFiles(layer=lambda: PROVIDER_LAYER, layer_id=_agent_pc_layer_id, places=_agent_pc_places, private=(STATUS_DIR,), runs_here=_agent_runs_here)
+AGENT_PC_STORE.files, AGENT_PC_STORE.may_edit = AGENT_PC_FILES, _agent_pc_may_edit
+
+
+def _agent_pc_live_agent(event):
+    """The office agent of a provider layer event ('' when it is none of the office's)."""
+    life = provider_layer_life.life()
+    found = life._resolve(event) if life is not None else None
+    return found[0] if found else ""
+
+
+def _agent_pc_touched(agent_id, session):
+    if not session or not (AGENT_PC_FILES.can(agent_id) or {}).get("touched"):
+        return None
+    return AGENT_PC_FILES.call(agent_id, "touched", session=session).get("files") or []
+
+
+AGENT_PC_LIVE = LiveFiles(resolve=_agent_pc_live_agent, record=lambda agent_id, payload: _record_agent_pc_activity(agent_id, payload), touched=_agent_pc_touched)
 
 
 def _record_agent_pc_activity(agent_id, payload):
@@ -2917,7 +2932,7 @@ def _record_agent_pc_activity(agent_id, payload):
     except AgentPCError as exc:
         # Tool activity outside connected roots is still indexed by record_activity;
         # unknown/deleted agents and invalid resources should not disrupt runtimes.
-        if exc.code not in {"agent_not_found", "invalid_kind", "invalid_url", "path_required", "sensitive_path"}:
+        if exc.code not in {"agent_not_found", "invalid_kind", "invalid_url", "path_required", "sensitive_path", "root_offline"}:
             print(f"[AGENT PC] Activity ignored for {agent_id}: {exc.code}: {exc.message}")
     except Exception as exc:
         print(f"[AGENT PC] Activity observer failed for {agent_id}: {exc}")
@@ -2925,18 +2940,23 @@ def _record_agent_pc_activity(agent_id, payload):
 
 
 def _observe_provider_tool_activity(agent_id, event):
+    """A step of an agent the office runs without the provider layer (the layer's own steps come over its bus)."""
     if not isinstance(event, dict):
         return
-    payload = _agent_pc_tool_activity_payload(
-        event.get("toolName") or event.get("tool") or event.get("name") or "",
-        event.get("arguments") or event.get("args") or {},
-        phase=event.get("phase") or event.get("status") or "",
-        result=event.get("result"),
-        source=event.get("source") or event.get("provider") or "provider-observer",
-        run_id=event.get("runId") or event.get("run_id") or "",
-        session_id=event.get("sessionId") or event.get("sessionKey") or "",
-    )
-    _record_agent_pc_activity(agent_id, payload)
+    agent = _find_agent_record(agent_id)
+    if not agent or _agent_pc_layer_id(agent_id) is not None:
+        return
+    key = str(agent.get("statusKey") or agent.get("id") or agent_id)
+    name = str(event.get("toolName") or event.get("tool") or event.get("name") or "").replace("functions.", "").strip()
+    arguments = event.get("arguments") or event.get("args") or {}
+    run_id = str(event.get("runId") or event.get("run_id") or "")
+    session_id = str(event.get("sessionId") or event.get("sessionKey") or "")
+    phase = str(event.get("phase") or event.get("status") or "")
+    url = "" if agent_pc_steps.is_browser(name) else agent_pc_steps.step_url(name, arguments)
+    if url:
+        _record_agent_pc_activity(key, {"kind": "url", "url": url, "operation": "source", "toolName": name, "source": "live", "runId": run_id, "sessionId": session_id})
+    AGENT_PC_LIVE.step(key, name=name, arguments=arguments, phase=phase, run_id=run_id, session_id=session_id,
+                       ok=phase.lower() not in ("error", "failed", "aborted", "cancelled", "canceled"))
 
 
 gateway_presence.set_activity_observer(_observe_provider_tool_activity)
@@ -3025,8 +3045,29 @@ def _resolve_agent_preview_file(agent_id, raw_path, workdir=""):
     return None, None, _agent_preview_error("file_not_found", "Preview file was not found in the agent workspace.", 404)
 
 
+def _open_agent_preview_file(agent_id, raw_path, workdir="", title=""):
+    """A file to show, wherever the agent works on it: its workspace as before, else its own computer, through its provider
+    (what the workspace alone would refuse: a file outside it, a kind of file only the office's reader shows)."""
+    full, descriptor, error = _resolve_agent_preview_file(agent_id, raw_path, workdir)
+    if not error or error["error"]["code"] in ("agent_not_found", "invalid_path", "sensitive_path"):
+        return full, descriptor, error
+    try:
+        canonical_id, _agent, home_path = _agent_pc_context(agent_id)
+        done = AGENT_PC_STORE.record_activity(canonical_id, {
+            "kind": "file", "path": raw_path, "workdir": workdir, "title": title, "operation": "source", "op": "read",
+            "toolName": "explicit_preview", "source": "office-api", "verify": True}, home_path=home_path)
+        if not done.get("exists"):
+            return None, None, error
+        full, descriptor = AGENT_PC_STORE.resolve_file(canonical_id, done["rootId"], done["path"], home_path=home_path)
+        return full, descriptor, None
+    except AgentPCError as exc:
+        if exc.code in ("root_offline", "path_required"):
+            return None, None, error
+        return None, None, _agent_preview_error(exc.code, exc.message, exc.status)
+
+
 def get_agent_preview_descriptor(agent_id, raw_path, workdir=""):
-    _full, descriptor, error = _resolve_agent_preview_file(agent_id, raw_path, workdir)
+    _full, descriptor, error = _open_agent_preview_file(agent_id, raw_path, workdir)
     if error:
         status = error.pop("_status", 400)
         return False, error, status
@@ -3052,11 +3093,13 @@ def publish_agent_preview(payload):
     if kind == "file":
         raw_path = str(payload.get("path") or payload.get("file") or "").strip()
         workdir = str(payload.get("workdir") or payload.get("cwd") or "").strip()
-        _full, descriptor, error = _resolve_agent_preview_file(agent_id, raw_path, workdir)
+        _full, descriptor, error = _open_agent_preview_file(agent_id, raw_path, workdir, target["title"])
         if error:
             status = error.pop("_status", 400)
             return False, error, status
         target.update({"path": raw_path, "workdir": workdir, "title": target["title"] or descriptor["name"]})
+        if descriptor.get("rootId"):
+            target.update({"rootId": descriptor["rootId"], "path": descriptor["path"], "workdir": ""})
     elif kind == "url":
         raw_url = str(payload.get("url") or payload.get("target") or "").strip()
         parsed = urllib.parse.urlparse(raw_url)
@@ -3084,7 +3127,7 @@ def publish_agent_preview(payload):
         _agent_preview_records.append(record)
         del _agent_preview_records[:-AGENT_PREVIEW_RECORD_LIMIT]
     _record_agent_pc_activity(agent_id, {
-        **target,
+        **target, **({"relativePath": target["path"]} if target.get("rootId") else {}),
         "operation": str(payload.get("operation") or payload.get("category") or ""),
         "toolName": str(payload.get("toolName") or "explicit_preview"),
         "runId": str(payload.get("runId") or ""),
@@ -3094,7 +3137,7 @@ def publish_agent_preview(payload):
     return True, {"ok": True, "schemaVersion": AGENT_PREVIEW_SCHEMA_VERSION, "preview": public_record}, 201
 
 
-def list_agent_previews(after=0):
+def list_agent_previews(after=0, live=False):
     try:
         cursor = max(0, int(after or 0))
     except (TypeError, ValueError, OverflowError):
@@ -3104,7 +3147,8 @@ def list_agent_previews(after=0):
         _agent_preview_records[:] = [item for item in _agent_preview_records if now - float(item.get("createdEpoch") or 0) <= AGENT_PREVIEW_RECORD_MAX_AGE_SEC]
         rows = [{key: value for key, value in item.items() if key != "createdEpoch"} for item in _agent_preview_records if int(item.get("serial") or 0) > cursor]
         latest = _agent_preview_serial
-    return {"ok": True, "schemaVersion": AGENT_PREVIEW_SCHEMA_VERSION, "cursor": latest, "previews": rows}
+    return {"ok": True, "schemaVersion": AGENT_PREVIEW_SCHEMA_VERSION, "cursor": latest, "previews": rows,
+            **({"live": AGENT_PC_LIVE.snapshot()} if live else {})}
 
 
 def _agent_pc_api_error(exc):
@@ -3141,36 +3185,69 @@ def _agent_pc_tree(agent_id, query):
         return _agent_pc_api_error(exc)
 
 
+def _agent_pc_open(agent_id, query):
+    """(agent, root id, path, home path, full path or None, descriptor) of the file a request names: a saved copy, a row of
+    the agent's work (activityId), or a path in one of its folders."""
+    params = urllib.parse.parse_qs(query)
+    root_id = (params.get("rootId") or ["home"])[0]
+    relative = (params.get("path") or [""])[0]
+    saved_id, activity_id = (params.get("savedId") or [""])[0], (params.get("activityId") or [""])[0]
+    canonical_id, _agent, home_path = _agent_pc_context(agent_id)
+    if saved_id:
+        full, descriptor = AGENT_PC_STORE.resolve_saved(canonical_id, saved_id)
+        return canonical_id, "", descriptor["path"], home_path, full, descriptor
+    if activity_id and not (params.get("path") or [""])[0]:
+        root_id, relative = AGENT_PC_STORE.find_activity(canonical_id, activity_id, home_path=home_path)
+    full, descriptor = AGENT_PC_STORE.resolve_file(canonical_id, root_id, relative, home_path=home_path)
+    return canonical_id, root_id, relative, home_path, full, descriptor
+
+
 def _agent_pc_descriptor(agent_id, query):
     try:
-        params = urllib.parse.parse_qs(query)
-        root_id = (params.get("rootId") or ["home"])[0]
-        relative = (params.get("path") or [""])[0]
-        saved_id = (params.get("savedId") or [""])[0]
-        canonical_id, _agent, home_path = _agent_pc_context(agent_id)
-        if saved_id:
-            _full, descriptor = AGENT_PC_STORE.resolve_saved(canonical_id, saved_id)
-        else:
-            _full, descriptor = AGENT_PC_STORE.resolve_file(canonical_id, root_id, relative, home_path=home_path)
+        _agent_id, _root, _path, _home, _full, descriptor = _agent_pc_open(agent_id, query)
         return {"ok": True, "schemaVersion": descriptor.get("schemaVersion"), "preview": descriptor}, 200
     except Exception as exc:
         return _agent_pc_api_error(exc)
+
+
+def _agent_pc_save(agent_id, payload, home_path):
+    """Saves a text edited in the Agent PC. A file of Agent Home keeps its earlier version beside the ones the Agent
+    Workspace keeps (its Files list shows and restores them)."""
+    if payload.get("rootId") == "home" and home_path:
+        root = AGENT_PC_STORE._root(agent_id, "home", home_path=home_path)
+        relative = _safe_workspace_relpath(payload.get("path"))
+        full = AGENT_PC_STORE._inside_local_root(root["_localPath"], relative, touched=True) if root.get("_localPath") and relative else ""
+        if full and os.path.isfile(full) and os.path.getsize(full) <= _WORKSPACE_FILE_LIMIT:
+            backup_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+            backup = os.path.join(_resource_backup_root(agent_id), backup_id, *relative.split("/"))
+            data_owner.makedirs(os.path.dirname(backup), exist_ok=True)
+            shutil.copy2(full, backup)
+            data_owner.adopt(backup)
+            try:
+                return AGENT_PC_STORE.save_text(agent_id, payload, home_path=home_path)
+            except AgentPCError:
+                shutil.rmtree(os.path.join(_resource_backup_root(agent_id), backup_id), ignore_errors=True)
+                raise
+    return AGENT_PC_STORE.save_text(agent_id, payload, home_path=home_path)
 
 
 def _agent_pc_mutation(agent_id, action, payload):
     try:
         canonical_id, _agent, home_path = _agent_pc_context(agent_id)
         if action == "activity":
-            result = AGENT_PC_STORE.record_activity(canonical_id, payload, home_path=home_path)
+            # (a file outside the folders the office sees is looked up where the agent works: only a real one is noted)
+            result = AGENT_PC_STORE.record_activity(canonical_id, payload if payload.get("rootId") else {**payload, "verify": True}, home_path=home_path)
         elif action == "roots":
             result = AGENT_PC_STORE.connect_root(canonical_id, payload)
         elif action == "saved":
             result = AGENT_PC_STORE.save_item(canonical_id, payload, home_path=home_path)
         elif action == "state":
             result = AGENT_PC_STORE.set_ui_state(canonical_id, payload.get("state") if isinstance(payload.get("state"), dict) else payload)
+        elif action == "file":
+            result = _agent_pc_save(canonical_id, payload, home_path)
         else:
             raise AgentPCError("route_not_found", "Agent PC action was not found.", 404)
-        return result, 200 if action == "state" else 201
+        return result, 200 if action in ("state", "file") else 201
     except Exception as exc:
         return _agent_pc_api_error(exc)
 
@@ -4891,16 +4968,24 @@ def _initial_roster():
 _discovered_roster, _discovered_at = _initial_roster()
 DISCOVERY_REFRESH_SEC = 30
 _DISCOVERY_REFRESH_LOCK = threading.Lock()
+_DISCOVERY_LAST = {"began": float("-inf")}   # (monotonic) when the last finished search began
 _DISCOVERY_BACKGROUND = {"running": False}
 _DISCOVERY_BACKGROUND_LOCK = threading.Lock()
 
 
 def _run_discovery_refresh():
+    """Search again. Who waits for a search shares the next one: one that began after it was asked for has seen all that
+    its own would (at a start several parts of the office ask at once, and a slow provider made them wait in turn)."""
     global _discovered_roster, _discovered_at
+    asked = time.monotonic()
     with _DISCOVERY_REFRESH_LOCK:
+        if _DISCOVERY_LAST["began"] >= asked:
+            return
+        began = time.monotonic()
         roster = _discover_roster()
         _discovered_roster = roster
         _discovered_at = time.time()
+        _DISCOVERY_LAST["began"] = began
         _sync_provider_presence_health(roster, prune=True)
     try:
         _rebuild_agent_maps()
@@ -19185,6 +19270,80 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    _FILE_POLICY = "sandbox; default-src 'none'; img-src data: blob:; media-src data: blob:; style-src 'unsafe-inline'; font-src data:"
+
+    def _send_agent_file(self, full, descriptor, *, download=False, head=False):
+        """An agent's file as it is: whole, a part (Range), or the beginning of a long text (head). Never run, never cached."""
+        try:
+            handle = open(full, "rb")
+        except OSError:
+            return self._send_json({"ok": False, "error": {"code": "file_not_found", "message": "This file is no longer there."}}, 404)
+        with handle:
+            size = os.fstat(handle.fileno()).st_size
+            if head and size > int(descriptor.get("maxBytes") or size):
+                size = int(descriptor["maxBytes"])
+                handle.seek(size)
+                while size > 0 and (handle.read(1) or b"a")[0] & 0xC0 == 0x80:   # (never through the middle of a character)
+                    size -= 1
+                    handle.seek(size)
+            start, end, status = 0, max(0, size - 1), 200
+            range_header = str(self.headers.get("Range") or "").strip()
+            if range_header.startswith("bytes=") and size > 0:
+                match = re.fullmatch(r"bytes=(\d*)-(\d*)", range_header)
+                first, last = match.groups() if match else ("", "")
+                if first:
+                    start, end = int(first), int(last) if last else end
+                elif last:
+                    start = size - min(size, int(last))
+                if not match or start >= size or start > end:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return None
+                end, status = min(end, size - 1), 206
+            length = max(0, end - start + 1) if size else 0
+            name = re.sub(r"[\x00-\x1f\x7f]", "", str(descriptor.get("name") or "file"))
+            plain = re.sub(r'[^\x20-\x7e]|["\\\\]', "_", name)
+            self.send_response(status)
+            self.send_header("Content-Type", "application/octet-stream" if download else descriptor.get("mimeType") or "application/octet-stream")
+            self.send_header("Content-Length", str(length))
+            self.send_header("Accept-Ranges", "bytes")
+            if status == 206:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", self._FILE_POLICY)
+            self.send_header("Content-Disposition", f"{'attachment' if download else 'inline'}; filename=\"{plain}\"; filename*=UTF-8''{urllib.parse.quote(name, safe='')}")
+            self.end_headers()
+            if self.command == "HEAD":
+                return None
+            handle.seek(start)
+            while length > 0:
+                chunk = handle.read(min(64 * 1024, length))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                length -= len(chunk)
+        return None
+
+    def _agent_pc_for_people(self, agent_id, query):
+        """False (and answered) when an agent's own token asks for a file outside the folders the office shares: another
+        agent's computer is shown to people only."""
+        if not self._vo_access().as_agent:
+            return True
+        params = urllib.parse.parse_qs(query)
+        try:
+            canonical_id, _agent, home_path = _agent_pc_context(agent_id)
+            roots = {root["id"]: root for root in AGENT_PC_STORE.roots(canonical_id, home_path=home_path)}
+        except AgentPCError:
+            roots = {}
+        root = roots.get((params.get("rootId") or ["home"])[0])
+        if params.get("savedId") or (root and root["transport"] != "provider" and not params.get("activityId")):
+            return True
+        self._send_json({"ok": False, "error": {"code": "forbidden", "message": PEOPLE_ONLY_TEXT}}, 403)
+        return False
+
     def _serve_agent_preview_content(self, query):
         params = urllib.parse.parse_qs(query)
         agent_id = (params.get("agentId") or params.get("agent") or [""])[0]
@@ -19194,150 +19353,64 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
         if error:
             status = error.pop("_status", 400)
             return self._send_json(error, status)
+        return self._send_agent_file(full, descriptor)
 
-        size = int(descriptor.get("size") or 0)
-        start = 0
-        end = max(0, size - 1)
-        status = 200
-        range_header = str(self.headers.get("Range") or "").strip()
-        if range_header and range_header.startswith("bytes=") and size > 0:
-            match = re.fullmatch(r"bytes=(\d*)-(\d*)", range_header)
-            if not match:
-                self.send_response(416)
-                self.send_header("Content-Range", f"bytes */{size}")
-                self.end_headers()
-                return
-            first, last = match.groups()
-            if first:
-                start = int(first)
-                end = int(last) if last else end
-            elif last:
-                suffix = min(size, int(last))
-                start = size - suffix
-            if start >= size or start > end:
-                self.send_response(416)
-                self.send_header("Content-Range", f"bytes */{size}")
-                self.end_headers()
-                return
-            end = min(end, size - 1)
-            status = 206
-
-        length = max(0, end - start + 1) if size else 0
-        self.send_response(status)
-        self.send_header("Content-Type", descriptor.get("mimeType") or "application/octet-stream")
-        self.send_header("Content-Length", str(length))
-        self.send_header("Accept-Ranges", "bytes")
-        if status == 206:
-            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", "sandbox; default-src 'none'; img-src data: blob:; media-src data: blob:; style-src 'unsafe-inline'; font-src data:")
-        safe_name = str(descriptor.get("name") or "preview").replace('"', "")
-        self.send_header("Content-Disposition", f'inline; filename="{safe_name}"')
-        self.end_headers()
-        if not length:
-            return
-        with open(full, "rb") as handle:
-            handle.seek(start)
-            remaining = length
-            while remaining > 0:
-                chunk = handle.read(min(64 * 1024, remaining))
-                if not chunk:
-                    break
-                self.wfile.write(chunk)
-                remaining -= len(chunk)
-
-    def _serve_agent_pc_content(self, agent_id, query):
+    def _serve_agent_pc_content(self, agent_id, query, view=False):
+        params = urllib.parse.parse_qs(query)
+        download = (params.get("download") or [""])[0] == "1"
+        if not self._agent_pc_for_people(agent_id, query):
+            return None
         try:
-            params = urllib.parse.parse_qs(query)
-            root_id = (params.get("rootId") or ["home"])[0]
-            relative = (params.get("path") or [""])[0]
-            saved_id = (params.get("savedId") or [""])[0]
-            canonical_id, _agent, home_path = _agent_pc_context(agent_id)
-            if saved_id:
-                full, descriptor = AGENT_PC_STORE.resolve_saved(canonical_id, saved_id)
-            else:
-                full, descriptor = AGENT_PC_STORE.resolve_file(canonical_id, root_id, relative, home_path=home_path)
+            canonical_id, root_id, relative, home_path, full, descriptor = _agent_pc_open(agent_id, query)
+            if view:
+                copy = full if full is not None else AGENT_PC_STORE.fetch_remote(canonical_id, root_id, relative, home_path=home_path)
+                try:
+                    body = AGENT_PC_STORE.view_page(canonical_id, copy, descriptor).encode("utf-8", "replace")
+                finally:
+                    if full is None:
+                        os.remove(copy)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Content-Security-Policy", self._FILE_POLICY)
+                self.end_headers()
+                self.wfile.write(body)
+                return None
         except Exception as exc:
             result, status = _agent_pc_api_error(exc)
             return self._send_json(result, status)
-
-        if full is None:
-            try:
-                with AGENT_PC_STORE.open_remote_content(
-                    canonical_id, root_id, relative, home_path=home_path,
-                    range_header=str(self.headers.get("Range") or ""),
-                ) as response:
-                    status = int(getattr(response, "status", 200) or 200)
-                    self.send_response(status)
-                    self.send_header("Content-Type", response.headers.get("Content-Type") or descriptor.get("mimeType") or "application/octet-stream")
-                    if response.headers.get("Content-Length"):
-                        self.send_header("Content-Length", response.headers["Content-Length"])
-                    self.send_header("Accept-Ranges", "bytes")
-                    if response.headers.get("Content-Range"):
-                        self.send_header("Content-Range", response.headers["Content-Range"])
-                    self.send_header("Cache-Control", "no-store")
-                    self.send_header("X-Content-Type-Options", "nosniff")
-                    self.send_header("Content-Security-Policy", "sandbox; default-src 'none'; img-src data: blob:; media-src data: blob:; style-src 'unsafe-inline'; font-src data:")
-                    self.end_headers()
-                    while True:
-                        chunk = response.read(64 * 1024)
-                        if not chunk:
-                            break
-                        self.wfile.write(chunk)
-                return
-            except Exception as exc:
-                result, status = _agent_pc_api_error(exc)
-                return self._send_json(result, status)
-
-        size = int(descriptor.get("size") or os.path.getsize(full))
-        start, end, status = 0, max(0, size - 1), 200
-        range_header = str(self.headers.get("Range") or "").strip()
-        if range_header and range_header.startswith("bytes=") and size > 0:
-            match = re.fullmatch(r"bytes=(\d*)-(\d*)", range_header)
-            if not match:
-                self.send_response(416)
-                self.send_header("Content-Range", f"bytes */{size}")
+        if full is not None:
+            return self._send_agent_file(full, descriptor, download=download, head=(params.get("head") or [""])[0] == "1")
+        try:
+            with AGENT_PC_STORE.open_remote_content(
+                canonical_id, root_id, relative, home_path=home_path,
+                range_header=str(self.headers.get("Range") or ""),
+            ) as response:
+                status = int(getattr(response, "status", 200) or 200)
+                self.send_response(status)
+                self.send_header("Content-Type", "application/octet-stream" if download else response.headers.get("Content-Type") or descriptor.get("mimeType") or "application/octet-stream")
+                if download:
+                    self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{urllib.parse.quote(str(descriptor.get('name') or 'file'), safe='')}")
+                if response.headers.get("Content-Length"):
+                    self.send_header("Content-Length", response.headers["Content-Length"])
+                self.send_header("Accept-Ranges", "bytes")
+                if response.headers.get("Content-Range"):
+                    self.send_header("Content-Range", response.headers["Content-Range"])
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Content-Security-Policy", self._FILE_POLICY)
                 self.end_headers()
-                return
-            first, last = match.groups()
-            if first:
-                start = int(first)
-                end = int(last) if last else end
-            elif last:
-                suffix = min(size, int(last))
-                start = size - suffix
-            if start >= size or start > end:
-                self.send_response(416)
-                self.send_header("Content-Range", f"bytes */{size}")
-                self.end_headers()
-                return
-            end = min(end, size - 1)
-            status = 206
-        length = max(0, end - start + 1) if size else 0
-        self.send_response(status)
-        self.send_header("Content-Type", descriptor.get("mimeType") or "application/octet-stream")
-        self.send_header("Content-Length", str(length))
-        self.send_header("Accept-Ranges", "bytes")
-        if status == 206:
-            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", "sandbox; default-src 'none'; img-src data: blob:; media-src data: blob:; style-src 'unsafe-inline'; font-src data:")
-        safe_name = str(descriptor.get("name") or "agent-pc-file").replace('"', "")
-        self.send_header("Content-Disposition", f'inline; filename="{safe_name}"')
-        self.end_headers()
-        if not length:
-            return
-        with open(full, "rb") as handle:
-            handle.seek(start)
-            remaining = length
-            while remaining > 0:
-                chunk = handle.read(min(64 * 1024, remaining))
-                if not chunk:
-                    break
-                self.wfile.write(chunk)
-                remaining -= len(chunk)
+                while True:
+                    chunk = response.read(64 * 1024)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+            return None
+        except Exception as exc:
+            result, status = _agent_pc_api_error(exc)
+            return self._send_json(result, status)
 
     # ── access API (C1) ──────────────────────────────────────────────────
     def _vo_is_https(self):
@@ -19483,7 +19556,8 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
         if request_path == "/login":
             return self._serve_static("/login.html", query_params)
         if request_path == "/api/previews":
-            return self._send_json(list_agent_previews((query_params.get("after") or [0])[0]))
+            # (what agents work on now, whatever chat is open: for the people in the office, not for its agents)
+            return self._send_json(list_agent_previews((query_params.get("after") or [0])[0], live=not self._vo_access().as_agent))
         if request_path == "/api/previews/descriptor":
             agent_id = (query_params.get("agentId") or query_params.get("agent") or [""])[0]
             raw_path = (query_params.get("path") or [""])[0]
@@ -19498,6 +19572,10 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
             action = agent_pc_parts[1] if len(agent_pc_parts) > 1 else ""
             if action == "content":
                 return self._serve_agent_pc_content(agent_id, parsed_url.query)
+            if action == "view":
+                return self._serve_agent_pc_content(agent_id, parsed_url.query, view=True)
+            if action in ("tree", "descriptor") and not self._agent_pc_for_people(agent_id, parsed_url.query):
+                return None
             if action == "tree":
                 result, status = _agent_pc_tree(agent_id, parsed_url.query)
             elif action == "descriptor":
@@ -21312,8 +21390,11 @@ class OfficeHandler(http.server.SimpleHTTPRequestHandler):
         length = int(self.headers.get('Content-Length', 0))
         body = self._read_json_body(length)
         agent_pc_parts = _agent_pc_route_parts(urllib.parse.urlparse(self.path).path)
-        if len(agent_pc_parts) == 2 and agent_pc_parts[1] == "state":
-            result, status = _agent_pc_mutation(agent_pc_parts[0], "state", body)
+        if len(agent_pc_parts) == 2 and agent_pc_parts[1] in ("state", "file"):
+            # (editing an agent's files is for the people who manage the office, not for the office's agents)
+            if agent_pc_parts[1] == "file" and not self._vo_access().can_manage:
+                return self._send_json({"ok": False, "error": {"code": "forbidden", "message": PEOPLE_ONLY_TEXT}}, 403)
+            result, status = _agent_pc_mutation(agent_pc_parts[0], agent_pc_parts[1], body)
             return self._send_json(result, status)
         # ── PROJECTS PUT ─────────────────────────────────────────────
         if self.path.startswith("/api/projects/") and self.path.endswith("/workflow/auto-mode"):
@@ -23220,6 +23301,7 @@ def _provider_layer_start():
         print(f"[pl] no OpenClaw gateway handed to the migration: {exc}")
     provider_layer_ids.attach(layer, on_change=_pl_roster_changed)
     provider_layer_life.attach(layer, status_key=_hp_status_key)   # (Office Life + presence from the layer's bus)
+    layer.subscribers.append(AGENT_PC_LIVE.on_event)               # (and the files the agents work on, for the Agent PC)
     try:
         layer.start()
     except Exception as exc:

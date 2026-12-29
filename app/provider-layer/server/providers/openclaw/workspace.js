@@ -68,7 +68,8 @@ async function readFile(link, p, session) {
   validateText(content);
   const source = sourceOf(data.source);
   const verified = hash && digest(content) === hash && (size == null || size === Buffer.byteLength(content));
-  const editable = !!(verified && source && canSave(session) && link.offers('sessions.files.set') && link.grants('operator.admin'));
+  // (gateways after 2026.11 no longer name the workspace they read from: a save goes by the file's hash alone)
+  const editable = !!(verified && (source || data.source === undefined) && canSave(session) && link.offers('sessions.files.set') && link.grants('operator.admin'));
   // The browser gets a revision fingerprint, not the root. Re-read source under the same target before each write.
   const stamp = digest(JSON.stringify([link.connectionId, sessionKey, agentId, session.sessionId, path, source, hash]));
   return { source, hash, view: { content, editable, ...(editable ? { stamp } : {}) } };
@@ -98,7 +99,7 @@ export async function workspaceCall(link, method, p, access) {
   let receipt;
   try {
     receipt = await link.request('sessions.files.set', { sessionKey:key, agentId, path, content, expectedHash:current.hash,
-      expectedSource:current.source }, { againMs: 0, timeoutMs: 20000 });
+      ...(current.source ? { expectedSource:current.source } : {}) }, { againMs: 0, timeoutMs: 20000 });
   } catch {
     fail('unconfirmed','Save not confirmed. Your draft was kept. Check the latest file before trying again.');
   }

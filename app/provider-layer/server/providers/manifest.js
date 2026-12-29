@@ -28,6 +28,9 @@ export const CONNECTION_KINDS = Object.freeze(['remote', 'host-process']);
 export const TRANSPORTS = Object.freeze(['network', 'process']);
 export const FIELD_TYPES = Object.freeze(['text', 'url', 'secret', 'select', 'number', 'path', 'boolean']);
 
+/** What the Agent PC can do with the files a kind's agents work on (./pc-files.js; a kind without it shares none): open them; save a
+ *  text back (itself, or where the office demonstrably sees the same file: told with each one); list its agent's folder; touched: it tells itself which files a chat worked on. */
+const PC_FILES = Object.freeze(['open', 'save', 'list', 'touched']);
 /** What a group chat needs to know of a kind besides its capabilities (chat.js abilities):
  *  oneChat: an agent has one single chat with the office, so none of its own for a group;
  *  takes: 'images', where a message takes no other files; 'model', where the model an agent uses decides which ones;
@@ -46,6 +49,7 @@ export function validateManifest(m) {
   if (!TRANSPORTS.includes(m.transport)) p.push(`transport must be one of ${TRANSPORTS.join(', ')}`);
   if (!CONNECTION_KINDS.includes(m.connectionKind)) p.push(`connectionKind must be one of ${CONNECTION_KINDS.join(', ')}`);
   if (typeof m.official !== 'string' || m.official.trim().length < 8) p.push('official must name the vendor\'s documented interface this adapter uses (X12)');
+  if (m.pcFiles !== undefined && (!m.pcFiles || typeof m.pcFiles !== 'object' || Object.entries(m.pcFiles).some(([k, v]) => !PC_FILES.includes(k) || typeof v !== 'boolean'))) p.push(`pcFiles must say yes or no to ${PC_FILES.join(', ')}`);
   if (!Array.isArray(m.fields)) p.push('fields must be a list');
   else {
     const seen = new Set();
@@ -179,6 +183,7 @@ export const BUILTIN_MANIFESTS = Object.freeze([
       f('deviceKey', 'Device key', 'secret', { system: true }),
       f('deviceToken', 'Device token', 'secret', { system: true, perAddress: true }),
     ],
+    pcFiles: { open: true, save: true, list: true, touched: true },
     capabilities: { chat: true, sessions: true, models: true, effort: true, attachments: true, approvals: true, stop: true, presence: true,
       agents: true, tools: true, context: true, questions: true, plan: true, commands: true, observe: true, settings: true, nativeProjects: true, branch: true, archive: true, titles: true, rewrite: false, media: true, queue: true, tasks: true, browser: true, files: true,
       computer: true },
@@ -202,6 +207,7 @@ export const BUILTIN_MANIFESTS = Object.freeze([
       f('lifetime', 'Chat lifetime in hours', 'number', { default: 24, required: true, min: 1, max: 8760,
         hint: '1–8760 hours. Each message sets this expiry on the remote chat, including existing contexts.' }),
     ],
+    pcFiles: { open: true, save: true, list: false },
     capabilities: { chat: true, agents: true, sessions: true, settings: true, stop: false, attachments: true, files: true },
   },
   {
@@ -249,6 +255,7 @@ export const BUILTIN_MANIFESTS = Object.freeze([
       f('access', 'Office access', 'select', { options: ['chat', 'full'], default: 'chat', labels: { chat: 'Chat and history', full: 'Chat and management' },
         hint: 'Only managers can use this desk. Management can change gateway-wide models, runtime settings, jobs, skills and chats. Chat can still use nanobot tools.' }),
     ],
+    pcFiles: { open: true, save: true, list: false },
     capabilities: { chat: true, agents: true, sessions: true, settings: true, presence: true, stop: true, tools: true,
       models: true, tasks: true, context: true, attachments: true, files: true, projectInstructions: true, archive: true },
   },
@@ -298,6 +305,7 @@ export const BUILTIN_MANIFESTS = Object.freeze([
         hint: 'Full lets Hermes\' settings be changed from here (each change is shown to you first). Chat only never changes them.' }),
       f('tokens', 'Sign-in tokens', 'secret', { system: true, perAddress: true }),
     ],
+    pcFiles: { open: true, save: true, list: true },
     capabilities: { chat: true, sessions: true, models: true, effort: true, attachments: true, approvals: true, stop: true, presence: true,
       agents: true, tools: true, context: true, questions: true, plan: true, commands: true, observe: true, settings: true, rewrite: false, media: true, queue: true, tasks: true, files: true,
       rewind: true, branch: true, titles: true, archive: true, native: true, computer: true, screen: true },
@@ -349,6 +357,7 @@ export const BUILTIN_MANIFESTS = Object.freeze([
         hint: 'Full lets Codex\'s settings, projects, sign-in and the agents\' files be changed from here (each change is shown to you first). Chat only never changes them.' }),
       f('hostKey', 'SSH host key', 'secret', { system: true, perAddress: true }),
     ],
+    pcFiles: { open: true, save: true, list: true },
     capabilities: { chat: true, sessions: true, models: true, effort: true, attachments: true, approvals: true, stop: true, presence: true,
       agents: true, tools: true, context: true, questions: true, plan: true, commands: true, observe: true, settings: true, rewrite: false, queue: true, files: true,
       rewind: true, branch: true, titles: true, archive: true, computer: true, permissions: true },
@@ -371,6 +380,7 @@ export const BUILTIN_MANIFESTS = Object.freeze([
       f('folder', 'Project folder (optional)', 'path',
         { showIf: { access: ['read', 'edit'] }, hint: 'Leave blank for a private workspace, or enter an existing project path on the server. Use a separate connection for each project.' }),
     ],
+    pcFiles: { open: true, save: true, list: true },
     capabilities: { chat: true, agents: true, sessions: true, models: true, effort: true, stop: true, attachments: true,
       approvals: true, tools: true, context: true, presence: true, settings: true, rewrite: false },
   },
@@ -389,6 +399,7 @@ export const BUILTIN_MANIFESTS = Object.freeze([
       f('access', 'Access', 'select', { options: ['full', 'chat'], default: 'full', labels: { full: 'Full: chat, and files put into the project folder', chat: 'Chat only' },
         hint: 'A file the chosen model cannot read itself is put into the project folder with full access. OpenCode\'s own permissions decide what its agents may do there.' }),
     ],
+    pcFiles: { open: true, save: true, list: true },
     capabilities: { chat: true, agents: true, sessions: true, models: true, effort: true, stop: true, attachments: true, files: true, approvals: true, presence: true, tools: true, context: true, questions: true,
       plan: true, commands: true, observe: true, settings: true, media: true, titles: true, archive: true, branch: true, projectInstructions: true, rewrite: false },
   },
@@ -420,6 +431,7 @@ export const BUILTIN_MANIFESTS = Object.freeze([
       f('remoteBinary', 'Antigravity program there (optional)', 'text', { showIf: { mode: 'ssh' }, hint: 'Leave empty to find it: agy on its PATH, else ~/.local/bin/agy.' }),
       f('hostKey', 'SSH host key', 'secret', { system: true, perAddress: true }),
     ],
+    pcFiles: { open: true, save: true, list: true },
     capabilities: { chat: true, agents: true, sessions: true, models: true, effort: true, stop: true, attachments: true, files: true, approvals: true, presence: true, tools: true, context: true, questions: true,
       plan: true, commands: true, settings: true, media: true, titles: true, branch: true, permissions: true, projectInstructions: true, rewrite: false },
   },

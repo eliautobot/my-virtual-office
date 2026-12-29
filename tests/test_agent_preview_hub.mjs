@@ -3,10 +3,13 @@ import { readFileSync } from 'node:fs';
 
 import {
   classifyPreviewToolEvent,
+  firstChangedLine,
   getPreviewBubbleDisplayScale,
+  liveFileEntries,
   normalizePreviewTarget,
   normalizePreviewBubbleSettings,
   normalizePreviewClientState,
+  openedByTool,
   previewTargetEvictionIndex,
   previewTargetsForAgent,
   previewTargetKey,
@@ -21,10 +24,10 @@ import {
   snapFloatingRect,
 } from '../app/browser-window-controller.mjs';
 
-assert.deepEqual(normalizePreviewBubbleSettings(), { displayMode: 'consistent', size: 'large', contentZoom: 100 });
+assert.deepEqual(normalizePreviewBubbleSettings(), { displayMode: 'consistent', size: 'large', contentZoom: 100, live: true });
 assert.deepEqual(
-  normalizePreviewBubbleSettings({ displayMode: 'world', size: 'medium', contentZoom: 900 }),
-  { displayMode: 'world', size: 'medium', contentZoom: 200 },
+  normalizePreviewBubbleSettings({ displayMode: 'world', size: 'medium', contentZoom: 900, live: false }),
+  { displayMode: 'world', size: 'medium', contentZoom: 200, live: false },
 );
 assert.equal(getPreviewBubbleDisplayScale({ displayMode: 'consistent', size: 'small' }, 80).transformScale, 1);
 assert.equal(
@@ -32,6 +35,22 @@ assert.equal(
     / getPreviewBubbleDisplayScale({ displayMode: 'world', size: 'large' }, 80).transformScale,
   2,
 );
+
+// a stored tab an agent's step opened (versions up to 0.23.6) is let go; a person's own, a saved copy and the live screen stay
+assert.deepEqual([{ kind: 'file', source: 'tool:edit' }, { kind: 'url', source: 'tool:fetch' }, { kind: 'file', source: 'agent-pc:recent' }, { kind: 'file', source: '' }, { kind: 'browser', source: 'tool:browser' }, null].map(openedByTool), [true, true, false, false, false, false]);
+
+// the live view: what agents work on now, the oldest first; a file a person closed stays away until it is touched again
+{
+  const agents = [{ agentId: 'a', files: [{ rootId: 'computer', path: '/x/new.md', touch: 9 }, { rootId: 'home', path: 'old.md', touch: 4 }, { rootId: '', path: 'nowhere' }] }, { agentId: 'b', files: [{ rootId: 'home', path: 'b.txt', touch: 6 }] }, { agentId: 'c' }, { agentId: 'd', quietMs: 60000, files: [{ rootId: 'home', path: 'done.txt', touch: 7 }] }];   // (d is done for a while: its bubble is gone)
+  assert.deepEqual(liveFileEntries(agents).map(e => e.key), ['a:file:home:old.md', 'b:file:home:b.txt', 'a:file:computer:/x/new.md']);
+  assert.deepEqual(liveFileEntries(agents, new Map([['a:file:computer:/x/new.md', 9], ['b:file:home:b.txt', 5]])).map(e => e.agentId + e.file.touch), ['a4', 'b6']);
+}
+assert.equal(firstChangedLine('a\nb\nc', 'a\nb\nc'), -1);
+assert.equal(firstChangedLine('a\nb\nc', 'a\nX\nc'), 1);
+assert.equal(firstChangedLine('a\nb', 'a\nb\nc'), 1);
+assert.equal(firstChangedLine('', 'new'), 0);
+assert.equal(normalizePreviewTarget({ agentId: 'a', kind: 'file', path: '/x', activityId: 'activity-1' }).activityId, 'activity-1');
+assert.equal('activityId' in normalizePreviewTarget({ agentId: 'a', kind: 'file', path: '/x', activityId: 'activity-1', rootId: 'home' }), false);
 
 const fileTarget = classifyPreviewToolEvent({
   agentId: 'coder', phase: 'start',

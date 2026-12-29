@@ -30,7 +30,7 @@ export const sftpPath = p => { const s = p.replaceAll('\\', '/'); return /^[A-Za
 export const fileUri = p => { const s = p.replaceAll('\\', '/'); return 'file://' + (s.startsWith('/') ? '' : '/') + s.split('/').map(x => encodeURIComponent(x).replaceAll('%3A', ':')).join('/'); };
 const placesIn = out => [...out.matchAll(/^Remote working directory: (.+?)\r?$/gm)].map(m => m[1]);
 const noSftp = () => fail('no_sftp', 'That computer does not let this key work with files (sftp).', { retry: false, fix: 'Switch on the sftp subsystem of its SSH server.' });
-const sftpArg = p => '"' + p.replace(/(["\\])/g, '\\$1') + '"';
+export const sftpArg = p => '"' + p.replace(/(["\\])/g, '\\$1') + '"';
 
 export class AntigravityLink {
   constructor({ connectionId, config, secrets, emit, persist, env = process.env }) {

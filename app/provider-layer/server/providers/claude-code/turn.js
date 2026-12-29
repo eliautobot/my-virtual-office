@@ -4,6 +4,7 @@
 import { replyNotice } from '../../chat/reply-text.js';
 import { randomUUID } from 'node:crypto';
 import { denied, eligible, fail, options } from './runtime.js';
+import { stepFiles } from '../step-files.js';
 
 const ASK_MS = 3 * 60 * 1000;
 const TOOL_KIND = { Read: 'read', Edit: 'edit', Write: 'edit', Glob: 'search', Grep: 'search' };
@@ -125,7 +126,8 @@ export class Turn {
         } else if (b.type === 'tool_use' && b.id && !this.tools.has(b.id)) {
           this.tools.set(b.id, b.name);
           this.emit({ type: 'tool.start', toolId: b.id, name: b.name, toolKind: TOOL_KIND[b.name] || 'other',
-            title: b.name, input: String(b.input?.file_path || b.input?.path || b.input?.pattern || '') });
+            title: b.name, input: String(b.input?.file_path || b.input?.path || b.input?.pattern || ''),
+            files: stepFiles(b.name, b.input, { cwd: this.link.work?.cwd || '' }) });
         }
       }
     } else if (item.type === 'user' && Array.isArray(m?.content)) {

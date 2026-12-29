@@ -92,7 +92,8 @@ export class NanoLink {
   }
   // HTTP read credentials expire even while the socket is healthy. Renew them without
   // detaching from an in-progress turn. Never replay a mutation, send or upload.
-  async read(path) {
+  // (kept: a refusal is about what was asked for — a file outside the chat's workspace —, not about this connection)
+  async read(path,{kept=false}={}) {
     const controller=this.controller;
     if (!this.readyFrame) throw offline();
     if (this.expires<=Date.now()) {
@@ -111,7 +112,7 @@ export class NanoLink {
       if (controller.signal.aborted) throw offline();
       return result;
     } catch (e) {
-      if (e.code==='unauthorized') this.drop(controller,e);
+      if (e.code==='unauthorized' && !(kept && e.status===403)) this.drop(controller,e);
       throw e;
     }
   }

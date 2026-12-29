@@ -452,6 +452,19 @@ All `POST`, JSON, and only from a browser session or the office machine:
 
 Errors everywhere are an HTTP status plus `{ok: false, error, message, fix}`.
 
+## The files its agent works on
+
+A tool event may carry `files`: `[{ path, op: 'read' | 'write' | 'delete', cwd? }]`, the files that step works
+on. The office shows them in the agent's PC and in the live view; pages never see the field. Built-in
+adapters take it from the tool's full arguments with `stepFiles()` (`providers/step-files.js`). Do not
+search a step's text for file names.
+
+A built-in adapter opens and saves files by answering `pcFiles({ op, params, sessionKey })` with a source of
+its own (`providers/pc-files.js`) and says in its manifest what it can:
+`pcFiles: { open, save, list, touched }`. The shared service keeps the rules that are the same for
+everybody: credentials stay closed, a save goes over the version that was opened only, and it is read back.
+See [Agent PC](AGENT-PC-ARCHITECTURE.md).
+
 ## Validation checklist
 
 Before enabling a provider:

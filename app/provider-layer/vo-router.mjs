@@ -166,7 +166,7 @@ export async function handleApi(req, res, url, { router, perms, secret, log = nu
   if (route.reauth && Date.now() - P.session.authAt > LIMITS.reauthMs) return deny(403, 'reauth_required', 'Confirm the office passcode to continue');
   let body = null;
   if (route.method === 'POST' && !route.raw) {
-    try { body = await readBody(req); } catch (e) {
+    try { body = await readBody(req, route.bodyLimit); } catch (e) {
       if (!req.socket || req.socket.destroyed) return;
       return sendJSON(req, res, e.status || 400, { error: e.message, code: e.status === 413 ? 'too_large' : 'bad_request' });
     }

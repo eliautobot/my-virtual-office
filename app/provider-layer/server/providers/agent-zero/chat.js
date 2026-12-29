@@ -4,6 +4,8 @@
 import { randomUUID } from 'node:crypto';
 import { dropName, fileEcho, nativeBytes } from '../file-drop.js';
 import { fail } from '../remote.js';
+import { answerFiles } from './pc-files.js';
+import { withFiles } from '../step-files.js';
 
 import * as native from './native.js';
 const {validContext} = native;
@@ -304,7 +306,7 @@ export class ZeroChat {
   end(run, result) {
     if (this.runs.get(run.base.runId) !== run) return;
     this.drop(run);
-    this.link.emit({ ...run.base, type: 'run.end', ms: Date.now() - run.at, ...result });
+    this.link.emit(withFiles({ ...run.base, type: 'run.end', ms: Date.now() - run.at, ...result }, result.status === 'ok' ? answerFiles(result.text) : []));
   }
 
   close() {

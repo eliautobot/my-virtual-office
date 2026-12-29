@@ -5,6 +5,8 @@ import { AntigravityLink, KIND, fail } from './link.js';
 import { AGENT, LinkChat } from './chat.js';
 import { Notes } from './notes.js';
 import { str } from './translate.js';
+import { pcFiles } from '../pc-files.js';
+import { sourceOf } from './pc-files.js';
 
 const manifest = BUILTIN_MANIFESTS.find(m => m.id === KIND);
 const defaults = Object.fromEntries(manifest.fields.filter(f => f.default !== undefined).map(f => [f.key, f.default]));
@@ -48,6 +50,11 @@ export function createAntigravityAdapter({ root = process.env.VO_PROVIDER_DATA, 
       return { defaultId: AGENT, agents: [{ id: AGENT, name: own.slice(0, 60), role: 'Antigravity agent', emoji: '🌌' }] };
     },
     async discover(p) { const { agents } = await adapter.agents(p); return { ok: true, agents: agents.map(a => ({ nativeId: a.id, name: a.name })) }; },
+    /** The files its agent works on, for the office's Agent PC (../pc-files.js, ./pc-files.js): { op, params, sessionKey }. */
+    async pcFiles(p) {
+      const link = await linkFor(p).ready();
+      return pcFiles().call(p.connectionId, sourceOf(link, link.config), String(p.op || ''), p.params || {});
+    },
     /** Its page in Agent Providers. */
     async menu(p) {
       if (p.method === 'ssh.forgetHostKey') { host.persist(String(p.connectionId), 'hostKey', null); close(p.connectionId); return { ok: true }; }

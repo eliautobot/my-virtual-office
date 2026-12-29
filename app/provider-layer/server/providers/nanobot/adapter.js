@@ -4,6 +4,8 @@ import { BUILTIN_MANIFESTS } from '../manifest.js';
 import { taskMethods } from './tasks.js';
 import { uploadsEnabled } from './files.js';
 import { NanoLink } from './link.js';
+import { pcFiles } from '../pc-files.js';
+import { NanobotSource } from './pc-files.js';
 import { fail, safeError } from './transport.js';
 import { sessions, catalog, history, openSession, patchSession, archive, deleteSession, menu } from './sessions.js';
 
@@ -62,6 +64,13 @@ const adapter={
     return {ok:true,agents:agents.map(a=>({nativeId:a.id,name:a.name}))};
   },
   async menu(p){return menu(await link(p).ready(),p.method,p.params);},
+  /** The files its agent works on, for the office's Agent PC (../pc-files.js, ./pc-files.js): { op, params, sessionKey }. */
+  async pcFiles(p){
+    const l=await link(p).ready(), chat=String(p.sessionKey||'');
+    if (!/^[\w:-]{1,64}$/.test(chat)) throw fail('unsupported','nanobot opens a file for one of its chats, and none is known here.');
+    const ask=file=>l.read('/api/sessions/'+encodeURIComponent('websocket:'+chat)+'/file-preview?path='+encodeURIComponent(file),{kept:true});
+    return pcFiles().call(p.connectionId,new NanobotSource(ask,{config:l.config}),String(p.op||''),p.params||{});
+  },
 };
 const ops={
   ...defaultsOps('nanobot'),

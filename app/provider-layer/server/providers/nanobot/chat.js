@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { rememberText } from '../../chat/reply-text.js';
 import { fail } from './transport.js';
+import { stepFiles } from '../step-files.js';
 import { validateFiles, uploadFiles, ingress } from './files.js';
 
 const str = v => typeof v === 'string' ? v : '';
@@ -213,7 +214,8 @@ export class NanoChat {
     if (!r.tools.has(id)) {
       if (r.tools.size >= 512) return;
       r.tools.set(id, name);
-      this.emit(r, { type: 'tool.start', toolId: id, name, title: name });
+      // (which files it works on, for the office's own Agent PC: no page gets them)
+      this.emit(r, { type: 'tool.start', toolId: id, name, title: name, files: stepFiles(name, t.arguments) });
     }
     if (t.phase !== 'start' && r.tools.get(id)) {
       this.emit(r, { type: 'tool.end', toolId: id, name: r.tools.get(id), ok: t.phase === 'end' });

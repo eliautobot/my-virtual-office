@@ -25879,7 +25879,7 @@ function _mmCollectSections() {
     var hermes = document.getElementById('mm-hermes-enable') ? _mmHermesPayload().hermes : null;
     var sections = {
         hermes: hermes,
-        office: [_mmValue('mm-office-name'), _mmValue('mm-preview-display'), _mmValue('mm-preview-size'), _mmValue('mm-preview-zoom')],
+        office: [_mmValue('mm-office-name'), _mmValue('mm-preview-display'), _mmValue('mm-preview-size'), _mmValue('mm-preview-zoom'), _mmValue('mm-preview-live')],
         weather: [_mmValue('mm-weather-city'), _mmValue('mm-weather-state')],
         pcMetrics: [_mmValue('mm-pcmetrics-enable'), _mmValue('mm-pcmetrics-url')],
         apiUsage: [_mmValue('mm-apiusage-enable')],
@@ -25958,6 +25958,8 @@ function _mmLoadCurrentSettings() {
         var previewZoomValue = document.getElementById('mm-preview-zoom-value');
         if (previewDisplay) previewDisplay.value = previewCfg.displayMode === 'world' ? 'world' : 'consistent';
         if (previewSize) previewSize.value = ['small', 'medium', 'large'].indexOf(previewCfg.size) >= 0 ? previewCfg.size : 'large';
+        var previewLive = document.getElementById('mm-preview-live');
+        if (previewLive) previewLive.checked = previewCfg.live !== false;
         var normalizedZoom = Math.max(50, Math.min(200, Math.round((Number(previewCfg.contentZoom) || 100) / 10) * 10));
         if (previewZoom) previewZoom.value = normalizedZoom;
         if (previewZoomValue) previewZoomValue.value = normalizedZoom + '%';
@@ -26299,7 +26301,8 @@ function mmSaveSettings() {
     var previewSettings = {
         displayMode: previewDisplay === 'world' ? 'world' : 'consistent',
         size: ['small', 'medium', 'large'].indexOf(previewSize) >= 0 ? previewSize : 'large',
-        contentZoom: Math.max(50, Math.min(200, Math.round(previewZoom / 10) * 10))
+        contentZoom: Math.max(50, Math.min(200, Math.round(previewZoom / 10) * 10)),
+        live: (document.getElementById('mm-preview-live') || { checked: true }).checked
     };
     if (changed.office) config.office = { name: officeName || 'Virtual Office', previewBubbles: previewSettings };
     if (changed.weather) config.weather = { location: weather || null };

@@ -31,6 +31,8 @@ import { LinkTasks } from './tasks.js';
 import { LinkBrowser } from './browser.js';
 import { menuCall, officeCall, OFFICE_WRITE } from './menu.js';
 import { filesCall } from './files.js';
+import { pcFiles } from '../pc-files.js';
+import { GatewaySource } from './pc-files.js';
 
 const manifest = BUILTIN_MANIFESTS.find(m => m.id === KIND);
 /** Runs the calls `n` at a time; each gives its answer, or null when it failed. */
@@ -297,6 +299,14 @@ const adapter = {
     if (!manifest.computer.ops.includes(op)) throw fail('unsupported', `There is no file call ${op}`);
     if ((p.config || {}).access === 'chat' && manifest.computer.writes.includes(op)) throw fail('forbidden', 'This connection has Chat only access: its agents\' documents are not changed from here');
     return filesCall(await linkFor(p), op, p.params || {});
+  },
+
+  /** The files its agent works on, for the office's Agent PC (../pc-files.js, ./pc-files.js): { op, params, sessionKey }. */
+  async pcFiles(p) {
+    const l = await linkFor(p), cfg = { ...DEFAULTS, ...(p.config || {}) };
+    const source = await new GatewaySource(l, { agentId: String(p.agentKey || ''), sessionKey: String(p.sessionKey || ''), base: httpBase(cfg.url), bearer: l.bearer(), config: p.config }).open();
+    if (p.op === 'touched') return { files: await source.touched() };
+    return pcFiles().call(p.connectionId + '/' + p.agentKey, source, String(p.op || ''), p.params || {});
   },
 
   async detect({ candidates = [] }) {

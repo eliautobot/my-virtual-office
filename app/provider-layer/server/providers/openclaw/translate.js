@@ -6,6 +6,7 @@
 import { extendsPreview, replyNotice } from '../../chat/reply-text.js';
 import { isPreview } from './full-messages.js';
 import { splitMedia, mergeMedia, baseName, kindOfName } from '../media-lines.js';
+import { stepFiles, withFiles } from '../step-files.js';
 
 export { splitMedia, mergeMedia };
 
@@ -96,6 +97,8 @@ export function rawOf(args) {
   if (!args || typeof args !== 'object') return '';
   try { return JSON.stringify(args); } catch { return ''; }
 }
+/** The files a media step made (its result's own list: the gateway shows them the same way). */
+const madeFiles = det => { const m = det && det.media; return [m?.mediaUrl, ...(Array.isArray(m?.mediaUrls) ? m.mediaUrls : [])].filter(x => typeof x === 'string').map(path => ({ path, op: 'write', guess: true })); };
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n)}\n…` : s);
 const OUT_MAX = 4000;
 
@@ -192,7 +195,7 @@ export class RunTranslator {
         if (d.phase === 'end' && this.itemEnds && t.started && !t.done && !t.hidden) {
           const failed = d.status === 'failed' || d.status === 'error';
           t.done = true;
-          this.emit({ type: 'tool.end', toolId: t.id, name: t.name, ok: !failed, status: failed ? 'failed' : 'completed', ...(t.title ? { title: t.title } : {}) });
+          this.emit(withFiles({ type: 'tool.end', toolId: t.id, name: t.name, ok: !failed, status: failed ? 'failed' : 'completed', ...(t.title ? { title: t.title } : {}) }, failed ? null : t.files));
         }
         break;
       }
@@ -204,8 +207,8 @@ export class RunTranslator {
         if (d.parentToolCallId && this.tools.has(String(d.parentToolCallId))) this.tools.get(String(d.parentToolCallId)).child = true;
         if (WRAPPERS.has(t.name) && !(d.phase === 'result' && !t.child)) { if (d.phase === 'start') t.input = inputOf(d.args); break; }
         if (d.phase === 'start') {
-          t.input = inputOf(d.args); t.raw = rawOf(d.args);
-          if (!t.started) this.startTool(t); else if (t.input) this.emit({ type: 'tool.update', toolId: t.id, input: t.input, ...(t.raw ? { raw: t.raw } : {}) });
+          t.input = inputOf(d.args); t.raw = rawOf(d.args); t.files = stepFiles(t.name, d.args, { kind: toolKind(t.name) });
+          if (!t.started) this.startTool(t); else if (t.input) this.emit(withFiles({ type: 'tool.update', toolId: t.id, input: t.input, ...(t.raw ? { raw: t.raw } : {}) }, t.files));
         } else if (d.phase === 'update' && !t.streamed) {
           // (a tool without a command's live output: its latest partial result, whole)
           const out = textOf(d.partialResult && d.partialResult.content);
@@ -222,7 +225,8 @@ export class RunTranslator {
           const tab = !d.isError && tabOf(t.name, det);
           if (tab) e.tab = tab;
           t.done = true;
-          this.emit(e);
+          // (what it made is named in its result only: a picture, a sound)
+          this.emit(d.isError ? e : withFiles(e, [...(t.files || []), ...stepFiles(t.name, null, { kind: toolKind(t.name), cwd: e.cwd || '', result: det }), ...madeFiles(det)]));
         }
         break;
       }
@@ -250,9 +254,20 @@ export class RunTranslator {
     if (name && t.name === 'tool') t.name = String(name);
     return t;
   }
+  /** Which files a step works on, from its arguments and, when it is done, its result: told alone, nothing else of either
+   *  (a step of a run no page has open; its start and its end come without them). */
+  works(d) {
+    const t = this.tool(d.toolCallId, d.name), r = d.result?.details || {};
+    if (t.hidden || d.isError) return;
+    const has = new Set((t.files || []).map(f => f.op + f.path)), about = { kind: toolKind(t.name), cwd: typeof r.cwd === 'string' ? r.cwd : '' };
+    const more = [...(d.args ? stepFiles(t.name, d.args, about) || [] : []), ...(d.phase === 'result' ? [...(stepFiles(t.name, null, { ...about, result: r }) || []), ...madeFiles(r)] : [])].filter(f => !has.has(f.op + f.path) && has.add(f.op + f.path));
+    if (!more.length) return;
+    t.files = [...(t.files || []), ...more];
+    if (t.started) this.emit({ type: 'tool.update', toolId: t.id, files: more });
+  }
   startTool(t) {
     t.started = true;
-    this.emit({ type: 'tool.start', toolId: t.id, name: t.name, title: t.title || t.name, toolKind: toolKind(t.name), ...(t.input ? { input: t.input } : {}), ...(t.raw ? { raw: t.raw } : {}) });
+    this.emit({ type: 'tool.start', toolId: t.id, name: t.name, title: t.title || t.name, toolKind: toolKind(t.name), ...(t.input ? { input: t.input } : {}), ...(t.raw ? { raw: t.raw } : {}), ...(t.files && t.files.length ? { files: t.files } : {}) });
   }
   /** The agent asks the person (ask_user): its questions, as the gateway sends them. */
   asked(p) {

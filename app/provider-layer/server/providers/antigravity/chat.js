@@ -227,7 +227,7 @@ export class LinkChat {
   }
   register(p, key) {
     const r = { runId: String(p.runId), key, desk: String(p.agent || p.agentKey), base: { kind: KIND, connectionId: this.link.connectionId, agentKey: String(p.agent || p.agentKey), sessionKey: key, runId: String(p.runId) }, held: [], before: [], turn: 0, words: '', sent: Date.now(), done: false };
-    r.turnOf = new Turn(e => this.out(r, e));
+    r.turnOf = Object.assign(new Turn(e => this.out(r, e)), { folder: this.link.folder || '' });
     // (nothing of a turn is told before its start is)
     r.ready = () => { const held = r.held; r.held = null; for (const e of held) if (e.type !== 'run.start') this.emit({ ...r.base, ...e }); };
     this.current.set(key, r); this.runs.set(r.runId, r);

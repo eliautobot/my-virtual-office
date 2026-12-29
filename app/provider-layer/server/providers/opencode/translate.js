@@ -3,6 +3,7 @@
 // (which can hold prompts, file contents and settings) go no further.
 import { createHash } from 'node:crypto';
 import { LiveTurn, effortLabel, picked } from '../live-turn.js';
+import { stepFiles } from '../step-files.js';
 
 export const list = v => Array.isArray(v) ? v : [];
 export const str = v => typeof v === 'string' ? v : '';
@@ -201,12 +202,13 @@ export class Turn extends LiveTurn {
     const was = this.tools.get(c.id) || {}, s = obj(c.state), step = stepOf(c);
     if (!str(c.id) || was.done || !['running', 'completed', 'error', 'failed'].includes(s.status)) return;
     if (!was.shown) {
-      this.emit({ type: 'tool.start', toolId: c.id, name: step.name, title: step.title, toolKind: step.kind, input: step.input, raw: JSON.stringify(obj(s.input)) });
+      this.emit({ type: 'tool.start', toolId: c.id, name: step.name, title: step.title, toolKind: step.kind, input: step.input, raw: JSON.stringify(obj(s.input)), files: stepFiles(step.name, obj(s.input), { kind: step.kind, cwd: this.folder || '' }) });
       if (c.name === 'todowrite' && planOf(s.input).length) this.emit({ type: 'plan.update', steps: planOf(s.input) });
     }
     this.tools.set(c.id, { name: step.name, input: s.input, shown: true, done: step.done, at: was.at || Date.now() });
     if (!step.done) return;
-    this.emit({ type: 'tool.end', toolId: c.id, name: step.name, title: step.title, ok: step.ok, status: step.ok ? 'completed' : 'failed', text: step.output, ms: step.ms ?? Date.now() - (was.at || Date.now()), ...(Number.isFinite(s.metadata?.exit) ? { exitCode: s.metadata.exit } : {}) });
+    this.emit({ type: 'tool.end', toolId: c.id, name: step.name, title: step.title, ok: step.ok, status: step.ok ? 'completed' : 'failed', text: step.output, ms: step.ms ?? Date.now() - (was.at || Date.now()), ...(Number.isFinite(s.metadata?.exit) ? { exitCode: s.metadata.exit } : {}),
+      ...(step.ok ? { files: stepFiles(step.name, obj(s.input), { kind: step.kind, cwd: this.folder || '', result: obj(s.metadata) }) } : {}) });
     this.media.push(...mediaOf(messageID, c, s.content));
   }
 }

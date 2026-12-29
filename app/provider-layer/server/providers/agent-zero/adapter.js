@@ -2,6 +2,8 @@
 import { remoteAdapter, fail, incompatible } from '../remote.js';
 import * as native from './native.js';
 import { ZeroChat, validContext } from './chat.js';
+import { pcFiles } from '../pc-files.js';
+import { ZeroSource } from './pc-files.js';
 
 function desk(method) {
   return (l,p)=>{
@@ -34,6 +36,8 @@ export default remoteAdapter('agent-zero',{
   create:l=>new ZeroChat(l),
   agents:l=>({defaultId:'main',agents:[{id:'main',name:l.label,emoji:'🅰️',role:'Agent Zero assistant'}]}),
   operations:{
+    // The files its agent works on, for the office's Agent PC (../pc-files.js, ./pc-files.js).
+    pcFiles:(l,p)=>pcFiles().call(p.connectionId,new ZeroSource(l),String(p.op||''),p.params||{}),
     stop:desk('stop'),deleteSession:desk('deleteSession'),models:desk('models'),patchSession:desk('patchSession'),
     run:desk('run'),history:desk('history'),sessions:desk('sessions'),
     async menu(l,{method,params}) {

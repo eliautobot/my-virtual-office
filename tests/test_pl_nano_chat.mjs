@@ -83,7 +83,9 @@ test('nanobot: scoped reasoning, tool progress, usage, no raw paths or embedded 
   assert.equal(events[3].ok, true);
   assert.match(events.at(-1).text, /^Done\n\nOpen .*nanobot/);
   assert.equal(events.at(-1).thinking, 'detail');
-  assert.doesNotMatch(JSON.stringify(events), /private|arguments|result/);
+  // (which file a step works on is told to the office server alone, for the Agent PC: a page never gets "files")
+  assert.deepEqual(events.filter(e => e.files).map(e => [e.type, e.files]), [['tool.start', [{ path: '/private', op: 'read' }]]]);
+  assert.doesNotMatch(JSON.stringify(events.map(({ files, ...e }) => e)), /private|arguments|result/);
 });
 
 test('nanobot: optional project text carried only at user privilege, unwrap only tagged office turns', async () => {

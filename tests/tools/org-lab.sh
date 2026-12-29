@@ -5,13 +5,13 @@
 # reached; when one check fails nothing starts.
 #
 #   tests/tools/org-lab.sh hermes            install a scratch Hermes release under $ORG_LAB_HOME (once; needs the network)
-#   tests/tools/org-lab.sh providers         install a scratch nanobot, MausBot and OpenCode there (once; needs the network): for the suite
-#                                            "providers" and ORG_LAB_PROVIDERS=1
+#   tests/tools/org-lab.sh providers         install a scratch nanobot, MausBot and OpenCode there (once; needs the network): for the suites
+#                                            "providers" and "files", and ORG_LAB_PROVIDERS=1
 #   tests/tools/org-lab.sh start [--fresh]   start the lab (--fresh: throw the last lab's data away first)
 #   tests/tools/org-lab.sh stop | status | proof | env
 #   tests/tools/org-lab.sh ctl <start|stop|kill|restart|freeze|thaw> <office|openclaw|hermes-astra|hermes-vega|hermes-nova|model>
 #                                            (with ORG_LAB_PROVIDERS=1 also standins, codex, opencode, nanobot, mausbot)
-#   tests/tools/org-lab.sh test [lab|story|faults|abuse|passcode|browser|groups|providers|stress|upgrade|all] [pytest options]
+#   tests/tools/org-lab.sh test [lab|story|faults|abuse|passcode|browser|groups|providers|files|stress|upgrade|all] [pytest options]
 #                                            one command: starts what the suite needs, runs it, stops everything
 #
 # Who works there: OpenClaw agents "Main" and "Ops" (one lab gateway), Hermes agents "Astra" and "Vega" (a `hermes serve` each)

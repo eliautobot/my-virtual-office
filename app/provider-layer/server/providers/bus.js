@@ -3,6 +3,7 @@
 // Every adapter, whatever it talks to, reports the same few events. Each event is rebuilt from a whitelist, so nothing a
 // provider sends beyond the listed fields (tokens, raw payloads) can travel further, and text is length-limited.
 import { liveText } from '../chat/reply-text.js';
+import { tidy } from './step-files.js';
 import { nativeOp as nativeHermes, nativeCall as callHermes, nativeResult as resultHermes } from './hermes/native.js';
 
 export const TEXT_MAX = 4000;
@@ -12,7 +13,8 @@ const SHORT_MAX = 200;
 // A trailing '!' = required. s short string, t short text, T long auxiliary text, R reply, n number, b boolean, e:a|b|c one of, l a short
 // list of short strings (the choices an approval offers); Q an agent's questions, A their answers, P a plan's steps, K a
 // background task, W a browser tab a step left (its id, address and title), S the provider's session keys (each rebuilt
-// field by field, below), D a map of session keys to a short word (each its platform).
+// field by field, below), D a map of session keys to a short word (each its platform), L the files a step works on
+// (./step-files.js).
 const COMMON = { kind: 's!', connectionId: 's!', agentKey: 's', sessionKey: 's' };
 export const EVENT_SPEC = Object.freeze({
   'provider.connected': {},
@@ -50,14 +52,17 @@ export const EVENT_SPEC = Object.freeze({
   'run.delta': { runId: 's!', text: 'R', thinking: 't', replace: 'b' },
   // … and what it took, where the adapter knows (model, effort, tokens, cost in millionths of a US$, ms, the reasoning
   // shown) and a short title for a new chat
-  'run.end': { runId: 's!', status: 'e:ok|error|stopped|interrupted!', error: 't', code: 'e:chat_gone', text: 'R', historyPreview: 'e:provider|limit|oversized|unavailable', model: 's', effort: 's', tokensIn: 'n', tokensOut: 'n', cost: 'n', ms: 'n', thinking: 'T', title: 's', media: 'M', steered: 'b', fileDelivery: 'F', fileEcho: 's', refused: 'b' },
+  // (files: those an answer names, from a provider whose steps do not say what they work on)
+  'run.end': { files: 'L', runId: 's!', status: 'e:ok|error|stopped|interrupted!', error: 't', code: 'e:chat_gone', text: 'R', historyPreview: 'e:provider|limit|oversized|unavailable', model: 's', effort: 's', tokensIn: 'n', tokensOut: 'n', cost: 'n', ms: 'n', thinking: 'T', title: 's', media: 'M', steered: 'b', fileDelivery: 'F', fileEcho: 's', refused: 'b' },
   // one step (a tool call), following the Agent Client Protocol's tool calls: its title and kind (the icon), its input (a
   // command, a path), its output as it comes (update text: a piece; replace: the whole so far), how it ended (exit code,
   // time, the folder it ran in). (The event's own kind is the provider's: a step's is toolKind, an approval's approvalKind.)
   // (raw: its arguments whole, as JSON — what its PC's screens read to see what it works on: server/pc/recognize.js)
-  'tool.start': { runId: 's!', toolId: 's!', name: 's!', input: 't', title: 't', toolKind: 'e:read|edit|delete|move|search|execute|think|fetch|other', raw: 't' },
-  'tool.update': { runId: 's!', toolId: 's!', text: 't', input: 't', status: 's', replace: 'b', raw: 't' },
-  'tool.end': { runId: 's!', toolId: 's!', ok: 'b', text: 't', name: 's', title: 't', status: 's', exitCode: 'n', ms: 'n', cwd: 't', tab: 'W' },
+  // files: the files it works on, read by its adapter from the whole arguments (./step-files.js) — for the office server's
+  // Agent PC only, no page gets them
+  'tool.start': { runId: 's!', toolId: 's!', name: 's!', input: 't', title: 't', toolKind: 'e:read|edit|delete|move|search|execute|think|fetch|other', raw: 't', files: 'L' },
+  'tool.update': { runId: 's!', toolId: 's!', text: 't', input: 't', status: 's', replace: 'b', raw: 't', files: 'L' },
+  'tool.end': { runId: 's!', toolId: 's!', ok: 'b', text: 't', name: 's', title: 't', status: 's', exitCode: 'n', ms: 'n', cwd: 't', tab: 'W', files: 'L' },
   // a step that waits for the person: what it is (kind, title, the command and where it would run, why it asks) and the
   // answers it takes (options: allow-once, allow-session, allow-always, deny); resolved with the answer given
   'approval.requested': { runId: 's!', approvalId: 's!', tool: 's', summary: 't', approvalKind: 's', title: 't', command: 't', cwd: 't', options: 'l', expiresAt: 'n' },
@@ -116,6 +121,11 @@ function coerce(name, spec, v) {
   if (t === 'W') {
     if (!v || typeof v.targetId !== 'string' || !/^[\w-]{1,128}$/.test(v.targetId) || typeof v.url !== 'string' || !/^https?:/i.test(v.url)) throw new BusError(`${name} must be a browser tab`);
     return { targetId: v.targetId, url: v.url.slice(0, 2048), ...(typeof v.title === 'string' && v.title ? { title: v.title.slice(0, 300) } : {}) };
+  }
+  if (t === 'L') {
+    if (!Array.isArray(v)) throw new BusError(`${name} must be a list of files`);
+    const files = tidy(v);
+    return files.length ? files : undefined;
   }
   if (t === 'A') {
     if (!v || typeof v !== 'object' || Array.isArray(v)) throw new BusError(`${name} must be answers`);

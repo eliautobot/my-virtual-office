@@ -14,7 +14,7 @@
 import { pageMessages } from '../../chat/history-pages.js';
 import { mountedFiles, dropName, nativeBytes, fileEcho } from '../file-drop.js';
 import path from 'node:path';
-import { userTextOf, RunTranslator, approvalOf, decisionFor, questionsOf, answerFor, historyOf, sessionOf, isConversation, planOf, goalCard } from './translate.js';
+import { userTextOf, RunTranslator, approvalOf, decisionFor, questionsOf, answerFor, historyOf, sessionOf, isConversation, planOf, goalCard, STEP_TYPES } from './translate.js';
 
 export const LAZY = '@new';
 const DOWN_GRACE_MS = 120000;        // a run whose connection is down this long is ended as interrupted
@@ -74,6 +74,7 @@ export class CodexChat {
     this.asks = new Map();         // Codex's request id → { runId, method, params, gen, threadId, kind: 'approval'|'question', cardId }
     this.watched = new Map();      // thread id → { agentKey, agent, until, midway }
     this.foreign = new Map();      // thread id → { runId, tr, at, turnId, base }
+    this.followed = new Set();     // the last turns of other clients that were followed: none is told twice
     this.items = new Map();        // item id → item (the steps an approval is about; bounded)
     this.usage = new Map();        // thread id → { used, size }
     this.plans = new Map();        // thread id → { steps, explanation, at }
@@ -244,15 +245,7 @@ export class CodexChat {
     if (!o) {
       const b = this.buffer.get(turnId);
       if (!b || (!b.events.some(([m]) => m === 'turn/started') && !(w.midway && b.events.some(([m]) => MIDWAY.has(m))))) return;
-      const runId = `x${Date.now().toString(36)}${(++this.seq).toString(36)}`;
-      const base = { kind: this.kind, connectionId: this.link.connectionId, agentKey: String(w.agent || w.agentKey), sessionKey: threadId, runId };
-      o = { runId, turnId, at: now, base, approvals: new Map(), questions: new Map(), shown: new Set() };
-      o.tr = new RunTranslator({ emit: e => { try { this.emit({ ...base, ...e }); } catch { /* the bus refused one */ } if (e.type === 'run.end') { this.foreign.delete(threadId); this.dropAsks(runId); } } });
-      this.foreign.set(threadId, o);
-      const said = b.events.find(([m, p]) => m === 'item/started' && p.item && p.item.type === 'userMessage');
-      this.emit({ ...base, type: 'run.start', outside: true, ...(said && userInput(said[1].item) ? { input: userInput(said[1].item) } : {}) });
-      if (said && userInput(said[1].item)) o.said = true;
-      this.buffer.delete(turnId);
+      o = this.begin(threadId, turnId, w, b.events.find(([m, p]) => m === 'item/started' && p.item && p.item.type === 'userMessage')?.[1].item);
       for (const [m, p] of b.events) this.feedForeign(o, m, p);
       for (const [rqId, a] of this.asks) if (!a.runId && a.turnId === turnId) this.attachAsk(o, rqId, a);
       return;
@@ -260,6 +253,32 @@ export class CodexChat {
     o.at = now;
     const b = this.buffer.get(turnId);
     if (b) { this.buffer.delete(turnId); for (const [m, p] of b.events) this.feedForeign(o, m, p); }
+  }
+  /** Another client's turn, followed from now on. */
+  begin(threadId, turnId, w, said) {
+    const runId = `x${Date.now().toString(36)}${(++this.seq).toString(36)}`, input = said ? userInput(said) : '';
+    const base = { kind: this.kind, connectionId: this.link.connectionId, agentKey: String(w.agent || w.agentKey), sessionKey: threadId, runId };
+    const o = { runId, turnId, at: Date.now(), base, approvals: new Map(), questions: new Map(), shown: new Set(), said: !!input };
+    o.tr = new RunTranslator({ emit: e => { try { this.emit({ ...base, ...e }); } catch { /* the bus refused one */ } if (e.type === 'run.end') { this.foreign.delete(threadId); this.dropAsks(runId); } } });
+    this.foreign.set(threadId, o);
+    this.followed.add(turnId); if (this.followed.size > 200) this.followed.delete(this.followed.values().next().value);
+    this.emit({ ...base, type: 'run.start', outside: true, ...(input ? { input } : {}) });
+    this.buffer.delete(turnId);
+    return o;
+  }
+  /** The office floor starts following a turn that is going on (Codex tells nobody of another client's: ./activity.js asks now and
+   *  then): the steps it took before that, from the thread itself, each once; and its end, when it was over by then. */
+  async catchUp(threadId) {
+    const r = await this.link.request('thread/read', { threadId, includeTurns: true }, { timeoutMs: 20000 });
+    const turn = (Array.isArray(r?.thread?.turns) ? r.thread.turns : []).at(-1), turnId = str(turn && turn.id), w = this.watched.get(threadId);
+    if (!w || !turnId || this.byTurn.has(turnId) || [...this.runs.values()].some(x => x.threadId === threadId && !x.ended)) return;
+    const items = Array.isArray(turn.items) ? turn.items : [], early = this.buffer.get(turnId)?.events || [];
+    let o = this.foreign.get(threadId);
+    if (!o) { if (this.followed.has(turnId)) return; o = this.begin(threadId, turnId, w, items.find(x => x && x.type === 'userMessage')); }
+    if (o.turnId !== turnId) return;
+    for (const item of items) if (item && STEP_TYPES.has(item.type)) this.feedForeign(o, item.status === 'inProgress' ? 'item/started' : 'item/completed', { item });
+    for (const [m, p] of early) this.feedForeign(o, m, p);
+    if (turn.status && turn.status !== 'inProgress') { for (const item of items) if (item?.type === 'agentMessage') this.feedForeign(o, 'item/completed', { item }); this.feedForeign(o, 'turn/completed', { turn }); }
   }
   /** One event of another client's turn: the person's message that started it, once it is known (the office floor's chat
    *  bubbles and the chat window show it — it comes after the turn's start), then the turn as ours are translated. */
@@ -625,6 +644,7 @@ export class CodexChat {
     this.watched.set(sessionKey, { agentKey: String(agentKey || ''), agent: String(agent || agentKey || ''), until: Math.max(was ? was.until : 0, Date.now() + Math.min(600000, ms)),
       midway: !!(midway || (was && was.midway)) });
     try { await this.subscribe(sessionKey); } catch (e) { this.watched.delete(sessionKey); throw e; }
+    if (midway && !was) this.catchUp(sessionKey).catch(() => {});   // (what it cannot tell now comes with its next steps)
     return { ok: true };
   }
   async unwatch({ sessionKey }) {

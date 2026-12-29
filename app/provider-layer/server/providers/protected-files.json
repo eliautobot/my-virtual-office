@@ -1,0 +1,8 @@
+{
+  "about": "Files the Agent PC never opens, lists by name in an agent's work, or saves: credentials and the office's own data. Read by providers/pc-files.js and app/agent_pc_paths.py, so both sides keep one rule.",
+  "folders": [".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".password-store", ".secrets", ".credentials", "secrets", "credentials", "credential", "keychain", "keychains", "keyring", "keyrings", "private-keys"],
+  "names": [".env", ".netrc", ".npmrc", ".pypirc", ".pgpass", ".git-credentials", ".htpasswd", "_netrc", "auth.json", "auth-profiles.json", "oauth.json", "oauth_client.json", "client_secret.json", "service-account.json", "credentials", "credentials.json", "secrets.json", "secrets.yaml", "secrets.yml", "tokens.json", "token.json", "openclaw.json", "vo-config.json", "device-auth.json", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "known_hosts", "authorized_keys", "shadow", "gshadow", "sudoers", "master.key", "cookies.sqlite", "cookies", "login data", "web data", "key4.db", "logins.json"],
+  "starts": [".env.", "credentials.", "secrets.", "tokens.", "private-key.", "client_secret_", "id_rsa.", "id_ed25519."],
+  "ends": [".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".kdbx", ".ppk", ".asc.key"],
+  "allowed": [".env.example", ".env.sample", ".env.template", ".env.dist"]
+}

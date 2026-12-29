@@ -130,6 +130,55 @@ class AgentPCHttpTests(unittest.TestCase):
             self.assertEqual(404, missing.exception.code)
             missing.exception.close()
 
+    def test_reader_download_edit_and_who_may(self):
+        home = {"rootId": "home", "path": "hello.md"}
+        query = urllib.parse.urlencode(home)
+        told = json.loads(self.request(f"/api/agent-pc/test-agent/descriptor?{query}")[2])["preview"]
+        self.assertTrue(told["editable"])
+        status, headers, _body = self.request(f"/api/agent-pc/test-agent/content?{query}&download=1")
+        self.assertEqual(200, status)
+        self.assertTrue(headers["Content-Disposition"].startswith('attachment; filename="hello.md"'))
+        self.assertEqual("application/octet-stream", headers["Content-Type"])
+        status, _headers, body = self.request("/api/agent-pc/test-agent/file", method="PUT", payload={**home, "content": "# Edited\n", "revision": told["revision"]})
+        self.assertEqual("# Edited\n", (self.home / "hello.md").read_text(encoding="utf-8"))
+        # (the version before is among the ones the Agent Workspace shows and restores)
+        kept = server._list_workspace_file_revisions("test-agent", self.agent, "hello.md")
+        self.assertTrue(kept.get("ok") is not True or kept["revisions"])
+        self.assertTrue(list(Path(server._resource_backup_root("test-agent")).rglob("hello.md")))
+        with self.assertRaises(urllib.error.HTTPError) as stale:
+            self.request("/api/agent-pc/test-agent/file", method="PUT", payload={**home, "content": "x", "revision": told["revision"]})
+        self.assertEqual((409, "conflict"), (stale.exception.code, json.loads(stale.exception.read())["error"]["code"]))
+
+        (self.home / "t.csv").write_text("a,b\n1,<x>\n", encoding="utf-8")
+        status, headers, body = self.request("/api/agent-pc/test-agent/view?rootId=home&path=t.csv")
+        self.assertIn(b"<td>&lt;x&gt;</td>", body)
+        self.assertIn("sandbox", headers["Content-Security-Policy"])
+        (self.home / "bad.docx").write_bytes(b"PK\x03\x04broken")
+        with self.assertRaises(urllib.error.HTTPError) as broken:
+            self.request("/api/agent-pc/test-agent/view?rootId=home&path=bad.docx")
+        self.assertEqual(422, broken.exception.code)
+        broken.exception.close()
+
+        long = ("ä" * 80 + "\n") * 14000
+        (self.home / "long.txt").write_text(long, encoding="utf-8")
+        body = self.request("/api/agent-pc/test-agent/content?rootId=home&path=long.txt&head=1")[2]
+        self.assertTrue(long.startswith(body.decode("utf-8")))
+        self.assertGreater(len(body), 2 * 1024 * 1024 - 5)
+
+        # an agent with the office's token: the shared folder as before; nothing on another agent's computer, no edit, no live view
+        class Agent:
+            as_agent, can_manage, authenticated = True, False, True
+        with mock.patch.object(server.OfficeHandler, "_vo_access", return_value=Agent()):
+            self.assertEqual(200, self.request(f"/api/agent-pc/test-agent/content?{query}")[0])
+            self.assertNotIn("live", json.loads(self.request("/api/previews?after=0")[2]))
+            for path, method, payload in (("/api/agent-pc/test-agent/content?rootId=computer&path=/etc/hostname", "GET", None), ("/api/agent-pc/test-agent/view?activityId=x", "GET", None),
+                                          ("/api/agent-pc/test-agent/descriptor?rootId=computer&path=/etc/hostname", "GET", None), ("/api/agent-pc/test-agent/file", "PUT", {**home, "content": "x", "revision": "y"})):
+                with self.assertRaises(urllib.error.HTTPError) as refused:
+                    self.request(path, method=method, payload=payload)
+                self.assertEqual(403, refused.exception.code, path)
+                refused.exception.close()
+        self.assertEqual([], json.loads(self.request("/api/previews?after=0")[2])["live"]["agents"])
+
 
 if __name__ == "__main__":
     unittest.main()

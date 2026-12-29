@@ -6,6 +6,7 @@
 import { replyNotice } from '../../chat/reply-text.js';
 import { splitMedia, mergeMedia } from '../media-lines.js';
 import { toolKind as kindOfTool, inputOf } from '../openclaw/translate.js';
+import { stepFiles } from '../step-files.js';
 
 export { inputOf };
 const OUT_MAX = 4000;
@@ -23,6 +24,8 @@ export function unwrap(name, args) {
 }
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n)}\n…` : s);
 /** A tool's arguments as the Hermes view's stream and history carry them: JSON, clipped. */
+/** The files a step works on, as an event's field: { files } or nothing. */
+const filesOf = (name, p) => { const files = stepFiles(name, p.args && typeof p.args === 'object' ? p.args : str(p.args_text), { kind: toolKind(name), cwd: str(p.cwd) }); return files.length ? { files } : {}; };
 const argsText = a => { if (a === undefined || a === null || a === '') return undefined; try { return (typeof a === 'string' ? a : JSON.stringify(a)).slice(0, 2000); } catch { return undefined; } };
 const str = v => (typeof v === 'string' ? v : v === undefined || v === null ? '' : String(v));
 
@@ -190,7 +193,7 @@ export class RunTranslator {
     this.lastPhase = null;
     let raw = '';
     try { raw = p.args && typeof p.args === 'object' ? JSON.stringify(p.args) : str(p.args_text); } catch { /* its input says enough */ }
-    this.emit({ type: 'tool.start', toolId: id, name: t.name, title: titleOf(t.name, p.labels), toolKind: toolKind(t.name), ...(input ? { input } : {}), ...(raw ? { raw } : {}) });
+    this.emit({ type: 'tool.start', toolId: id, name: t.name, title: titleOf(t.name, p.labels), toolKind: toolKind(t.name), ...(input ? { input } : {}), ...(raw ? { raw } : {}), ...filesOf(t.name, p, 'files') });
   }
   toolEnd(p) {
     const id = str(p.tool_id);
@@ -204,7 +207,7 @@ export class RunTranslator {
       diff: str(p.inline_diff) || undefined, err: r.ok ? undefined : (r.error || undefined), blocked: r.blocked || undefined });
     if (t.hidden) return;
     const text = clip(str(p.inline_diff) ? `${r.text ? `${r.text}\n` : ''}${p.inline_diff}` : r.text, OUT_MAX);
-    this.emit({ type: 'tool.end', toolId: t.id, name: t.name, title: titleOf(t.name, p.labels), ok: r.ok, status: r.blocked ? 'blocked' : r.ok ? 'completed' : 'failed', text,
+    this.emit({ type: 'tool.end', toolId: t.id, name: t.name, title: titleOf(t.name, p.labels), ok: r.ok, status: r.blocked ? 'blocked' : r.ok ? 'completed' : 'failed', text, ...(r.ok ? filesOf(t.name, p, 'files') : {}),
       ...(r.exitCode !== undefined ? { exitCode: r.exitCode } : {}), ms });
   }
   usage(u) {

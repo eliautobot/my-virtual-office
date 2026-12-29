@@ -290,7 +290,7 @@ export class LinkChat {
   }
   register(agent, desk, key, runId, outside = false) {
     const r = { agent, key, runId, outside, base: { kind: KIND, connectionId: this.link.connectionId, agentKey: String(desk || agent), sessionKey: key, runId }, early: outside ? null : [], last: '', quiet: 0, failures: 0, done: false };
-    r.turn = new Turn(e => this.out(r, e));
+    r.turn = Object.assign(new Turn(e => this.out(r, e)), { folder: this.link.directory || '' });
     this.current.set(key, r); this.runs.set(runId, r);
     return r;
   }

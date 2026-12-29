@@ -75,6 +75,15 @@ test('unchanged workspace, session and hash are required; receipt is checked by 
   await assert.rejects(set(g,file.stamp));
   assert.equal(wrote(g).length,1);
 });
+test('a gateway that no longer names its workspace: a file is still edited, by its hash; an unreadable source is not trusted',async()=>{
+  const g=gateway(), whole=g.file; g.file=function(){ const f=whole.call(this); delete f.source; return f; };
+  const file=await get(g); assert.equal(file.editable,true);
+  const r=await set(g,file.stamp,'Without a source\n');
+  assert.ok(r.verified); assert.equal(g.content,'Without a source\n');
+  assert.deepEqual(wrote(g)[0].args,{agentId:'desk',sessionKey:target.key,path,content:'Without a source\n',expectedHash:hash('Welcome\n')});
+  await assert.rejects(set(g,file.stamp)); assert.equal(wrote(g).length,1);
+  g.file=function(){ return {...whole.call(this),source:'?'}; }; assert.equal((await get(g)).editable,false);
+});
 test('reject stale source, gateway, session, agent, revision, file and busy sessions without writes', async () => {
   for(const mutate of [g=>g.root='/else',g=>g.connectionId='b',g=>g.session.sessionId='other',g=>g.session.agentId='other',
     g=>g.session.lifecycleRevision='r2',g=>g.content='different',g=>g.session.hasActiveRun=true,g=>g.session.archived=true]) {

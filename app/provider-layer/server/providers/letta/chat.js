@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { rememberText } from '../../chat/reply-text.js';
 import { nativeBytes } from '../file-drop.js';
 import { fail } from '../remote.js';
+import { stepFiles } from '../step-files.js';
 import { getConversation, createConversation } from './sessions.js';
 
 const uploadBudget = 8 * 1024 * 1024;
@@ -281,7 +282,7 @@ export class LettaChat {
           if (typeof t?.tool_call_id !== 'string' || !/^[\w.:-]{1,180}$/.test(t.tool_call_id) ||
               typeof t.name !== 'string' || !/^[\w.:-]{1,100}$/.test(t.name) || r.tools.has(t.tool_call_id)) continue;
           r.tools.set(t.tool_call_id,t.name);
-          this.emit(r,{type:'tool.start',toolId:t.tool_call_id,name:t.name,title:t.name});
+          this.emit(r,{type:'tool.start',toolId:t.tool_call_id,name:t.name,title:t.name,files:stepFiles(t.name,t.arguments)});
         }
         break;
       }

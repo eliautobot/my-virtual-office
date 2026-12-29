@@ -13,6 +13,8 @@ import { CodexChat, LAZY } from './chat.js';
 import { CodexActivity } from './activity.js';
 import { menuCall, listAgents, MAIN_AGENT, projectAgentId, projectIdOf } from './menu.js';
 import { filesCall } from './files.js';
+import { dirName, pcFiles } from '../pc-files.js';
+import { CodexSource } from './pc-files.js';
 import { modelsOf } from './translate.js';
 
 const manifest = BUILTIN_MANIFESTS.find(m => m.id === KIND);
@@ -180,6 +182,13 @@ const adapter = {
     const l = await linkFor(p);
     const where = p.agentKey ? await whereOf(l, String(p.agentKey)).catch(() => ({})) : {};
     return filesCall(l, op, p.params || {}, { root: where.cwd || null });
+  },
+  /** The files its agent works on, for the office's Agent PC (../pc-files.js, ./pc-files.js): { op, params, sessionKey }. */
+  async pcFiles(p) {
+    const l = await linkFor(p);
+    await l.whenConnected();
+    const where = p.agentKey ? await whereOf(l, String(p.agentKey)).catch(() => ({})) : {}, home = String(l.info?.codexHome || '');
+    return pcFiles().call(p.connectionId, new CodexSource(l, { root: where.cwd || dirName(home), config: p.config }), String(p.op || ''), p.params || {});
   },
 };
 

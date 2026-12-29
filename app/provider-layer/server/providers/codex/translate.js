@@ -7,6 +7,7 @@
 import path from 'node:path';
 import { replyNotice } from '../../chat/reply-text.js';
 import { splitMedia, mergeMedia } from '../media-lines.js';
+import { commandFiles, stepFiles } from '../step-files.js';
 
 const OUT_MAX = 4000;
 const clip = (s, n = OUT_MAX) => (s.length > n ? `${s.slice(0, n)}\n…` : s);
@@ -87,6 +88,21 @@ export function inputOf(item) {
   if (t === 'imageGeneration') return str(item.revisedPrompt);
   return '';
 }
+/** The files a step works on: its own changes and reads as Codex lists them; a command's by what Codex parsed it to read. */
+export function filesOf(item) {
+  const t = item && item.type, cwd = str(item && item.cwd);
+  if (t === 'fileChange') return (Array.isArray(item.changes) ? item.changes : []).flatMap(c => [{ path: str(c?.path), op: c?.kind?.type === 'delete' ? 'delete' : 'write' }, ...(str(c?.kind?.move_path) ? [{ path: c.kind.move_path, op: 'write' }] : [])]);
+  if (t === 'commandExecution') {
+    const reads = (Array.isArray(item.commandActions) ? item.commandActions : []).filter(a => a && a.type === 'read' && str(a.path)).map(a => ({ path: a.path, op: 'read', cwd, guess: true }));
+    return [...reads, ...commandFiles(shellLine(str(item.command)), cwd)];
+  }
+  if (t === 'imageView') return [{ path: str(item.path), op: 'read', cwd }];
+  if (t === 'imageGeneration') return str(item.savedPath) ? [{ path: item.savedPath, op: 'write' }] : [];
+  if (t === 'mcpToolCall' || t === 'dynamicToolCall') return stepFiles(str(item.tool), item.arguments, { cwd });
+  return [];
+}
+/** A command as Codex runs it (bash -lc '…'), without its shell. */
+const shellLine = line => { const m = /^(?:\S*\/)?(?:ba|z|da)?sh -l?c ([\s\S]+)$/.exec(line); if (!m) return line; const q = m[1].trim(); return /^'[\s\S]*'$/.test(q) ? q.slice(1, -1).replace(/'\\''/g, "'") : /^"[\s\S]*"$/.test(q) ? q.slice(1, -1).replace(/\\(["\\$`])/g, '$1') : q; };
 /** How a finished step went: its output, whether it went well, its exit code. */
 export function resultOf(item) {
   const t = item && item.type;
@@ -208,7 +224,7 @@ export class RunTranslator {
     const input = inputOf(item);
     this.tools.set(id, { t0: Date.now(), item });
     this.lastPhase = null;
-    this.emit({ type: 'tool.start', toolId: id, name: t, title: titleOf(item), toolKind: kindOf(item), ...(input ? { input } : {}), raw: json(item).slice(0, 4000) });
+    this.emit({ type: 'tool.start', toolId: id, name: t, title: titleOf(item), toolKind: kindOf(item), ...(input ? { input } : {}), raw: json(item).slice(0, 4000), files: filesOf(item) });
   }
   delta(id, d) {
     if (!d) return;
@@ -256,7 +272,7 @@ export class RunTranslator {
     const r = resultOf(item);
     const ms = Number.isFinite(item.durationMs) ? item.durationMs : Date.now() - tool.t0;
     this.emit({ type: 'tool.end', toolId: id, name: t, title: titleOf(item), ok: r.ok, status: r.declined ? 'declined' : r.ok ? 'completed' : 'failed', text: clip(r.text),
-      ...(r.exitCode !== undefined ? { exitCode: r.exitCode } : {}), ms, ...(t === 'commandExecution' && str(item.cwd) ? { cwd: str(item.cwd) } : {}) });
+      ...(r.exitCode !== undefined ? { exitCode: r.exitCode } : {}), ms, ...(t === 'commandExecution' && str(item.cwd) ? { cwd: str(item.cwd) } : {}), ...(r.ok ? { files: filesOf(item) } : {}) });
   }
   plan(p) {
     this.planned = true;

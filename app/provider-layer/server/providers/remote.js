@@ -76,6 +76,22 @@ function readEvents(res,onEvent,resolve,reject) {
   });
 }
 
+// A file as it comes: the open answer, for its caller to read (or resume) to its end. Same origin, no redirects, as json().
+export async function raw(base,path,auth,{method='GET',signal,timeoutMs=30000}={}) {
+  if (typeof path!=='string' || !/^\/(?!\/)/.test(path) || /[\\#\s]/.test(path)) throw incompatible();
+  const u=new URL(path,base.origin);
+  if (u.origin!==base.origin || u.username || u.password) throw incompatible();
+  const deadline=AbortSignal.timeout(timeoutMs);
+  const res=await new Promise((resolve,reject)=>{
+    const req=base.lib.request(u,{method,headers:{Accept:'*/*',...auth},lookup:base.lookup,agent:false,
+      signal:signal?AbortSignal.any([signal,deadline]):deadline},resolve);
+    req.on('error',reject);
+    req.end();
+  }).catch(err=>{ throw deadline.aborted?fail('timeout','Provider did not respond in time.'):safe(err); });
+  if (res.statusCode<200 || res.statusCode>=300) { res.resume(); throw refusal(res.statusCode); }
+  return res;
+}
+
 export async function json(base,path,auth,{method='GET',body,signal,timeoutMs=16000,expectError,onEvent,multipart,upload,maxBytes=16*1024*1024}={}) {
   if (typeof path!=='string' || !/^\/(?!\/)/.test(path) || /[\\#\s]/.test(path)) throw incompatible();
   const u=new URL(path,base.origin);

@@ -5,6 +5,8 @@ import { fail } from '../remote.js';
 import { KIND, OpenCodeLink } from './link.js';
 import { LinkChat } from './chat.js';
 import { list, str } from './translate.js';
+import { pcFiles } from '../pc-files.js';
+import { OpenCodeSource } from './pc-files.js';
 
 const manifest = BUILTIN_MANIFESTS.find(m => m.id === KIND);
 const defaults = Object.fromEntries(manifest.fields.filter(f => f.default !== undefined).map(f => [f.key, f.default]));
@@ -45,6 +47,11 @@ const adapter = {
     return { defaultId: link.chat.first, agents: rows.map(a => ({ id: a.id, name: a.id === link.chat.first ? own.slice(0, 60) : title(str(a.name) || a.id).slice(0, 60), role: str(a.description).slice(0, 120) || 'OpenCode agent', emoji: '⚡' })) };
   },
   async discover(p) { const { agents } = await adapter.agents(p); return { ok: true, agents: agents.map(a => ({ nativeId: a.id, name: a.name })) }; },
+  /** The files its agent works on, for the office's Agent PC (../pc-files.js, ./pc-files.js): { op, params, sessionKey }. */
+  async pcFiles(p) {
+    const link = await linkFor(p).ready();
+    return pcFiles().call(p.connectionId, new OpenCodeSource(link, { config: link.config }), String(p.op || ''), p.params || {});
+  },
   /** Its page in Agent Providers: what this connection reaches. Nothing there is changed from the office. */
   async menu(p) {
     const link = await linkFor(p).ready();

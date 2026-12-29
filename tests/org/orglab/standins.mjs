@@ -75,6 +75,8 @@ serve(arg('letta'), async ({ req, res, path, q, method, data }) => {
 // ---------------------------------------------------------------- Agent Zero
 serve(arg('zero'), async ({ req, path, data }) => {
   if (req.headers['x-api-key'] !== KEY) return [401, { error: 'no' }];
+  // (its files, for the office's Agent PC: the real one gives any by its full path, and leaves out what is not there)
+  if (path === '/api/api_files_get') return [200, Object.fromEntries((data?.paths || []).filter(p => p === '/a0/usr/workdir/lab-report.md').map(p => [p.split('/').pop(), Buffer.from('# From Zero\n').toString('base64')]))];
   if (!data?.context_id && path !== '/api/api_message') return [400, { error: 'context_id is required' }];
   let c = data.context_id ? zero.contexts.get(data.context_id) : null;
   if (data.context_id && !c) return [404, { error: 'Chat context not found' }];

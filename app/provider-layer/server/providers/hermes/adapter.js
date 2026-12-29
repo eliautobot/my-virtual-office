@@ -15,6 +15,8 @@ import { LinkActivity } from './activity.js';
 import { LinkTasks } from './tasks.js';
 import { menuCall } from './menu.js';
 import { filesCall } from './files.js';
+import { pcFiles } from '../pc-files.js';
+import { HermesSource } from './pc-files.js';
 import { LinkScreen } from './screen.js';
 
 const manifest = BUILTIN_MANIFESTS.find(m => m.id === KIND);
@@ -172,6 +174,13 @@ const adapter = {
     if (!manifest.computer.ops.includes(op)) throw fail('unsupported', `There is no file call ${op}`);
     if ((p.config || {}).access === 'chat' && manifest.computer.writes.includes(op)) throw fail('forbidden', 'This connection has Chat only access: files on Hermes\' computer are not changed from here');
     return filesCall(await linkFor(p), op, p.params || {});
+  },
+  /** The files its agent works on, for the office's Agent PC (../pc-files.js, ./pc-files.js): { op, params, sessionKey }. */
+  async pcFiles(p) {
+    const l = await linkFor(p);
+    await l.whenConnected();
+    const source = await new HermesSource(l, { profile: String(p.agentKey || ''), sessionKey: String(p.sessionKey || ''), config: p.config }).open();
+    return pcFiles().call(p.connectionId + '/' + p.agentKey, source, String(p.op || ''), p.params || {});
   },
 
   // ---------------------------------------------------------------- its screen (./screen.js: Hermes' Bot Desktop)

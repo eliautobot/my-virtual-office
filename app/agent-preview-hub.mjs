@@ -23,13 +23,27 @@ const PREVIEW_CONTENT_ZOOM_MAX = 200;
 const PREVIEW_BUBBLE_COLLISION_GAP = 10;
 const PREVIEW_CLIENT_STATE_STORAGE_KEY = 'vo-agent-preview-state-v1';
 const PREVIEW_DISMISSAL_LIMIT = 200;
+const SECTIONS = Object.freeze(['live', 'recent', 'sources', 'outputs', 'files', 'saved', 'screen']);
+const BUBBLE_QUIET_MS = 25000;     // (how long a live bubble stays over the desk of an agent that is done)
+const COMPUTER_ROOT = 'computer';   // (files anywhere on the agent's computer, by their full path: agent_pc.COMPUTER)
+
+/** A text of the office in the person's language (vo-i18n.js), its {values} filled in. */
+const say = (text, values = {}) => (globalThis.VOI18n?.t ? globalThis.VOI18n.t(text, values) : text.replace(/\{(\w+)\}/g, (all, key) => (key in values ? values[key] : all)));
+// What the office's server or a provider answered, in the person's language where the office knows the sentence.
+const heard = text => (globalThis.VOI18n?.said ? globalThis.VOI18n.said(text) : String(text ?? ''));
+
+// (the agent's own folder is named by the office; a connected one by the person)
+const rootName = root => (root.kind === 'home' ? say(root.label) : root.label);
+
+/** Whether a stored tab was opened by an agent's step, not by a person. */
+export const openedByTool = tab => /^tool:/.test(String(tab?.source || '')) && ['file', 'url'].includes(tab.kind);
 
 // Pixel icons from the shared sprite (index.html <symbol id="i-*">), never emoji (UI-07).
 const KIND_ICONS = Object.freeze({
   browser: 'globe', url: 'link', html: 'code', image: 'image', pdf: 'note',
-  video: 'film', audio: 'music', markdown: 'note', code: 'code', text: 'file', file: 'file',
+  video: 'film', audio: 'music', markdown: 'note', code: 'code', text: 'file', file: 'file', document: 'note',
 });
-const ICON_NAMES = new Set([...Object.values(KIND_ICONS), 'monitor', 'folder', 'warn', 'hourglass', 'clock', 'book', 'sparkle', 'save']);
+const ICON_NAMES = new Set([...Object.values(KIND_ICONS), 'edit', 'monitor', 'folder', 'warn', 'hourglass', 'clock', 'book', 'sparkle', 'save']);
 function iconHtml(name, cls = '') {
   const id = ICON_NAMES.has(name) ? name : 'file';
   return `<svg class="vo-icon${cls ? ` ${cls}` : ''}" aria-hidden="true" focusable="false"><use href="#i-${id}"/></svg>`;
@@ -111,6 +125,8 @@ export function normalizePreviewTarget(raw = {}) {
   const rootId = String(raw.rootId || '').trim();
   const savedId = String(raw.savedId || '').trim();
   if (rootId) normalized.rootId = rootId;
+  const activityId = String(raw.activityId || '').trim();
+  if (activityId && !rootId) normalized.activityId = activityId;
   if (savedId) normalized.savedId = savedId;
   if (raw.workspaceOnly) normalized.workspaceOnly = true;
   const publicationSerial = Number(raw.publicationSerial || raw.serial || 0);
@@ -129,6 +145,30 @@ export function previewTargetKey(target) {
   if (target.savedId) return `${target.agentId}:saved:${target.savedId}`;
   if (target.rootId) return `${target.agentId}:file:${target.rootId}:${target.path}`;
   return `${target.agentId}:file:${target.workdir || ''}:${target.path}`;
+}
+
+/** The files the live bubbles show, from what the server says agents work on now or finished a moment ago: [{ key, agentId, file }], the
+ *  oldest first. dismissed: files a person closed, until the agent touches them again. */
+export function liveFileEntries(agents = [], dismissed = new Map()) {
+  const out = [];
+  for (const row of agents) {
+    if (!row?.working && Number(row?.quietMs || 0) > BUBBLE_QUIET_MS) continue;
+    for (const file of Array.isArray(row?.files) ? row.files : []) {
+      if (!row.agentId || !file?.rootId || !file.path) continue;
+      const key = previewTargetKey({ agentId: row.agentId, kind: 'file', rootId: file.rootId, path: file.path });
+      if ((dismissed.get(key) || 0) < Number(file.touch || 0)) out.push({ key, agentId: row.agentId, file });
+    }
+  }
+  return out.sort((a, b) => Number(a.file.touch) - Number(b.file.touch));
+}
+
+/** The first line where a text differs from what it was, counted from 0; -1: it is the same. */
+export function firstChangedLine(before = '', after = '') {
+  if (before === after) return -1;
+  let at = 0;
+  const end = Math.min(before.length, after.length);
+  while (at < end && before[at] === after[at]) at++;
+  return after.slice(0, at).split('\n').length - 1;
 }
 
 export function previewTargetsForAgent(targets = [], agentId = '') {
@@ -194,6 +234,7 @@ export function normalizePreviewBubbleSettings(value = {}) {
     displayMode: display.displayMode,
     size: display.size,
     contentZoom,
+    live: value?.live !== false,   // (bubbles over the desks of agents at work)
   };
 }
 
@@ -404,7 +445,7 @@ function escapeHtml(value) {
   })[char]);
 }
 
-function sanitizeHtml(html) {
+function sanitizeHtml(html, own = false) {
   const parser = new DOMParser();
   const doc = parser.parseFromString(String(html || ''), 'text/html');
   doc.querySelectorAll('script, iframe, object, embed, base, meta[http-equiv], link[rel="preload"], link[rel="modulepreload"]').forEach(node => node.remove());
@@ -417,6 +458,8 @@ function sanitizeHtml(html) {
       }
     }
   }
+  // (the office's own words in a page its reader made: agent_pc_view.py)
+  if (own) doc.querySelectorAll('[data-say]').forEach(node => { node.textContent = say(node.textContent); });
   const policy = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob: http: https:; media-src data: blob:; style-src 'unsafe-inline'; font-src data:;">`;
   return `<!doctype html><html><head>${policy}${doc.head.innerHTML}</head><body>${doc.body.innerHTML}</body></html>`;
 }
@@ -428,7 +471,7 @@ async function responseText(response) {
       const payload = await response.json();
       message = payload?.error?.message || payload?.error || payload?.message || message;
     } catch { /* keep status */ }
-    throw new Error(message);
+    throw new Error(heard(message));
   }
   return response.text();
 }
@@ -440,25 +483,17 @@ function makeEmptyState(message, icon = 'monitor') {
   return empty;
 }
 
-function contentUrl(target) {
+/** Where a file is: a folder of its agent's PC and the path in it. */
+const placeOf = target => ({ rootId: target.rootId || target.place?.rootId || '', path: target.place?.path || target.path || '' });
+function contentUrl(target, { route = 'content', ...flags } = {}) {
   if (!target?.descriptor) return '';
-  if (target.savedId || target.rootId) {
-    const params = new URLSearchParams({
-      rootId: target.rootId || '',
-      path: target.path || '',
-      savedId: target.savedId || '',
-      v: target.descriptor.version || '',
-    });
-    return `/api/agent-pc/${encodeURIComponent(target.agentId)}/content?${params}`;
-  }
-  const params = new URLSearchParams({
-    agentId: target.agentId,
-    path: target.path,
-    workdir: target.workdir || '',
-    v: target.descriptor.version || '',
-  });
-  return `/api/previews/content?${params}`;
+  const place = placeOf(target);
+  const params = new URLSearchParams(target.savedId ? { savedId: target.savedId } : place);
+  params.set('v', target.descriptor.version || '');
+  for (const [key, on] of Object.entries(flags)) if (on) params.set(key, '1');
+  return `/api/agent-pc/${encodeURIComponent(target.agentId)}/${route}?${params}`;
 }
+const sizeWords = n => { let v = Number(n) || 0, unit = 0; while (v >= 1024 && unit < 3) { v /= 1024; unit++; } return (unit ? v.toFixed(1) : v) + ' ' + ['bytes', 'KB', 'MB', 'GB'][unit]; };
 
 export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fetch?.bind(globalThis), storage = null } = {}) {
   const panel = document.getElementById('agentPreviewPanel');
@@ -471,6 +506,8 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
   const meta = panel.querySelector('.agent-preview-meta');
   const refreshButton = panel.querySelector('[data-preview-action="refresh"]');
   const saveButton = panel.querySelector('[data-preview-action="save"]');
+  const editButton = panel.querySelector('[data-preview-action="edit"]');
+  const downloadButton = panel.querySelector('[data-preview-action="download"]');
   const openButton = panel.querySelector('[data-preview-action="open"]');
   const maximizeButton = panel.querySelector('[data-preview-action="maximize"]');
   const snapLeftButton = panel.querySelector('[data-preview-action="snap-left"]');
@@ -488,6 +525,12 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
   const panelSurface = document.createElement('div');
   panelSurface.className = 'agent-preview-render-surface';
   stage.replaceChildren(panelSurface);
+  // (what a person should know of the file on show: deleted, cut short, changed while they edit it)
+  const noticeBar = document.createElement('div');
+  noticeBar.className = 'agent-pc-notice';
+  noticeBar.setAttribute('role', 'status');
+  noticeBar.hidden = true;
+  stage.before(noticeBar);
   let clientStorage = storage;
   if (!clientStorage) {
     try { clientStorage = globalThis.localStorage; } catch { clientStorage = null; }
@@ -520,6 +563,15 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
   const stateSaveTimers = new Map();
   let explicitCursor = 0;
   let destroyed = false;
+  // what agents work on now (the server's word, agent_pc_live.py), whichever chat is open
+  const live = { supported: false, serial: -1, agents: new Map() };
+  const liveDismissed = new Map();   // a live file a person closed → the touch they saw
+  const liveFollowed = new Map();    // agent → the touch its bubble last turned to
+  let livePick = null;               // the live file a person chose to stay with: { agentId, key }
+  let liveTarget = null;             // the file the Live section shows
+  // edits: a file's key → { text, base, revision, changed }: kept while other files are looked at, until saved or dropped
+  const drafts = new Map();
+  let editing = '';
 
   function persistClientState() {
     const dismissedEntries = Array.from(dismissedPublications.entries()).slice(-PREVIEW_DISMISSAL_LIMIT);
@@ -563,8 +615,13 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
   function activeTarget() {
     const selected = targets.find(item => previewTargetKey(item) === activeKey);
     if (selected && (!currentAgentId || selected.agentId === currentAgentId)) return selected;
-    const agentTargets = currentAgentId ? previewTargetsForAgent(targets, currentAgentId) : targets;
+    const agentTargets = currentAgentId ? tabTargets(currentAgentId) : targets;
     return agentTargets[agentTargets.length - 1] || null;
+  }
+
+  /** The files a person has open in an agent's PC: not those only its live bubble shows. */
+  function tabTargets(agentId) {
+    return previewTargetsForAgent(targets, agentId).filter(target => !target.live || target.kept);
   }
 
   function bubbleTargetsForAgent(agentId) {
@@ -573,6 +630,7 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
 
   function applyPreviewBubbleSettings(value) {
     previewBubbleSettings = normalizePreviewBubbleSettings(value);
+    if (live.supported) syncLiveBubbles();
     updatePositions();
     return previewBubbleSettings;
   }
@@ -626,13 +684,59 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
     pdfDocumentCache.delete(key);
   }
 
+  /** A file nothing here can show: what it is, and its download. */
+  function fileCard(target, compact, why = '') {
+    const { descriptor } = target, card = document.createElement('div');
+    card.className = 'agent-pc-file-card';
+    card.innerHTML = `<span class="vo-empty-icon">${kindIcon('file')}</span><strong>${escapeHtml(descriptor.name || target.title)}</strong><small>${escapeHtml(sizeWords(descriptor.size))}</small>`;
+    if (compact) return card;
+    const text = document.createElement('p');
+    text.textContent = heard(why) || say('This kind of file has no preview. Download it to open it.');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = say('Download');
+    button.addEventListener('click', () => downloadTarget(target));
+    card.append(text, button);
+    return card;
+  }
+  /** A file no browser shows (Word, Excel, an archive …), as the page the office made of it. */
+  async function renderPage(container, target, compact) {
+    if (!container.querySelector('iframe')) container.replaceChildren(makeEmptyState(say('Opening the file…'), 'hourglass'));
+    const { version } = target.descriptor;
+    try {
+      const source = await responseText(await fetchImpl(contentUrl(target, { route: 'view' }), { cache: 'no-store' }));
+      if (target.descriptor?.version !== version) return;
+      const frame = document.createElement('iframe');
+      frame.className = compact ? 'agent-preview-document agent-preview-compact-frame' : 'agent-preview-document';
+      frame.title = target.title;
+      frame.setAttribute('sandbox', '');
+      frame.srcdoc = sanitizeHtml(source, true);
+      frame.tabIndex = compact ? -1 : 0;
+      container.replaceChildren(frame);
+    } catch (error) {
+      container.replaceChildren(fileCard(target, compact, error.message || ''));
+    }
+  }
+  function downloadTarget(target) {
+    const url = contentUrl(target, { download: true });
+    if (!url) return;
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = target.descriptor?.name || target.title || '';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }
+
   async function renderFile(container, target, compact) {
     const descriptor = target.descriptor;
     if (!descriptor) {
-      container.replaceChildren(makeEmptyState(target.error || 'Preparing file preview…', target.error ? 'warn' : 'hourglass'));
+      container.replaceChildren(makeEmptyState(target.error || say('Opening the file…'), target.error ? 'warn' : 'hourglass'));
       return;
     }
     const url = contentUrl(target);
+    if (descriptor.view === 'none') { container.replaceChildren(fileCard(target, compact)); return; }
+    if (descriptor.view === 'page') return renderPage(container, target, compact);
     if (descriptor.kind === 'image') {
       const image = document.createElement('img');
       image.className = 'agent-preview-image';
@@ -692,7 +796,8 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
     }
 
     try {
-      const source = await responseText(await fetchImpl(url, { cache: 'no-store' }));
+      const source = await responseText(await fetchImpl(descriptor.cut ? contentUrl(target, { head: true }) : url, { cache: 'no-store' }));
+      if (target.descriptor !== descriptor && target.descriptor?.version !== descriptor.version) return;   // (it changed meanwhile: the newer one is drawn)
       if (descriptor.kind === 'html') {
         const frame = document.createElement('iframe');
         frame.className = compact ? 'agent-preview-document agent-preview-compact-frame' : 'agent-preview-document';
@@ -713,10 +818,27 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
         container.replaceChildren(rendered);
         return;
       }
-      const pre = document.createElement('pre');
+      const was = container.firstElementChild, same = was?.matches?.('pre.agent-preview-source') && container.dataset.previewKey === previewTargetKey(target);
+      const pre = same ? was : document.createElement('pre');
+      const before = same ? container._previewText || '' : source;
+      // (a bubble shows the piece an agent just wrote, or the beginning)
+      const line = firstChangedLine(before, source), lines = compact ? source.split('\n') : null;
+      const from = compact && line > 12 ? line - 6 : 0;
       pre.className = `agent-preview-source language-${descriptor.language || 'text'}`;
-      pre.textContent = compact && source.length > 3500 ? `${source.slice(0, 3500)}\n…` : source;
-      container.replaceChildren(pre);
+      pre.textContent = compact ? (from ? '…\n' : '') + lines.slice(from).join('\n').slice(0, 3500) + (source.length > 3500 ? '\n…' : '') : source;
+      container._previewText = source;
+      container.dataset.previewKey = previewTargetKey(target);
+      if (!same) container.replaceChildren(pre);
+      else if (!compact && line >= 0 && container.dataset.followChanges === 'true') {
+        // (the live view goes to where the agent just wrote)
+        const spot = document.createRange(), textNode = pre.firstChild, offset = source.split('\n').slice(0, line).join('\n').length;
+        if (textNode) {
+          spot.setStart(textNode, Math.min(offset, textNode.length));
+          const box = spot.getBoundingClientRect(), frame = container.getBoundingClientRect();
+          container.scrollTo({ top: Math.max(0, container.scrollTop + box.top - frame.top - frame.height / 3), behavior: 'smooth' });
+        }
+        pre.classList.remove('is-changed'); void pre.offsetWidth; pre.classList.add('is-changed');
+      }
     } catch (error) {
       container.replaceChildren(makeEmptyState(error.message || 'Could not load file', 'warn'));
     }
@@ -745,32 +867,55 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
     return renderFile(container, target, compact);
   }
 
+  async function askDescriptor(agentId, params) {
+    const response = await fetchImpl(`/api/agent-pc/${encodeURIComponent(agentId)}/descriptor?${new URLSearchParams(params)}`, { cache: 'no-store' });
+    const data = await response.json().catch(() => ({}));
+    if (response.ok && data.ok) return data.preview;
+    // (a refusal that stays true — no such place, a credential, too large — is asked again only now and then, not on
+    //  every two-second refresh)
+    throw Object.assign(new Error(heard(data?.error?.message || data?.error || data?.message || '') || `Preview request failed (${response.status})`),
+      { settled: [400, 403, 404, 413, 415].includes(response.status), code: data?.error?.code || '' });
+  }
+
   async function hydrateFileTarget(target) {
     if (target.kind !== 'file') return target;
-    const isAgentPCFile = Boolean(target.rootId || target.savedId);
-    const params = isAgentPCFile
-      ? new URLSearchParams({ rootId: target.rootId || '', path: target.path || '', savedId: target.savedId || '' })
-      : new URLSearchParams({ agentId: target.agentId, path: target.path, workdir: target.workdir || '' });
     try {
-      const endpoint = isAgentPCFile
-        ? `/api/agent-pc/${encodeURIComponent(target.agentId)}/descriptor?${params}`
-        : `/api/previews/descriptor?${params}`;
-      const response = await fetchImpl(endpoint, { cache: 'no-store' });
-      const data = await response.json();
-      if (!response.ok || !data.ok) {
-        // (a refusal that stays true — no workspace, outside it, a file type or size it cannot show — is asked
-        //  again only now and then, not on every two-second refresh)
-        target.errorSettled = [403, 404, 413, 415].includes(response.status) ? Date.now() : 0;
-        throw new Error(data?.error?.message || data?.error || data?.message || `Preview request failed (${response.status})`);
+      if (!target.savedId && !target.rootId && !target.place) {
+        // (a path an agent or a chat named: the server says where it is, in a folder or on the agent's computer)
+        const response = await fetchImpl(`/api/previews/descriptor?${new URLSearchParams({ agentId: target.agentId, path: target.path, workdir: target.workdir || '' })}`, { cache: 'no-store' });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.ok) throw Object.assign(new Error(heard(data?.error?.message || data?.error || '') || `Preview request failed (${response.status})`), { settled: response.status < 500 });
+        target.place = { rootId: data.preview.rootId || 'home', path: data.preview.path };
       }
-      target.descriptor = data.preview;
-      target.title = target.title || data.preview.name;
+      target.descriptor = await askDescriptor(target.agentId, target.savedId ? { savedId: target.savedId } : placeOf(target));
+      target.title = target.title || target.descriptor.name;
       target.error = '';
       target.errorSettled = 0;
     } catch (error) {
-      target.error = error.message || 'File preview unavailable';
+      // (a file that was on show and is gone, or out of reach for a moment, stays on show as it was)
+      if (target.descriptor && ['file_not_found', 'root_offline', 'unavailable', 'timeout'].includes(error.code)) {
+        if (error.code === 'file_not_found') target.descriptor = { ...target.descriptor, gone: true, editable: false };
+        target.errorSettled = Date.now();
+        return target;
+      }
+      target.errorSettled = error.settled ? Date.now() : 0;
+      target.descriptor = null;
+      target.error = error.message || say('This file cannot be opened right now.');
     }
     return target;
+  }
+
+  /** Asks for a file's state again. Whoever asks (the bubble, the window, the clock), every place that shows it is told of a change. */
+  async function refreshFileTarget(target) {
+    const stateOf = () => `${target.descriptor?.version || ''}|${Boolean(target.descriptor?.gone)}|${target.error || ''}`, previous = stateOf();
+    await hydrateFileTarget(target);
+    if (destroyed || stateOf() === previous) return false;
+    const key = previewTargetKey(target), inPanel = currentSection === 'preview' && activeKey === key && panel.style.display !== 'none';
+    // (a file being edited is never redrawn under the person's hands: they are told that it changed)
+    if (inPanel && editing === key) { noticeFor(target); if (!target.workspaceOnly) renderBubble(target.agentId); }
+    else if (inPanel || target === liveTarget) renderAll();
+    else renderAllBubbles();
+    return true;
   }
 
   function bubbleTarget(agentId) {
@@ -828,6 +973,10 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
 
   function renderBubble(agentId) {
     const target = bubbleTarget(agentId);
+    if (target && (target.pendingPreview || target.stale) && !hiddenBubbleAgents.has(agentId)) {
+      delete target.pendingPreview; delete target.stale;
+      refreshFileTarget(target).then(changed => { if (!destroyed && !changed) renderBubble(agentId); });
+    }
     if (!target) {
       const staleState = bubbles.get(agentId);
       staleState?.el.querySelector('.agent-preview-bubble-stage')?._agentPreviewCleanup?.();
@@ -877,7 +1026,8 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
     const agentCount = bubbleTargetsForAgent(agentId).length;
     state.el.setAttribute('aria-label', `Open ${agentId} preview window`);
     state.el.querySelector('strong').innerHTML = `${kindIcon(target.descriptor?.kind || target.kind)} ${escapeHtml(target.title)}`;
-    state.el.querySelector('.agent-preview-count').textContent = agentCount > 1 ? `${agentCount}` : 'LIVE';
+    state.el.querySelector('.agent-preview-count').textContent = agentCount > 1 ? `${agentCount}` : say('LIVE');
+    state.el.dataset.working = String(!target.live || Boolean(live.agents.get(agentId)?.working));
     renderBubbleTabs(state, agentId, target);
     const renderKey = previewTargetKey(target);
     const version = target.descriptor?.version || target.error || '';
@@ -931,32 +1081,40 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
     const epoch = Date.parse(value || '');
     if (!Number.isFinite(epoch)) return '';
     const seconds = Math.max(0, Math.round((Date.now() - epoch) / 1000));
-    if (seconds < 60) return 'now';
-    if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
-    if (seconds < 86400) return `${Math.floor(seconds / 3600)}h`;
-    return `${Math.floor(seconds / 86400)}d`;
+    const words = new Intl.RelativeTimeFormat(globalThis.VOI18n?.language || 'en', { numeric: 'auto', style: 'narrow' });
+    if (seconds < 60) return words.format(0, 'second');
+    if (seconds < 3600) return words.format(-Math.floor(seconds / 60), 'minute');
+    if (seconds < 86400) return words.format(-Math.floor(seconds / 3600), 'hour');
+    return words.format(-Math.floor(seconds / 86400), 'day');
   }
 
-  function showAgentPCToast(message) {
+  function showAgentPCToast(message, action = null) {
     panel.querySelector('.agent-pc-toast')?.remove();
     const toast = document.createElement('div');
     toast.className = 'agent-pc-toast';
     toast.textContent = message;
+    if (action) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = action[0];
+      button.addEventListener('click', () => { toast.remove(); action[1](); });
+      toast.append(button);
+    }
     panel.appendChild(toast);
-    setTimeout(() => toast.remove(), 4200);
+    setTimeout(() => toast.remove(), action ? 12000 : 4200);
   }
 
   async function jsonRequest(url, options = {}) {
     const response = await fetchImpl(url, { cache: 'no-store', ...options });
     const data = await response.json().catch(() => ({}));
     if (!response.ok || data.ok === false) {
-      throw new Error(data?.error?.message || data?.error || data?.message || `Request failed (${response.status})`);
+      throw new Error(heard(data?.error?.message || data?.error || data?.message || '') || `Request failed (${response.status})`);
     }
     return data;
   }
 
   function serializableTabs(agentId) {
-    return previewTargetsForAgent(targets, agentId).filter(target => target.kind !== 'browser').slice(-MAX_TARGETS_PER_AGENT).map(target => ({
+    return tabTargets(agentId).filter(target => target.kind !== 'browser').slice(-MAX_TARGETS_PER_AGENT).map(target => ({
       agentId: target.agentId,
       kind: target.kind,
       path: target.path || '',
@@ -976,7 +1134,7 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
     const previous = agentViewStates.get(normalizedAgentId) || {};
     const selected = targets.find(target => target.agentId === normalizedAgentId && previewTargetKey(target) === activeKey);
     const state = {
-      section: ['recent', 'sources', 'outputs', 'files', 'saved', 'screen', 'preview'].includes(currentSection) ? currentSection : 'recent',
+      section: [...SECTIONS, 'preview'].includes(currentSection) ? currentSection : 'recent',
       activeKey: selected ? activeKey : (previous.activeKey || ''),
     };
     if (state.section === 'preview' && !state.activeKey) state.section = 'recent';
@@ -986,7 +1144,7 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
 
   function applyAgentViewState(agentId) {
     const state = agentViewStates.get(String(agentId || '')) || {};
-    currentSection = ['recent', 'sources', 'outputs', 'files', 'saved', 'screen', 'preview'].includes(state.section) ? state.section : 'recent';
+    currentSection = [...SECTIONS, 'preview'].includes(state.section) ? state.section : 'recent';
     activeKey = typeof state.activeKey === 'string' ? state.activeKey : '';
     if (currentSection === 'preview' && !targets.some(target => target.agentId === agentId && previewTargetKey(target) === activeKey)) {
       currentSection = 'recent';
@@ -1021,7 +1179,7 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
     const agentName = profile.name || currentAgentId || 'Agent';
     title.textContent = `${agentName}'s PC`;
     if (identityName) identityName.textContent = agentName;
-    if (identityProvider) identityProvider.textContent = `${profile.providerKind || 'Agent'} · ${profile.archived ? 'Archived' : 'Read only'}`;
+    if (identityProvider) identityProvider.textContent = [profile.providerKind || 'Agent', profile.archived ? say('Archived') : ''].filter(Boolean).join(' · ');
     for (const section of ['recent', 'sources', 'outputs', 'saved']) {
       const count = panel.querySelector(`[data-agent-pc-count="${section}"]`);
       if (count) {
@@ -1030,6 +1188,7 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
         count.dataset.zero = String(n === 0);
       }
     }
+    updateLiveButton();
     // (an OpenClaw or Hermes agent on the provider layer: its live screen — Hermes' own desktop, OpenClaw's browser)
     const screenKind = layerScreenKind(currentAgentId);
     const screenButton = sectionButtons.find(button => button.dataset.agentPcSection === 'screen');
@@ -1042,6 +1201,7 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
     sectionButtons.forEach(button => button.classList.toggle('active', button.dataset.agentPcSection === currentSection));
     const connect = panel.querySelector('[data-agent-pc-action="connect"]');
     if (connect) connect.hidden = !summary?.capabilities?.connectFolder;
+    if (rootsContainer) rootsContainer.dataset.heading = say('Connected folders');
     renderAgentPCRoots(summary);
   }
 
@@ -1069,15 +1229,18 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
     screenView = { agentId: currentAgentId, el, destroy: () => mounted.destroy() };
   }
 
+  const folderRoots = summary => (summary?.roots || []).filter(root => root.id !== COMPUTER_ROOT);
+  /** Whether a remembered file's folder is still one of the agent's (its own computer is, while it can be asked). */
+  const knownRoot = (summary, rootId) => !rootId || (rootId === COMPUTER_ROOT ? summary?.capabilities?.computer !== false : (summary?.roots || []).some(root => root.id === rootId));
   function renderAgentPCRoots(summary) {
     if (!rootsContainer) return;
     rootsContainer.replaceChildren();
-    for (const root of (summary?.roots || [])) {
+    for (const root of folderRoots(summary)) {
       const row = document.createElement('div');
       row.className = 'agent-pc-root-row';
       row.dataset.online = String(Boolean(root.online));
       row.title = root.displayPath || root.label;
-      row.innerHTML = `<span class="agent-pc-root-status"></span><strong>${escapeHtml(root.label)}</strong>`;
+      row.innerHTML = `<span class="agent-pc-root-status"></span><strong>${escapeHtml(rootName(root))}</strong>`;
       row.addEventListener('click', () => {
         currentSection = 'files';
         renderPanel();
@@ -1138,9 +1301,9 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
     if (!restoredAgents.has(normalizedAgentId)) {
       restoredAgents.add(normalizedAgentId);
       const state = summary.state && typeof summary.state === 'object' ? summary.state : {};
-      const restorableRootIds = new Set((summary.roots || []).map(root => root.id));
       for (const raw of (Array.isArray(state.tabs) ? state.tabs : []).slice(-MAX_TARGETS_PER_AGENT)) {
-        if (raw?.kind === 'file' && raw.rootId && !restorableRootIds.has(raw.rootId)) {
+        // (up to 0.23.6 every file a step named got a tab of its own: the live view and Recent have those now)
+        if ((raw?.kind === 'file' && !knownRoot(summary, raw.rootId)) || openedByTool(raw)) {
           prunedInvalidRoot = true;
           continue;
         }
@@ -1155,14 +1318,13 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
         && targets.some(item => item.agentId === normalizedAgentId && previewTargetKey(item) === state.activeKey)
         ? state.activeKey
         : '';
-      const restoredSection = ['recent', 'sources', 'outputs', 'files', 'saved', 'screen'].includes(state.section)
+      const restoredSection = SECTIONS.includes(state.section)
         ? state.section
         : (state.section === 'preview' && restoredActiveKey ? 'preview' : 'recent');
       agentViewStates.set(normalizedAgentId, { section: restoredSection, activeKey: restoredActiveKey });
     }
-    const validRootIds = new Set((summary.roots || []).map(root => root.id));
     for (const staleKey of targets
-      .filter(target => target.agentId === normalizedAgentId && target.kind === 'file' && target.rootId && !validRootIds.has(target.rootId))
+      .filter(target => target.agentId === normalizedAgentId && target.kind === 'file' && !target.live && !knownRoot(summary, target.rootId))
       .map(previewTargetKey)) {
       closeTarget(staleKey, { rememberDismissal: false, render: false });
       prunedInvalidRoot = true;
@@ -1188,6 +1350,11 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
     });
     if (item.kind === 'file' && item.rootId && item.path) return normalizePreviewTarget({
       agentId: currentAgentId, kind: 'file', path: item.path, rootId: item.rootId,
+      title: item.title, source: `agent-pc:${section}`, workspaceOnly: true,
+    });
+    // (a row from before its place was known: the server looks for it when it is opened)
+    if (item.kind === 'file' && item.openable && item.id) return normalizePreviewTarget({
+      agentId: currentAgentId, kind: 'file', path: item.rawPath || item.title, activityId: item.id,
       title: item.title, source: `agent-pc:${section}`, workspaceOnly: true,
     });
     return null;
@@ -1218,12 +1385,15 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
       const row = document.createElement('button');
       row.type = 'button';
       row.className = 'agent-pc-resource-row';
-      const kind = item.kind === 'url' ? 'url' : (item.mimeType?.startsWith('image/') ? 'image' : 'file');
+      const kind = item.kind === 'url' ? 'url' : item.fileKind || (item.mimeType?.startsWith('image/') ? 'image' : 'file');
       row.innerHTML = `<span class="agent-pc-resource-icon">${kindIcon(kind)}</span><span class="agent-pc-resource-copy"><strong>${escapeHtml(item.title || item.path || item.url || 'Resource')}</strong><small>${escapeHtml(item.path || item.url || item.rawPath || (item.contentAvailable ? 'Saved copy' : 'Unavailable source'))}</small></span><span class="agent-pc-resource-time">${escapeHtml(relativeTime(item.lastSeenAt || item.createdAt))}</span>`;
       row.disabled = !target;
       if (!target) {
-        row.title = 'Outside a connected folder · history only';
-        row.querySelector('.agent-pc-resource-time').textContent = 'History only';
+        row.title = say('Outside a connected folder · history only');
+        row.querySelector('.agent-pc-resource-time').textContent = say('History only');
+      } else if (item.state === 'gone') {
+        row.classList.add('is-gone');
+        row.querySelector('.agent-pc-resource-time').textContent = say('Deleted');
       }
       row.addEventListener('click', () => target ? openTarget(target, { showWindow: true }) : showAgentPCToast('Connect the containing folder to open this item.'));
       if (section === 'saved') {
@@ -1260,7 +1430,7 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
     wrap.appendChild(list);
     if (older.children.length) {
       const summaryLine = document.createElement('summary');
-      summaryLine.textContent = 'History only · ' + older.children.length + ' outside connected folders';
+      summaryLine.textContent = say('History only') + ' · ' + older.children.length;
       history.append(summaryLine,older);
       history.open = !list.children.length;
       wrap.appendChild(history);
@@ -1302,7 +1472,6 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
             }
           });
         } else {
-          row.disabled = !entry.previewable;
           row.addEventListener('click', () => openTarget({
             agentId: currentAgentId, kind: 'file', path: entry.path, rootId: root.id,
             title: entry.name, source: 'agent-pc:files', workspaceOnly: true,
@@ -1317,8 +1486,8 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
   function renderFiles(summary) {
     const wrap = document.createElement('div');
     wrap.className = 'agent-pc-browser';
-    wrap.innerHTML = `<div class="agent-pc-browser-header"><h2>Files</h2><small>Provider-owned · read only</small></div>`;
-    const roots = summary?.roots || [];
+    wrap.innerHTML = `<div class="agent-pc-browser-header"><h2>Files</h2></div>`;
+    const roots = folderRoots(summary);
     if (!roots.length) {
       wrap.innerHTML += '<div class="agent-pc-empty">No shared folders for this agent. ' + (summary?.capabilities?.connectFolder ? 'Connect an approved folder to browse its files.' : 'Shared folders need to be enabled on this connection. Recent work and saved items are still available.') + '</div>';
       panelSurface.replaceChildren(wrap);
@@ -1328,14 +1497,14 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
       const details = document.createElement('details');
       details.className = 'agent-pc-tree-root';
       details.open = root.id === 'home';
-      details.innerHTML = `<summary><span class="vo-status-dot${root.online ? ' is-on' : ''}" aria-hidden="true"></span> ${escapeHtml(root.label)}${root.online ? '' : ' · Offline'}</summary>`;
+      details.innerHTML = `<summary><span class="vo-status-dot${root.online ? ' is-on' : ''}" aria-hidden="true"></span> ${escapeHtml(rootName(root))}${root.online ? '' : ' · Offline'}</summary>`;
       const children = document.createElement('div');
       children.className = 'agent-pc-tree-children';
       if (root.kind === 'connected') {
         const disconnect = document.createElement('button');
         disconnect.type = 'button';
         disconnect.className = 'agent-pc-tree-disconnect';
-        disconnect.textContent = 'Disconnect';
+        disconnect.textContent = say('Disconnect');
         disconnect.setAttribute('aria-label', `Disconnect ${root.label}`);
         disconnect.addEventListener('click', () => disconnectAgentPCRoot(root));
         details.appendChild(disconnect);
@@ -1364,8 +1533,10 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
       return;
     }
     updateAgentPCChrome(summary);
-    meta.textContent = summary.profile?.archived ? 'Archived files · Read only' :
-      summary.roots?.some(root=>root.online) ? 'Connected folders · Read only' : 'Activity and saved items · No shared folders online';
+    showNotice('');
+    if (currentSection === 'live') { dropScreen(); renderLive(); return; }
+    meta.textContent = summary.profile?.archived ? say('Archived files · Read only') :
+      folderRoots(summary).some(root=>root.online) ? say('Connected folders') : summary.capabilities?.computer ? say('Files this agent worked on') : say('Activity and saved items · No shared folders online');
     if (currentSection === 'screen') { renderScreen(); return; }
     dropScreen();
     if (currentSection === 'files') renderFiles(summary);
@@ -1388,15 +1559,17 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
       dropScreen();
       applyAgentViewState(currentAgentId);
     }
-    let requestedSection = ['recent', 'sources', 'outputs', 'files', 'saved', 'screen'].includes(section) ? section : '';
+    let requestedSection = SECTIONS.includes(section) ? section : '';
     if (requestedSection) currentSection = requestedSection;
     panel.style.display = 'flex';
     panelSurface.replaceChildren(makeEmptyState('Loading Agent PC…', 'hourglass'));
     try {
       const pcSummary = await loadAgentPCSummary(currentAgentId, { force: true });
       if (request !== pcRequest) return null;
-      if (section === 'auto') requestedSection = pcSummary?.roots?.some(r=>r.online) ? 'files' : 'recent';
-      if (!requestedSection && !targetKey && switchingAgent) applyAgentViewState(currentAgentId);
+      const atWork = Boolean(live.agents.get(currentAgentId)?.files?.length);
+      if (section === 'auto') requestedSection = atWork ? 'live' : folderRoots(pcSummary).some(r=>r.online) ? 'files' : 'recent';
+      // (opened while its agent is at work: what it works on; else where the person left it)
+      if (!requestedSection && !targetKey && switchingAgent) { applyAgentViewState(currentAgentId); if (atWork) requestedSection = 'live'; }
       if (requestedSection) {
         currentSection = requestedSection;
         activeKey = agentViewStates.get(currentAgentId)?.activeKey || '';
@@ -1419,18 +1592,19 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
   }
 
   function renderTabs() {
+    const at = tabs.scrollLeft;
     tabs.replaceChildren();
-    for (const target of (currentAgentId ? previewTargetsForAgent(targets, currentAgentId) : [])) {
+    for (const target of (currentAgentId ? tabTargets(currentAgentId) : [])) {
       const key = previewTargetKey(target);
       const tab = document.createElement('button');
       tab.type = 'button';
       tab.className = 'agent-preview-tab';
       tab.dataset.active = String(key === activeKey);
       tab.title = target.path || target.url || target.title;
-      tab.innerHTML = `<span>${kindIcon(target.descriptor?.kind || target.kind)} ${escapeHtml(target.title)}</span><span class="agent-preview-tab-close" aria-label="Close preview">×</span>`;
+      tab.innerHTML = `<span>${kindIcon(target.descriptor?.kind || target.kind)} ${isDirty(key) ? '• ' : ''}${escapeHtml(target.title)}</span><span class="agent-preview-tab-close" aria-label="Close preview">×</span>`;
       tab.addEventListener('click', event => {
         if (event.target.closest('.agent-preview-tab-close')) {
-          closeTarget(key);
+          closeTab(key);
           return;
         }
         activeKey = key;
@@ -1440,6 +1614,10 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
       });
       tabs.appendChild(tab);
     }
+    // (the strip stays where it was; the open one is in sight, also when it is the newest, past the edge)
+    tabs.scrollLeft = at;
+    const open = currentSection === 'preview' ? tabs.querySelector('[data-active="true"]') : null;
+    if (open) tabs.scrollLeft = Math.max(open.offsetLeft - tabs.offsetLeft + open.offsetWidth - tabs.clientWidth + 9, Math.min(tabs.scrollLeft, open.offsetLeft - tabs.offsetLeft - 9));
   }
 
   function renderPanel() {
@@ -1456,24 +1634,39 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
         });
       }
     }
-    openButton.disabled = !(target && currentSection === 'preview');
-    saveButton.disabled = !(target && currentSection === 'preview' && target.kind !== 'browser');
+    const shown = shownTarget(), file = shown?.kind === 'file' ? shown : null;
+    openButton.disabled = !shown;
+    saveButton.disabled = !(shown && shown.kind !== 'browser');
+    if (editButton) {
+      editButton.disabled = !file?.descriptor?.editable;
+      editButton.title = heard(file?.descriptor?.why) || say('Edit');
+      editButton.setAttribute('aria-pressed', String(Boolean(editing) && currentSection === 'preview' && editing === activeKey));
+    }
+    if (downloadButton) downloadButton.disabled = !file?.descriptor;
     refreshButton.disabled = !currentAgentId;
     renderTabs();
     panelSurface.hidden = false;
     if (currentSection === 'preview' && target) {
       dropScreen();
-      meta.textContent = [target.path || target.url || (target.kind === 'browser' ? 'Live desktop' : ''), target.rootId ? 'Read only' : ''].filter(Boolean).join(' · ');
+      meta.textContent = metaOf(target);
+      meta.title = heard(target.descriptor?.why);
+      panelSurface.dataset.followChanges = 'false';
+      if (editing === activeKey && drafts.has(activeKey)) { renderEditor(target); return; }
+      noticeFor(target);
       renderTarget(panelSurface, target, false);
     } else {
       renderWorkspaceSection();
     }
   }
 
+  function renderAllBubbles() {
+    const withBubble = new Set(targets.filter(item => !item.workspaceOnly).map(item => item.agentId));
+    for (const agentId of [...bubbles.keys()]) if (!withBubble.has(agentId)) renderBubble(agentId);
+    for (const agentId of withBubble) renderBubble(agentId);
+  }
+
   function renderAll() {
-    const liveAgents = new Set(targets.filter(item => !item.workspaceOnly).map(item => item.agentId));
-    for (const agentId of bubbles.keys()) if (!liveAgents.has(agentId)) renderBubble(agentId);
-    for (const agentId of liveAgents) renderBubble(agentId);
+    renderAllBubbles();
     if (panel.style.display !== 'none') renderPanel();
   }
 
@@ -1482,6 +1675,9 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
     if (index < 0) return;
     const [removed] = targets.splice(index, 1);
     if (rememberDismissal) rememberPublicationDismissal(removed);
+    if (rememberDismissal && removed.live) liveDismissed.set(key, Number(removed.touch || 0));
+    drafts.delete(key);
+    if (editing === key) editing = '';
     expandedPdfViews.get(key)?.destroy();
     expandedPdfViews.delete(key);
     disposePdfDocument(key);
@@ -1520,6 +1716,7 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
 
   function openWindow(key = '') {
     const target = targets.find(item => previewTargetKey(item) === key) || activeTarget();
+    if (target?.live) target.kept = true;   // (opened by a person: it stays open when the agent goes on)
     const agentId = target?.agentId || currentAgentId;
     if (key) activeKey = key;
     if (agentId) return openAgentPC(agentId, { targetKey: key || (target ? previewTargetKey(target) : '') });
@@ -1530,8 +1727,14 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
   }
 
   async function openTarget(raw, { showWindow = false } = {}) {
-    const normalized = normalizePreviewTarget(raw);
+    let normalized = normalizePreviewTarget(raw);
     if (!normalized) return null;
+    if (normalized.activityId) {
+      try {
+        const found = await askDescriptor(normalized.agentId, { activityId: normalized.activityId });
+        normalized = normalizePreviewTarget({ ...raw, activityId: '', rootId: found.rootId, path: found.path });
+      } catch (error) { showAgentPCToast(error.message); return null; }
+    }
     if (normalized.kind === 'browser') {
       const staleBrowserKeys = targets
         .filter(item => item.kind === 'browser' && item.agentId !== normalized.agentId)
@@ -1547,6 +1750,7 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
     if (target) {
       Object.assign(target, normalized, { updatedAt: new Date().toISOString() });
       if (!normalized.workspaceOnly) delete target.workspaceOnly;
+      else if (target.live) { delete target.workspaceOnly; target.kept = true; }
       targets.splice(targets.indexOf(target), 1);
       targets.push(target);
     } else {
@@ -1595,6 +1799,7 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
       const response = await fetchImpl(`/api/previews?after=${explicitCursor}`, { cache: 'no-store' });
       const data = await response.json();
       if (!response.ok || !data.ok) return;
+      applyLive(data.live);
       for (const record of (data.previews || [])) {
         const serial = Number(record.serial) || 0;
         explicitCursor = Math.max(explicitCursor, serial);
@@ -1619,17 +1824,16 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
     // folder after the user disconnects it).
     const visibleBubbleKeys = new Set(bubbleActiveKeys.values());
     const fileTargets = targets.filter(item => {
-      if (item.kind !== 'file' || item.savedId) return false;
+      if (item.kind !== 'file' || item.savedId || item.pendingPreview) return false;
       const key = previewTargetKey(item);
       const visibleInBubble = !item.workspaceOnly && visibleBubbleKeys.has(key) && !hiddenBubbleAgents.has(item.agentId);
       const visibleInPC = panel.style.display !== 'none' && currentSection === 'preview' && key === activeKey;
       return visibleInBubble || visibleInPC;
     });
+    if (liveTarget && currentSection === 'live' && panel.style.display !== 'none' && !fileTargets.includes(liveTarget)) fileTargets.push(liveTarget);
     for (const target of fileTargets) {
       if (target.error && target.errorSettled && Date.now() - target.errorSettled < 30000) continue;
-      const previous = target.descriptor?.version || '';
-      await hydrateFileTarget(target);
-      if ((target.descriptor?.version || '') !== previous) renderAll();
+      await refreshFileTarget(target);
     }
   }
 
@@ -1699,10 +1903,300 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
     }
   }
 
+  // ── the live view ──
+  /** The file on show: a tab, or what the Live section follows. */
+  function shownTarget() {
+    if (currentSection === 'live') return liveTarget?.descriptor || liveTarget?.error ? liveTarget : null;
+    return currentSection === 'preview' ? activeTarget() : null;
+  }
+  const metaOf = target => {
+    const d = target.descriptor;
+    return [d?.location || target.path || target.url || (target.kind === 'browser' ? say('Live desktop') : ''), d?.gone ? say('Deleted') : target.kind === 'file' && d && d.text && !d.editable ? say('Read only') : ''].filter(Boolean).join(' · ');
+  };
+
+  function showNotice(text, actions = []) {
+    noticeBar.replaceChildren();
+    noticeBar.hidden = !text;
+    if (!text) return;
+    const words = document.createElement('span');
+    words.textContent = text;
+    noticeBar.append(words, ...actions.map(([label, run]) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.addEventListener('click', run);
+      return button;
+    }));
+  }
+  function noticeFor(target) {
+    const d = target?.descriptor, draft = drafts.get(previewTargetKey(target));
+    if (editing && editing === previewTargetKey(target) && draft) {
+      if (d?.gone) return showNotice(say('This file was deleted while you were editing it. Your text is still here.'));
+      if (d?.revision && d.revision !== draft.revision) return showNotice(say('This file was changed while you were editing it.'), [[say('Keep my text'), () => rebase(target)], [say('Take the new version'), () => dropDraft(target)]]);
+      return showNotice('');
+    }
+    if (d?.gone) return showNotice(say('This file was deleted. This is the last version the office saw.'));
+    if (d?.cut) return showNotice(say('Only the beginning of this file is shown.'), [[say('Download'), () => downloadTarget(target)]]);
+    return showNotice('');
+  }
+
+  function updateLiveButton() {
+    const button = sectionButtons.find(item => item.dataset.agentPcSection === 'live'), row = live.agents.get(currentAgentId);
+    if (!button) return;
+    button.dataset.working = String(Boolean(row?.working));
+    const count = button.querySelector('b');
+    if (count) { count.textContent = String(row?.files?.length || 0); count.dataset.zero = String(!row?.files?.length); }
+  }
+
+  /** What the server says agents work on now. */
+  function applyLive(snapshot) {
+    if (!snapshot || !Array.isArray(snapshot.agents)) { live.supported = false; return; }
+    const fresh = !live.supported || snapshot.serial !== live.serial, before = live.agents.get(currentAgentId);
+    live.supported = true;
+    live.serial = snapshot.serial;
+    live.agents = new Map(snapshot.agents.map(row => [String(row.agentId), row]));
+    syncLiveBubbles();   // (each time: a bubble goes by the clock)
+    if (!fresh) return;
+    if (panel.style.display === 'none' || !currentAgentId) return;
+    updateLiveButton();
+    if (currentSection === 'live') renderPanel();
+    // (its lists follow, too)
+    if ((live.agents.get(currentAgentId)?.files?.[0]?.touch || 0) !== (before?.files?.[0]?.touch || 0)) {
+      const agentId = currentAgentId;
+      loadAgentPCSummary(agentId, { force: true }).then(() => {
+        if (agentId === currentAgentId && panel.style.display !== 'none' && ['recent', 'sources', 'outputs'].includes(currentSection)) renderPanel();
+      }).catch(() => {});
+    }
+  }
+
+  function syncLiveBubbles() {
+    const wanted = previewBubbleSettings.live ? liveFileEntries([...live.agents.values()], liveDismissed) : [], keys = new Set(wanted.map(entry => entry.key));
+    let changed = false;
+    for (const target of targets.filter(item => item.live && !keys.has(previewTargetKey(item)))) {
+      changed = true;
+      if (target.kept) { delete target.live; delete target.kept; target.workspaceOnly = true; }
+      else closeTarget(previewTargetKey(target), { rememberDismissal: false, render: false });
+    }
+    for (const { key, agentId, file } of wanted) {
+      const known = targets.find(item => previewTargetKey(item) === key);
+      if (known?.live && known.touch === file.touch) continue;
+      changed = true;
+      const target = known || { ...normalizePreviewTarget({ agentId, kind: 'file', rootId: file.rootId, path: file.path, title: file.title, source: 'live', runId: file.runId, sessionKey: file.sessionKey }), pendingPreview: true };
+      if (known) {
+        if (known.workspaceOnly) { delete known.workspaceOnly; known.kept = true; }
+        known.stale = true;
+        targets.splice(targets.indexOf(known), 1);
+      }
+      Object.assign(target, { live: true, touch: file.touch, op: file.op });
+      targets.push(target);
+      while (previewTargetEvictionIndex(targets, agentId) >= 0) {
+        const old = targets.find(item => item.agentId === agentId && item !== target && !drafts.has(previewTargetKey(item))) || targets[previewTargetEvictionIndex(targets, agentId)];
+        if (!old || old === target) break;
+        closeTarget(previewTargetKey(old), { rememberDismissal: false, render: false });
+      }
+      // (the bubble turns to what the agent touched last)
+      if (file.touch > (liveFollowed.get(agentId) || 0)) { liveFollowed.set(agentId, file.touch); bubbleActiveKeys.set(agentId, key); }
+    }
+    if (changed) renderAllBubbles();
+  }
+
+  function renderLive() {
+    const row = live.agents.get(currentAgentId), files = row?.files || [];
+    const picked = livePick?.agentId === currentAgentId ? files.find(file => liveKey(file) === livePick.key) : null;
+    if (livePick && !picked) livePick = null;
+    const file = picked || files[0] || null;
+    let view = panelSurface.querySelector(':scope > .agent-pc-live');
+    if (!view) {
+      view = document.createElement('div');
+      view.className = 'agent-pc-live';
+      view.innerHTML = '<div class="agent-pc-live-head"><span class="agent-pc-live-state"></span><div class="agent-pc-live-files" role="tablist"></div></div><div class="agent-pc-live-stage"></div>';
+      panelSurface.replaceChildren(view);
+      liveTarget = null;
+    }
+    const stateLine = view.querySelector('.agent-pc-live-state'), list = view.querySelector('.agent-pc-live-files'), stageBox = view.querySelector('.agent-pc-live-stage');
+    stateLine.dataset.working = String(Boolean(row?.working));
+    stateLine.textContent = row?.working ? say('Working now') : files.length ? say('Just finished') : say('Not working right now');
+    list.replaceChildren(...files.map(item => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'agent-pc-live-file';
+      chip.setAttribute('role', 'tab');
+      chip.setAttribute('aria-selected', String(item === file));
+      chip.title = item.path;
+      chip.innerHTML = `${iconHtml(item.op === 'write' ? 'edit' : 'book')}<span>${escapeHtml(item.title)}</span>`;
+      chip.addEventListener('click', () => { livePick = item === files[0] ? null : { agentId: currentAgentId, key: liveKey(item) }; renderPanel(); });
+      return chip;
+    }));
+    if (picked && picked !== files[0]) {
+      const follow = document.createElement('button');
+      follow.type = 'button';
+      follow.className = 'agent-pc-live-follow';
+      follow.textContent = say('Follow the agent');
+      follow.addEventListener('click', () => { livePick = null; renderPanel(); });
+      list.append(follow);
+    }
+    meta.textContent = file ? (liveTarget && previewTargetKey(liveTarget) === liveKey(file) ? metaOf(liveTarget) : file.path) : say('Files this agent opens or changes show up here at once');
+    if (!file) {
+      liveTarget = null;
+      stageBox.replaceChildren(makeEmptyState(row?.working ? say('This agent is working. Its files show up here as soon as it opens or changes one.') : say('Nothing is being worked on right now.'), 'monitor'));
+      return;
+    }
+    stageBox.dataset.followChanges = 'true';
+    const key = liveKey(file);
+    if (!liveTarget || previewTargetKey(liveTarget) !== key) {
+      liveTarget = { ...normalizePreviewTarget({ agentId: currentAgentId, kind: 'file', rootId: file.rootId, path: file.path, title: file.title, source: 'live', workspaceOnly: true }), touch: 0 };
+      stageBox.replaceChildren(makeEmptyState(say('Opening the file…'), 'hourglass'));
+      view.dataset.drawn = '';
+    }
+    const target = liveTarget;
+    if (target.touch !== file.touch) {
+      target.touch = file.touch;
+      hydrateFileTarget(target).then(() => { if (liveTarget === target && currentSection === 'live' && panel.style.display !== 'none') renderPanel(); });
+    }
+    const drawn = `${key}|${target.descriptor?.version || ''}|${Boolean(target.descriptor?.gone)}|${target.error || ''}`;
+    if ((target.descriptor || target.error) && view.dataset.drawn !== drawn) {
+      view.dataset.drawn = drawn;
+      renderTarget(stageBox, target, false);
+    }
+    noticeFor(target);
+  }
+  const liveKey = file => previewTargetKey({ agentId: currentAgentId, kind: 'file', rootId: file.rootId, path: file.path });
+
+  // ── editing ──
+  const isDirty = key => { const draft = drafts.get(key); return Boolean(draft && draft.text !== draft.base); };
+  async function startEditing() {
+    let target = shownTarget();
+    if (!target?.descriptor?.editable) return;
+    if (currentSection === 'live') target = await openTarget({ ...target, live: undefined, workspaceOnly: true, source: 'agent-pc:live' }, { showWindow: true });
+    if (!target) return;
+    const key = previewTargetKey(target);
+    if (editing === key) { stopEditing(); return; }
+    if (!drafts.has(key)) {
+      try {
+        await hydrateFileTarget(target);
+        if (!target.descriptor?.editable) { renderPanel(); return; }
+        const { revision } = target.descriptor, text = await responseText(await fetchImpl(contentUrl(target), { cache: 'no-store' }));
+        drafts.set(key, { text: text.replace(/\r\n?/g, '\n').replace(/^\uFEFF/, ''), base: text.replace(/\r\n?/g, '\n').replace(/^\uFEFF/, ''), revision });
+      } catch (error) { showAgentPCToast(error.message); return; }
+    }
+    editing = key;
+    activeKey = key;
+    currentSection = 'preview';
+    renderPanel();
+    panelSurface.querySelector('textarea')?.focus();
+  }
+  /** Back to reading. Changes not saved stay with the file until it is closed. */
+  function stopEditing() {
+    if (!isDirty(editing)) drafts.delete(editing);
+    editing = '';
+    renderPanel();
+  }
+  function renderEditor(target) {
+    const key = previewTargetKey(target), draft = drafts.get(key);
+    let form = panelSurface.querySelector(':scope > .agent-pc-editor');
+    if (form?.dataset.key !== key) {
+      form = document.createElement('div');
+      form.className = 'agent-pc-editor';
+      form.dataset.key = key;
+      form.innerHTML = '<textarea spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea><div class="agent-pc-editor-bar"><span></span><button type="button" data-do="cancel"></button><button type="button" class="is-main" data-do="save"></button></div>';
+      const box = form.querySelector('textarea');
+      box.setAttribute('aria-label', target.title);
+      box.value = draft.text;
+      let leaving = false;   // (Tab writes a tab; after Escape it moves on, as on any page)
+      box.addEventListener('input', () => { const was = isDirty(key); drafts.get(key).text = box.value; if (was !== isDirty(key)) { renderTabs(); drawEditorBar(form, target); } });
+      box.addEventListener('keydown', event => {
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); saveDraft(target); return; }
+        if (event.key === 'Escape') { leaving = true; return; }
+        if (event.key === 'Tab' && !event.shiftKey && !leaving) { event.preventDefault(); box.setRangeText('\t', box.selectionStart, box.selectionEnd, 'end'); box.dispatchEvent(new Event('input')); }
+        leaving = false;
+      });
+      form.querySelector('[data-do="save"]').addEventListener('click', () => saveDraft(target));
+      form.querySelector('[data-do="cancel"]').addEventListener('click', async () => {
+        if (isDirty(key) && !(await confirmAction(say('Discard your changes?'), say('What you changed in {file} is lost.', { file: target.title }), say('Discard')))) return;
+        drafts.delete(key);
+        stopEditing();
+      });
+      panelSurface.replaceChildren(form);
+    }
+    const box = form.querySelector('textarea');
+    if (box.value !== draft.text) box.value = draft.text;
+    drawEditorBar(form, target);
+    noticeFor(target);
+  }
+  function drawEditorBar(form, target) {
+    const key = previewTargetKey(target), dirty = isDirty(key), saving = drafts.get(key)?.saving;
+    form.querySelector('.agent-pc-editor-bar span').textContent = saving ? say('Saving…') : dirty ? say('Not saved yet') : say('No changes');
+    const [cancel, save] = form.querySelectorAll('button');
+    cancel.textContent = dirty ? say('Cancel') : say('Done');
+    save.textContent = say('Save');
+    save.disabled = !dirty || Boolean(saving);
+  }
+  const putFile = (target, content, revision) => jsonRequest(`/api/agent-pc/${encodeURIComponent(target.agentId)}/file`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...placeOf(target), content, revision }),
+  });
+  async function saveDraft(target) {
+    const key = previewTargetKey(target), draft = drafts.get(key);
+    if (!draft || draft.saving || !isDirty(key)) return;
+    draft.saving = true;
+    const text = draft.text, before = draft.base;
+    renderPanel();
+    try {
+      const { preview } = await putFile(target, text, draft.revision);
+      draft.saving = false;
+      Object.assign(target, { descriptor: preview, error: '', errorSettled: 0 });
+      Object.assign(draft, { base: text, revision: preview.revision });
+      if (!isDirty(key)) { drafts.delete(key); if (editing === key) editing = ''; }
+      renderAll();
+      showAgentPCToast(say('{file} saved.', { file: target.title }), [say('Undo'), async () => {
+        try {
+          const back = await putFile(target, before, preview.revision);
+          drafts.delete(key);
+          target.descriptor = back.preview;
+          renderAll();
+          showAgentPCToast(say('{file} is as it was before.', { file: target.title }));
+        } catch (error) { showAgentPCToast(error.message); }
+      }]);
+    } catch (error) {
+      draft.saving = false;
+      await hydrateFileTarget(target);
+      renderPanel();
+      showAgentPCToast(error.message);
+    }
+  }
+  /** The person's text over the newer version: saving it then replaces that one. */
+  async function rebase(target) {
+    await hydrateFileTarget(target);
+    const draft = drafts.get(previewTargetKey(target));
+    if (draft && target.descriptor?.revision) draft.revision = target.descriptor.revision;
+    renderPanel();
+  }
+  function dropDraft(target) {
+    drafts.delete(previewTargetKey(target));
+    editing = '';
+    renderPanel();
+    startEditing();
+  }
+  async function closeTab(key) {
+    const target = targets.find(item => previewTargetKey(item) === key);
+    if (isDirty(key) && !(await confirmAction(say('Discard your changes?'), say('What you changed in {file} is lost.', { file: target?.title || '' }), say('Discard')))) return;
+    drafts.delete(key);
+    if (target?.live) { delete target.kept; if (activeKey === key) { activeKey = ''; currentSection = 'live'; } renderAll(); scheduleAgentPCStateSave(target.agentId); return; }
+    closeTarget(key);
+  }
+  function handleLeaving(event) {
+    if ([...drafts.keys()].some(isDirty)) event.preventDefault();
+  }
+  function handleLanguage() {
+    if (panel.style.display !== 'none') renderPanel();
+  }
+
   function handleToolPreview(event) {
     const target = classifyPreviewToolEvent(event.detail || {});
     if (!target) return;
+    // (the server tells itself which files agents work on, for every agent and whether its chat is open or not)
+    if (live.supported && target.kind === 'file') return;
     openTarget(target);
+    if (live.supported && target.kind === 'url') return;
     jsonRequest(`/api/agent-pc/${encodeURIComponent(target.agentId)}/activity`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1727,11 +2221,12 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
     for (const key of [...treeCache.keys()]) if (key.startsWith(`${currentAgentId}:`)) treeCache.delete(key);
     await loadAgentPCSummary(currentAgentId, { force: true });
     if (currentSection === 'preview') await refreshTarget();
+    else if (currentSection === 'live' && liveTarget) await hydrateFileTarget(liveTarget);
     renderPanel();
   }
 
   async function saveActiveTarget() {
-    const target = activeTarget();
+    const target = shownTarget();
     if (!target || target.kind === 'browser' || !currentAgentId) return;
     const owner = currentAgentId;
     try {
@@ -1739,8 +2234,7 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
       if (target.kind === 'url') {
         body = { kind: 'url', url: target.url, title: target.title };
       } else {
-        let rootId = target.rootId || '';
-        let path = target.descriptor?.path || target.path;
+        let { rootId, path } = placeOf(target);
         if (!rootId) {
           const resolved = await jsonRequest(`/api/agent-pc/${encodeURIComponent(currentAgentId)}/activity`, {
             method: 'POST',
@@ -1807,14 +2301,16 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
 
   refreshButton?.addEventListener('click', refreshAgentPC);
   saveButton?.addEventListener('click', saveActiveTarget);
+  editButton?.addEventListener('click', startEditing);
+  downloadButton?.addEventListener('click', () => { const target = shownTarget(); if (target) downloadTarget(target); });
   openButton?.addEventListener('click', () => {
-    const target = activeTarget();
+    const target = shownTarget();
     if (!target) return;
     if (target.kind === 'browser') {
       document.getElementById('browser-toggle')?.click();
       return;
     }
-    const url = target.kind === 'url' ? target.url : contentUrl(target);
+    const url = target.kind === 'url' ? target.url : contentUrl(target, target.descriptor?.view === 'page' && !target.descriptor.text ? { route: 'view' } : {});
     if (url) window.open(url, '_blank', 'noopener,noreferrer');
   });
   snapLeftButton?.addEventListener('click', () => setSnapButtons(controller.snap('left')));
@@ -1831,6 +2327,8 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
   window.addEventListener('vo:agent-tool-preview', handleToolPreview);
   window.addEventListener('vo:open-agent-preview', handleExplicitPreview);
   window.addEventListener('vo:settings-saved', handleSettingsSaved);
+  window.addEventListener('vo:languagechange', handleLanguage);
+  window.addEventListener('beforeunload', handleLeaving);
 
   const explicitTimer = setInterval(pollExplicitTargets, PREVIEW_POLL_MS);
   const versionTimer = setInterval(pollFileVersions, FILE_VERSION_POLL_MS);
@@ -1858,6 +2356,7 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
     getSettings: () => ({ ...previewBubbleSettings }),
     updatePositions,
     getTargets: () => targets.map(item => ({ ...item })),
+    getLive: () => [...live.agents.values()].map(row => ({ ...row })),
     destroy() {
       destroyed = true;
       stateSaveTimers.forEach(timer => clearTimeout(timer));
@@ -1868,6 +2367,8 @@ export function createAgentPreviewHub({ resolveAnchor, fetchImpl = globalThis.fe
       window.removeEventListener('vo:agent-tool-preview', handleToolPreview);
       window.removeEventListener('vo:open-agent-preview', handleExplicitPreview);
       window.removeEventListener('vo:settings-saved', handleSettingsSaved);
+      window.removeEventListener('vo:languagechange', handleLanguage);
+      window.removeEventListener('beforeunload', handleLeaving);
       bubbles.forEach(state => {
         state.el.querySelector('.agent-preview-bubble-stage')?._agentPreviewCleanup?.();
         state.el.remove();

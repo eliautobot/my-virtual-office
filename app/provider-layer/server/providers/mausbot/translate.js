@@ -1,6 +1,8 @@
 // My Virtual Office. Copyright (c) 2026 My Virtual Office. Licensed under the GNU AGPL-3.0 (see LICENSE).
 // Translation only. Whitelist fields from the desktop protocol, not whole SSE frames (which can include
 // machine information, authentication cards and raw image bytes).
+import { stepFiles } from '../step-files.js';
+
 export const list = v => Array.isArray(v) ? v : [];
 export const str = v => typeof v === 'string' ? v : '';
 export const valid = id => typeof id === 'string' && /^[\w-]{1,180}$/.test(id);
@@ -170,7 +172,7 @@ export class Turn {
         if (e.itemType === 'tool' && e.itemId && !this.tools.has(e.itemId)) {
           const name = str(e.title || e.tool) || 'tool';
           this.tools.set(e.itemId, name);
-          this.emit({ type: 'tool.start', toolId: e.itemId, name, title: name, input: str(e.input) });
+          this.emit({ type: 'tool.start', toolId: e.itemId, name, title: name, input: str(e.input), files: stepFiles(name, str(e.input)) });
         }
         break;
       case 'item.completed':

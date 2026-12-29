@@ -35,7 +35,7 @@ SELF = os.path.dirname(os.path.dirname(HERE))
 LAB = os.path.join(SELF, "tests", "tools", "org-lab.sh")
 FILES = {"lab": ("test_org_lab.py", "live_lab.py"), "story": ("live_story.py",), "faults": ("live_faults.py",),
          "abuse": ("live_abuse.py",), "passcode": ("live_passcode.py",), "browser": ("live_browser.mjs",), "groups": ("live_groups.mjs",),
-         "providers": ("live_providers.mjs",),
+         "providers": ("live_providers.mjs",), "files": ("live_files.mjs",),
          "stress": ("live_stress.py",), "upgrade": ("live_upgrade.py",)}
 OWN_LAB = ("lab", "stress", "upgrade")   # (these start and stop what they need themselves)
 
@@ -57,7 +57,7 @@ def run(suite, options, on_host, base, port, tree):
         with HostLab(base, port, tree, *(["--passcode", passcode] if passcode else [])) as host:
             return tests(suite, options, {**host.env(), "ORG_PASSCODE": passcode})
     try:
-        started = subprocess.run([LAB, "start", "--fresh"], env={**os.environ, "ORG_LAB_PASSCODE": passcode, "ORG_LAB_PROVIDERS": "1" if suite == "providers" else "0"}).returncode
+        started = subprocess.run([LAB, "start", "--fresh"], env={**os.environ, "ORG_LAB_PASSCODE": passcode, "ORG_LAB_PROVIDERS": "1" if suite in ("providers", "files") else "0"}).returncode
         if started:
             return started
         return tests(suite, options, {"ORG_PASSCODE": passcode, "ORG_URL": f"http://127.0.0.1:{port}", "ORG_LAB_ROOT": os.path.join(base, "lab"),

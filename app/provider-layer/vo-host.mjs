@@ -251,6 +251,15 @@ export async function createHost({ data, secret, keyFile = null, officeDir = nul
     if (r.connectionId && r.adopted) connections.fire(r.connectionId, 'create');
     return ok(r);
   } });
+  // the files an agent works on, for the office server's Agent PC: it has checked who asks (a person who manages the office) and
+  // which file; an opened one is a private copy in this layer's own data folder, whose place is told to the office server alone
+  router.add({ method: 'POST', path: '/api/pl/internal/agent-files', cap: 'chat.use', internal: true, bodyLimit: 16 * 1024 * 1024, handler: async ({ P, body }) => {
+    const b = body || {}, a = agents.get(Number(b.agent));
+    try {
+      if (b.op === 'can') return ok({ ok: true, can: agentProviders.pcFilesOf(P, a) });
+      return ok({ ok: true, ...(await agentProviders.pcFiles(P, a, String(b.op || ''), b.params && typeof b.params === 'object' ? b.params : {}, b.session, { login: String(b.by || 'office') })) });
+    } catch (e) { return ok({ ok: false, error: { code: String(e.code || 'provider_error'), message: String(e.message || 'It failed').slice(0, 500) } }, e.status || 502); }
+  } });
   // the office's agents changed (its /agents-list): read them again now, not at the next minute
   router.add({ method: 'POST', path: '/api/pl/internal/office/sync', cap: 'chat.use', internal: true, handler: () => {
     if (!officeBridge) return ok({ ok: false, error: { code: 'not_configured', message: 'The office chat bridge is off' } }, 409);

@@ -114,6 +114,7 @@
       <symbol id="i-palette" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r="1.2" fill="currentColor" stroke="none"/><circle cx="17.5" cy="10.5" r="1.2" fill="currentColor" stroke="none"/><circle cx="8.5" cy="7.5" r="1.2" fill="currentColor" stroke="none"/><circle cx="6.5" cy="12.5" r="1.2" fill="currentColor" stroke="none"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.55-2.5 5.55-5.55C21.97 6.01 17.46 2 12 2z"/></symbol>
       <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></symbol>
       <symbol id="i-undo" viewBox="0 0 24 24"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></symbol>
       <symbol id="i-save" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></symbol>
       <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
       <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
@@ -481,6 +482,7 @@
             <div class="mm-section" data-category="general">
                 <h3 class="mm-section-title">Preview bubbles</h3>
                 <p class="mm-hint">Show live files, media, web pages and Agent Browser activity above each agent's desk.</p>
+                <label class="mm-check"><input type="checkbox" id="mm-preview-live" checked> Show the file each agent is working on above its desk</label>
                 <label class="mm-label" for="mm-preview-display">Display size</label>
                 <select id="mm-preview-display" class="mm-input" title="Consistent stays the same screen size. World-scaled changes with office zoom.">
                     <option value="consistent">Consistent size</option>
@@ -1108,6 +1110,8 @@
             <svg class="vo-icon agent-preview-title-icon" aria-hidden="true" focusable="false"><use href="#i-monitor"/></svg><span id="agentPreviewPanelTitle">Agent PC</span>
             <div class="agent-preview-panel-controls">
                 <button type="button" data-preview-action="refresh" title="Refresh Agent PC" aria-label="Refresh Agent PC"><svg class="vo-icon" aria-hidden="true" focusable="false"><use href="#i-refresh"/></svg></button>
+                <button type="button" data-preview-action="edit" title="Edit" aria-label="Edit" disabled><svg class="vo-icon" aria-hidden="true" focusable="false"><use href="#i-edit"/></svg></button>
+                <button type="button" data-preview-action="download" title="Download" aria-label="Download" disabled><svg class="vo-icon" aria-hidden="true" focusable="false"><use href="#i-download"/></svg></button>
                 <button type="button" data-preview-action="save" title="Save a copy" aria-label="Save a copy"><svg class="vo-icon" aria-hidden="true" focusable="false"><use href="#i-save"/></svg></button>
                 <button type="button" data-preview-action="open" title="Open original" aria-label="Open original"><svg class="vo-icon" aria-hidden="true" focusable="false"><use href="#i-window"/></svg></button>
                 <button type="button" class="agent-preview-snap-control" data-preview-action="snap-left" title="Snap left" aria-label="Snap left"><svg class="vo-icon" aria-hidden="true" focusable="false"><use href="#i-snap-left"/></svg></button>
@@ -1123,6 +1127,7 @@
                     <span><strong data-agent-pc-name>Agent</strong><small data-agent-pc-provider>Workspace</small></span>
                 </div>
                 <nav class="agent-pc-nav">
+                    <button type="button" data-agent-pc-section="live"><svg class="vo-icon" aria-hidden="true" focusable="false"><use href="#i-pulse"/></svg>Live <b data-agent-pc-count="live" data-zero="true">0</b></button>
                     <button type="button" data-agent-pc-section="recent" class="active"><svg class="vo-icon" aria-hidden="true" focusable="false"><use href="#i-clock"/></svg>Recent <b data-agent-pc-count="recent">0</b></button>
                     <button type="button" data-agent-pc-section="sources"><svg class="vo-icon" aria-hidden="true" focusable="false"><use href="#i-book"/></svg>Sources <b data-agent-pc-count="sources">0</b></button>
                     <button type="button" data-agent-pc-section="outputs"><svg class="vo-icon" aria-hidden="true" focusable="false"><use href="#i-sparkle"/></svg>Outputs <b data-agent-pc-count="outputs">0</b></button>
@@ -1130,7 +1135,7 @@
                     <button type="button" data-agent-pc-section="saved"><svg class="vo-icon" aria-hidden="true" focusable="false"><use href="#i-save"/></svg>Saved <b data-agent-pc-count="saved">0</b></button>
                     <button type="button" data-agent-pc-section="screen" hidden><svg class="vo-icon" aria-hidden="true" focusable="false"><use href="#i-monitor"/></svg><span data-agent-pc-screen-label>Screen</span></button>
                 </nav>
-                <div class="agent-pc-roots" data-agent-pc-roots></div>
+                <div class="agent-pc-roots" data-agent-pc-roots data-heading="Connected folders"></div>
                 <button type="button" class="agent-pc-connect" data-agent-pc-action="connect">＋ Connect Folder</button>
                 <div class="agent-pc-connect-form" data-agent-pc-connect-form hidden>
                     <label>Approved location<select data-agent-pc-mapping></select></label>

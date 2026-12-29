@@ -40,9 +40,9 @@ class AgentPreviewBackendTests(unittest.TestCase):
         return mock.patch.object(server, "_find_agent_record", return_value=self.agent)
 
     def test_settings_normalization(self):
-        self.assertEqual({"displayMode": "consistent", "size": "large", "contentZoom": 100}, server._normalize_preview_bubble_settings(None))
-        self.assertEqual({"displayMode": "world", "size": "small", "contentZoom": 200}, server._normalize_preview_bubble_settings({
-            "displayMode": "world", "size": "small", "contentZoom": 450,
+        self.assertEqual({"displayMode": "consistent", "size": "large", "contentZoom": 100, "live": True}, server._normalize_preview_bubble_settings(None))
+        self.assertEqual({"displayMode": "world", "size": "small", "contentZoom": 200, "live": False}, server._normalize_preview_bubble_settings({
+            "displayMode": "world", "size": "small", "contentZoom": 450, "live": False,
         }))
 
     def test_descriptor_supports_files_and_workdirs(self):

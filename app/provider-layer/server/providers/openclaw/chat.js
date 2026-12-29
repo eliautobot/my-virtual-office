@@ -197,7 +197,7 @@ export class LinkChat {
     if (evt.event === 'session.approval') { this.reviews.frame(p); return; }
     if (/^(exec|plugin)\.approval\.(requested|resolved)$/.test(evt.event)) { this.reviews.legacy(evt); return; }
     if (evt.event === 'session.tool') {
-      if (!this.visible(p.sessionKey)) return;
+      if (!this.visible(p.sessionKey)) { this.filesOf(p); return; }
       evt = { event: 'agent', payload: { ...p, stream: 'tool' } };
     }
     if (evt.event === 'session.operation' || evt.event === 'session.observer') {
@@ -292,15 +292,28 @@ export class LinkChat {
   /** A run in a session a page has open that isn't ours (the agent answering on another channel, a scheduled job):
    *  followed and translated like ours, its events marked by its own run id — the server sends them to whoever watches. */
   observe(evt) {
-    const p = evt.payload, key = p.sessionKey, w = key && this.watched.get(key);
-    if (!w || !p.runId) return;
-    if (w.until < Date.now()) { this.unwatch({ sessionKey: key }); return; }
+    const o = this.foreignRun(evt.payload, evt.event === 'agent');
+    if (o) this.feed(o, evt);
+  }
+  /** The followed run of another channel a frame belongs to (followed from now on, when it is new), or null. */
+  foreignRun(p, agentFrame = false) {
+    const key = p.sessionKey, w = key && this.watched.get(key);
+    if (!w || !p.runId) return null;
+    if (w.until < Date.now()) { this.unwatch({ sessionKey: key }); return null; }
     const id = normalizeSessionProjectionRunId(p.runId) || String(p.runId);
-    if (this.done.has(id) || this.alias.has(id)) return;
+    if (this.done.has(id) || this.alias.has(id)) return null;
     // (only a run's beginning starts following it: a heartbeat's frames, say, are not a conversation to show)
-    if (!this.foreign.has(id) && evt.event === 'agent' && p.isHeartbeat) return;
+    if (!this.foreign.has(id) && agentFrame && p.isHeartbeat) return null;
     const o = this.follow(key, w, id);
-    if (o.key === key && !o.synthetic) this.feed(o, evt);
+    return o.key === key && !o.synthetic ? o : null;
+  }
+  /** A step of a chat no page has open. The agent's own frames tell it without its details; the session's frame has them, also
+   *  for a step another one makes (Code Mode). Only which files it works on is taken from there, for the office's live view. */
+  filesOf(p) {
+    const d = p.data;
+    if (!d?.toolCallId || d.outputOnly || !p.runId || p.isHeartbeat) return;
+    const ours = this.ours(p.runId), o = ours ? this.runs.get(ours) : this.foreignRun(p);
+    if (o && !o.tr.ended && o.key === p.sessionKey) o.tr.works(d);
   }
   /** Another channel's run in a watched session, followed (made when it is first seen). */
   follow(key, w, id, synthetic = false) {

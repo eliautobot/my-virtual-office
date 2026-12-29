@@ -42,6 +42,14 @@ for (const f of ['chat.js', 'chat-voice.js']) add(f, called(read(UI + f), 'tr'))
 add('chat-dock', called(read(UI + 'chat-dock.js'), 'i18n|count'));
 add('voice-settings', called(read(UI + 'voice-settings.js'), 'tHtml').values().filter(s => s.startsWith('{') || / /.test(s)));
 add('agent-hub', called(read('app/agent-hub.js'), 'say|count'));
+// the Agent PC: its own words, the reader's, and every reason the server and the providers give for not showing or saving a file
+{ add('agent-pc', called(read('app/agent-preview-hub.mjs'), 'say'));
+  const reasons = (f, at) => add(f, [...read('app/' + f).matchAll(at)].map(m => m[2].replace(/\\(.)/g, '$1')).filter(s => / /.test(s)));
+  for (const f of ['agent_pc.py', 'agent_pc_files.py', 'agent_pc_view.py', 'agent_pc_live.py']) if (fs.existsSync(new URL('app/' + f, root))) reasons(f, /\b(ViewError\(|FilesError\("[a-z_]+", |REST = |EMPTY = |NO_PICTURE = )"([^"{]+)"/g);
+  const P = 'provider-layer/server/providers/'; for (const f of ['pc-files.js', ...fs.readdirSync(new URL('app/' + P, root)).map(d => d + '/pc-files.js')]) if (fs.existsSync(new URL('app/' + P + f, root))) {
+    const src = read('app/' + P + f), named = { openclaw: 'OpenClaw', codex: 'Codex', hermes: 'Hermes', opencode: 'OpenCode', antigravity: 'Antigravity', nanobot: 'nanobot', 'agent-zero': 'Agent Zero' }[f.split('/')[0]];
+    // (a provider's name in front of a sentence is a value of it: the packs hold one sentence for all of them)
+    for (const m of src.matchAll(/fail\('[a-z_]+', (?:[\w.]+ \+ )?'((?:[^'\\]|\\.)+)'[,)]/g)) { const s = m[1].replace(/\\(.)/g, '$1'); if (!/ /.test(s)) continue; const general = s.startsWith(' ') ? '{name}' + s : named && s.startsWith(named + ' ') ? '{name}' + s.slice(named.length) : s; add(f, [general in packs.es ? general : s]); } } }
 // what the chat's small menus and notices say, and the words for how a voice conversation or a task stands
 { const plain = s => s.replace(/\\(.)/g, '$1').replace(/^(?:ℹ|\P{L})+?\s+(?=\p{L})/u, '');
   for (const f of ['chat-window', 'chat-dock', 'chat-voice', 'provider-screen', 'provider-browser', 'chat-upload', 'voice']) { const src = read(UI + f + '.js');

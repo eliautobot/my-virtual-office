@@ -311,9 +311,13 @@ class Handler(BaseHTTPRequestHandler):
         text = next((m["content"] for m in reversed(said) if m["role"] == "user"), "")
         is_note = bool(text and (body.get("tools") or any(isinstance(item, dict) and item.get("type") == "additional_tools" for item in body.get("input") or [])))
         step, first = WORKERS.step_for(worker, text) if is_note else ({"say": "Lab chat"}, True)
-        answer, everything = answer_text(step, text), json.dumps(body.get("input") or [], ensure_ascii=False)
+        items = [item for item in body.get("input") or [] if isinstance(item, dict)]
+        asked = max((i for i, item in enumerate(items) if item.get("role") == "user"), default=-1)
+        results = [item for item in items[asked + 1:] if str(item.get("type") or "").endswith("_call_output")]
+        call = step.get("call") if is_note and not results else None
+        answer, everything = "" if call else answer_text(step, text), json.dumps(body.get("input") or [], ensure_ascii=False)
         images = everything.count('"input_image"')
-        WORKERS.record(worker=worker, note=is_note, first=first, text=text, answer=answer, call=None, result=None, images=images, tools=["exec"] if is_note else [],
+        WORKERS.record(worker=worker, note=is_note, first=first, text=text, answer=answer, call=call, result=json.dumps(results[-1])[:4000] if results else None, images=images, tools=["exec"] if is_note else [],
                        saw=[word for word in WORKERS.watch if word in everything], stream=True, told=1)
         self.close_connection = True
         self.send_response(200)
@@ -329,6 +333,12 @@ class Handler(BaseHTTPRequestHandler):
         item = {"type": "message", "role": "assistant", "id": "msg_" + ident}
         try:
             event("response.created", response={"id": ident})
+            if call:
+                wanted = {"type": "function_call", "id": "fc_" + ident, "call_id": "call_" + ident, "name": call["name"], "arguments": json.dumps(call.get("arguments") or {}), "status": "completed"}
+                event("response.output_item.added", output_index=0, item={**wanted, "arguments": "", "status": "in_progress"})
+                event("response.output_item.done", output_index=0, item=wanted)
+                event("response.completed", response={"id": ident, "usage": usage})
+                return
             event("response.output_item.added", output_index=0, item={**item, "content": []})
             for _ in range(20 if step.get("delay_ms") else 0):
                 time.sleep(int(step["delay_ms"]) / 20000.0)

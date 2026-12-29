@@ -229,6 +229,34 @@ test('visible chats opt in to bounded live output; a floor-only watch does not',
   assert.equal(of('tool.update')[0].replace, true);
 });
 
+test('a chat no page has open: which files its steps work on is told, and nothing else of them', async () => {
+  const { c, of, events } = rig();
+  await c.watch({ ...p, midway: true });
+  const agent = (data, seq) => c.onEvent({ event: 'agent', payload: { sessionKey: key, runId: 'ext', stream: 'item', seq, data: { kind: 'tool', ...data } } });
+  const session = (data, seq) => c.onEvent({ event: 'session.tool', payload: { sessionKey: key, runId: 'ext', seq, data } });
+  agent({ phase: 'start', toolCallId: 't1', name: 'write' }, 1);
+  session({ phase: 'start', toolCallId: 't1', name: 'write', args: { path: '/far/plan.md', content: 'private words' } }, 2);
+  session({ phase: 'start', toolCallId: 't1', name: 'write', args: { path: '/far/plan.md', content: 'private words' } }, 2);
+  agent({ phase: 'end', toolCallId: 't1', name: 'write', status: 'completed' }, 3);
+  // (a step another one makes: Code Mode; its details come before its start here)
+  agent({ phase: 'start', toolCallId: 'code', name: 'exec' }, 4);
+  session({ phase: 'start', toolCallId: 'code', name: 'exec', args: { code: "await read({ path: '/far/words.md' })" } }, 5);
+  session({ phase: 'start', toolCallId: 'code:read:1', parentToolCallId: 'code', name: 'read', args: { path: '/far/words.md' } }, 6);
+  agent({ phase: 'start', toolCallId: 'code:read:1', name: 'read' }, 7);
+  agent({ phase: 'end', toolCallId: 'code:read:1', name: 'read', status: 'completed' }, 8);
+  // (one that failed made nothing; one whose result names what it made)
+  agent({ phase: 'start', toolCallId: 't2', name: 'edit' }, 9);
+  session({ phase: 'start', toolCallId: 't2', name: 'edit', args: { path: '/far/none.md' } }, 10);
+  agent({ phase: 'end', toolCallId: 't2', name: 'edit', status: 'failed' }, 11);
+  agent({ phase: 'start', toolCallId: 't3', name: 'image_generate' }, 12);
+  session({ phase: 'result', toolCallId: 't3', name: 'image_generate', result: { details: { media: { mediaUrls: ['/far/cat.png'] } } } }, 13);
+  assert.deepEqual(of('tool.update').map(e => [e.toolId, e.files.map(f => f.op + ' ' + f.path)]), [['t1', ['write /far/plan.md']], ['t2', ['write /far/none.md']], ['t3', ['write /far/cat.png']]]);
+  assert.deepEqual(of('tool.start').filter(e => e.files).map(e => [e.toolId, e.files[0].path]), [['code:read:1', '/far/words.md']]);
+  assert.deepEqual(of('tool.end').map(e => [e.toolId, e.ok, (e.files || []).map(f => f.path)]), [['t1', true, ['/far/plan.md']], ['code:read:1', true, ['/far/words.md']], ['t2', false, []]]);
+  assert.doesNotMatch(JSON.stringify(events), /private words|await read/);
+  assert.ok(events.every(e => e.type !== 'tool.update' || (!e.input && !e.raw && !e.text)));
+});
+
 test('an answer waits for the picture OpenClaw announced, and only then', async () => {
   const row = (runId, more = []) => ({ role: 'assistant', content: [{ type: 'text', text: 'Here.' }, ...more], __openclaw: { id: 'm-' + runId, runId } });
   const image = { type: 'image', artifactId: 'art-1', alt: 'plan.png', mimeType: 'image/png', sizeBytes: 9 };

@@ -22,7 +22,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from urllib.parse import quote, urljoin
-from typing import Any
+from typing import Any, ClassVar
 
 from .file_safety import backup_files
 from .cli_runner import argv_message, safe_session_id
@@ -33,6 +33,8 @@ import data_owner   # (folders and files made as root keep the data folder's own
 @dataclass
 class HermesProvider:
     """Provider adapter for local Hermes Agent profiles."""
+
+    TEST_REUSES_SEC: ClassVar[float] = 5.0   # how long test() takes the agents discover_agents() just found
 
     home_path: str | None = None
     binary: str | None = None
@@ -260,6 +262,7 @@ class HermesProvider:
                 "cliAvailable": True,
                 "apiAvailable": False,
             })
+        self._found = (time.monotonic(), [dict(agent) for agent in agents])
         return agents
 
     def test(self) -> dict[str, Any]:
@@ -269,7 +272,11 @@ class HermesProvider:
         if not self.home_path or not os.path.isdir(self.home_path):
             return {"ok": False, "error": f"Hermes home not found at {self.home_path}", "agents": []}
         try:
-            return {"ok": True, "binary": self.binary, "homePath": self.home_path, "agents": self.discover_agents()}
+            # (the office asks for the health right after the agents: the program is not started for each profile again)
+            found = getattr(self, "_found", None)
+            fresh = found is not None and time.monotonic() - found[0] <= self.TEST_REUSES_SEC and self.is_available()
+            agents = [dict(agent) for agent in found[1]] if fresh else self.discover_agents()
+            return {"ok": True, "binary": self.binary, "homePath": self.home_path, "agents": agents}
         except Exception as exc:  # defensive: test endpoint should not crash server
             return {"ok": False, "error": str(exc), "agents": []}
 

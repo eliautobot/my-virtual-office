@@ -3,6 +3,7 @@
 // messages (which can hold prompts and file contents) go no further.
 import { createHash } from 'node:crypto';
 import { LiveTurn, effortLabel, picked } from '../live-turn.js';
+import { acpFiles, stepFiles, toolOp } from '../step-files.js';
 
 export const list = v => Array.isArray(v) ? v : [];
 export const str = v => typeof v === 'string' ? v : '';
@@ -149,14 +150,19 @@ export class Turn extends LiveTurn {
     const steps = planOf(u), sign = JSON.stringify(steps);
     if (steps.length && sign !== this.plan) { this.plan = sign; this.emit({ type: 'plan.update', steps }); }
   }
+  /** What it works on: what the protocol names itself (locations, diffs), then its arguments. */
+  filesOf(u, step) {
+    const does = toolOp(step.name, step.kind);
+    return [...(does ? acpFiles(u, does.op) : []), ...stepFiles(step.name, step.raw, { kind: step.kind, cwd: this.folder || '' })];
+  }
   tool(u) {
     const id = str(u.toolCallId), was = this.tools.get(id);
     if (!id || was?.done) return;
     const all = { ...was?.all, ...u }, step = stepOf(all);
     this.tools.set(id, { all, done: step.done, at: was?.at || Date.now() });
-    if (!was) this.emit({ type: 'tool.start', toolId: id, name: step.name, title: step.title, toolKind: step.kind, input: step.input, raw: JSON.stringify(step.raw) });
+    if (!was) this.emit({ type: 'tool.start', toolId: id, name: step.name, title: step.title, toolKind: step.kind, input: step.input, raw: JSON.stringify(step.raw), files: this.filesOf(all, step) });
     if (!step.done) return;
-    this.emit({ type: 'tool.end', toolId: id, name: step.name, title: step.title, ok: step.ok, status: step.ok ? 'completed' : 'failed', text: step.output, ms: Date.now() - (was?.at || Date.now()), ...(step.exitCode !== undefined ? { exitCode: step.exitCode } : {}) });
+    this.emit({ type: 'tool.end', toolId: id, name: step.name, title: step.title, ok: step.ok, status: step.ok ? 'completed' : 'failed', text: step.output, ms: Date.now() - (was?.at || Date.now()), ...(step.exitCode !== undefined ? { exitCode: step.exitCode } : {}), ...(step.ok ? { files: this.filesOf(all, step) } : {}) });
     this.media.push(...mediaOf(all).map(m => m.view));
   }
 }
